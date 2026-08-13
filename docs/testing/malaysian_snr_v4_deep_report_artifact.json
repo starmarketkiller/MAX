@@ -1,0 +1,1082 @@
+{
+  "surface": "report",
+  "manifest": {
+    "version": 1,
+    "surface": "report",
+    "title": "Malaysian SNR V4: diagnosi profonda della QMX su Gold",
+    "description": "Audit quantitativo e semantico del fallimento M30→M5, con specifica causale ImpulseBound-QMX.",
+    "generatedAt": "2026-08-13T18:18:44+00:00",
+    "sources": [
+      {
+        "id": "deep_diag",
+        "label": "Diagnostica profonda Malaysian SNR V4",
+        "path": "server/data_cache/malaysian_snr_v4_deep_diagnostic_v1.json",
+        "query": {
+          "description": "Riconcilia sviluppo e validazione, segmenta i driver e testa il fattoriale QMX post-hoc.",
+          "engine": "Python 3 / deterministic JSON snapshot",
+          "executed_at": "2026-08-13T18:18:44+00:00",
+          "language": "python",
+          "code": "See server/research_scripts/malaysian_snr_v4_deep_diagnostic.py and this report builder.",
+          "filters": [
+            "Development: folds 0.00-0.60 already opened",
+            "Validation: interval 0.62-0.80 already opened",
+            "Final interval 0.82-1.00 was neither read nor run"
+          ],
+          "metric_definitions": [
+            "Expectancy net R: mean trade return after modeled costs in units of initial risk.",
+            "Profit factor: positive net R divided by absolute negative net R."
+          ]
+        }
+      },
+      {
+        "id": "confluence_code",
+        "label": "Implementazione QMX corrente",
+        "path": "server/research_scripts/malaysian_snr_confluence.py"
+      },
+      {
+        "id": "v2_code",
+        "label": "Motore Malaysian SNR V2",
+        "path": "server/research_scripts/malaysian_snr_v2.py"
+      },
+      {
+        "id": "walkforward_code",
+        "label": "Configurazione walk-forward V3",
+        "path": "server/research_scripts/malaysian_snr_v3_long_walkforward.py"
+      },
+      {
+        "id": "sequence_pdf",
+        "label": "Sequence.pdf",
+        "path": "docs/sources/corpus/Sequence.pdf"
+      },
+      {
+        "id": "rare_snr_pdf",
+        "label": "My Rare SNR Course 2.pdf",
+        "path": "docs/sources/corpus/My Rare SNR Course 2.pdf"
+      },
+      {
+        "id": "wgc_tally",
+        "label": "World Gold Council — Let's tally the rally",
+        "href": "https://www.gold.org/download/file/19260/let%27s-tally-the-rally.pdf"
+      },
+      {
+        "id": "wgc_oct",
+        "label": "World Gold Council — Gold Market Commentary October 2024",
+        "href": "https://www.gold.org/goldhub/research/gold-market-commentary-october-2024"
+      },
+      {
+        "id": "wgc_sep",
+        "label": "World Gold Council — Gold Market Commentary September 2024",
+        "href": "https://www.gold.org/goldhub/research/gold-market-commentary-september-2024"
+      }
+    ],
+    "charts": [
+      {
+        "id": "monthly_expectancy_chart",
+        "title": "Expectancy netta mensile di QMX lasca",
+        "description": "QMX lasca M30→M5, R netti medi per trade nei soli periodi già aperti.",
+        "type": "bar",
+        "dataset": "monthly",
+        "encodings": {
+          "x": {
+            "field": "month_label",
+            "type": "nominal",
+            "title": "Mese 2024"
+          },
+          "y": {
+            "field": "expectancy_net_r",
+            "type": "quantitative",
+            "title": "Expectancy netta (R/trade)"
+          },
+          "color": {
+            "field": "period",
+            "type": "nominal",
+            "title": "Fase"
+          }
+        },
+        "options": {
+          "orientation": "vertical",
+          "grouping": "grouped",
+          "legend": {
+            "position": "top"
+          },
+          "valueLabels": true,
+          "zeroBaseline": true
+        },
+        "sourceId": "deep_diag",
+        "source": {
+          "id": "monthly_snapshot",
+          "label": "Snapshot certificato: monthly",
+          "path": "docs/testing/malaysian_snr_v4_deep_report_artifact.json",
+          "query": {
+            "description": "Ricostruisce esattamente il dataset bounded monthly mostrato nel report.",
+            "engine": "SQLite",
+            "language": "sql",
+            "sql": "WITH snapshot(\"month_order\", \"month_label\", \"period\", \"trades\", \"wins\", \"expectancy_net_r\", \"profit_factor\") AS (VALUES (202401, 'Gen', 'Sviluppo', 9, 8, 1.128889, 9.063492), (202402, 'Feb', 'Sviluppo', 5, 2, -0.274, 0.655779), (202403, 'Mar', 'Sviluppo', 4, 1, -0.16, 0.754789), (202404, 'Apr', 'Sviluppo', 9, 4, -0.166667, 0.727768), (202405, 'Mag', 'Sviluppo', 8, 5, 0.20375, 1.475219), (202406, 'Giu', 'Sviluppo', 6, 3, 0.351667, 2.335443), (202407, 'Lug', 'Sviluppo', 8, 3, -0.36875, 0.384134), (202408, 'Ago', 'Sviluppo', 3, 3, 1.873333, NULL), (202408, 'Ago', 'Validazione', 2, 2, 0.905, NULL), (202409, 'Set', 'Validazione', 9, 3, -0.14, 0.819225), (202410, 'Ott', 'Validazione', 6, 0, -1.101667, 0.0)) SELECT * FROM snapshot;",
+            "tables_used": [
+              "snapshot CTE"
+            ],
+            "metric_definitions": [
+              "Expectancy R: media del risultato netto per trade in unità di rischio iniziale.",
+              "Profit factor: somma degli R positivi divisa per il valore assoluto degli R negativi."
+            ]
+          }
+        }
+      },
+      {
+        "id": "exit_mix_chart",
+        "title": "Distribuzione dei motivi di uscita",
+        "description": "Distribuzione dei motivi di uscita nello sviluppo e in validazione.",
+        "type": "bar",
+        "dataset": "exit_mix",
+        "encodings": {
+          "x": {
+            "field": "reason",
+            "type": "nominal",
+            "title": "Uscita"
+          },
+          "y": {
+            "field": "share_pct",
+            "type": "quantitative",
+            "title": "Quota trade (%)"
+          },
+          "color": {
+            "field": "period",
+            "type": "nominal",
+            "title": "Fase"
+          }
+        },
+        "options": {
+          "orientation": "vertical",
+          "grouping": "grouped",
+          "legend": {
+            "position": "top"
+          },
+          "valueLabels": true,
+          "zeroBaseline": true
+        },
+        "sourceId": "deep_diag",
+        "source": {
+          "id": "exit_mix_snapshot",
+          "label": "Snapshot certificato: exit_mix",
+          "path": "docs/testing/malaysian_snr_v4_deep_report_artifact.json",
+          "query": {
+            "description": "Ricostruisce esattamente il dataset bounded exit_mix mostrato nel report.",
+            "engine": "SQLite",
+            "language": "sql",
+            "sql": "WITH snapshot(\"reason\", \"period\", \"share_pct\", \"gross_mean_r\") AS (VALUES ('SL', 'Sviluppo', 36.54, -1.0), ('SL', 'Validazione', 64.71, -1.0), ('TIME', 'Sviluppo', 36.54, 0.641579), ('TIME', 'Validazione', 11.76, -0.195), ('TP', 'Sviluppo', 26.92, 2.0), ('TP', 'Validazione', 23.53, 2.0)) SELECT * FROM snapshot;",
+            "tables_used": [
+              "snapshot CTE"
+            ],
+            "metric_definitions": [
+              "Expectancy R: media del risultato netto per trade in unità di rischio iniziale.",
+              "Profit factor: somma degli R positivi divisa per il valore assoluto degli R negativi."
+            ]
+          }
+        }
+      }
+    ],
+    "tables": [
+      {
+        "id": "headline_table",
+        "title": "Sviluppo contro validazione",
+        "description": "Stesso setup e stessi costi.",
+        "dataset": "headline",
+        "columns": [
+          {
+            "field": "period",
+            "label": "Fase",
+            "type": "text"
+          },
+          {
+            "field": "trades",
+            "label": "Trade",
+            "type": "number"
+          },
+          {
+            "field": "win_rate",
+            "label": "Win rate %",
+            "type": "number"
+          },
+          {
+            "field": "profit_factor",
+            "label": "PF",
+            "type": "number"
+          },
+          {
+            "field": "expectancy_gross_r",
+            "label": "Exp. lorda R",
+            "type": "number"
+          },
+          {
+            "field": "expectancy_net_r",
+            "label": "Exp. netta R",
+            "type": "number"
+          },
+          {
+            "field": "mean_cost_drag_r",
+            "label": "Costo R",
+            "type": "number"
+          },
+          {
+            "field": "max_losing_streak",
+            "label": "Max serie loss",
+            "type": "number"
+          }
+        ],
+        "defaultSort": {
+          "field": "period",
+          "direction": "asc"
+        },
+        "sourceId": "deep_diag",
+        "source": {
+          "id": "headline_snapshot",
+          "label": "Snapshot certificato: headline",
+          "path": "docs/testing/malaysian_snr_v4_deep_report_artifact.json",
+          "query": {
+            "description": "Ricostruisce esattamente il dataset bounded headline mostrato nel report.",
+            "engine": "SQLite",
+            "language": "sql",
+            "sql": "WITH snapshot(\"period\", \"trades\", \"wins\", \"losses_or_flat\", \"win_rate\", \"profit_factor\", \"expectancy_net_r\", \"expectancy_gross_r\", \"median_net_r\", \"mean_cost_drag_r\", \"mean_mfe_r\", \"mean_mae_r\", \"max_losing_streak\") AS (VALUES ('Sviluppo', 52, 29, 23, 55.77, 1.563903, 0.251154, 0.4075, 0.16, 0.156346, 1.267308, 0.85, 3), ('Validazione', 17, 5, 12, 29.41, 0.553756, -0.356471, -0.199412, -1.07, 0.157059, 0.905882, 0.827059, 6)) SELECT * FROM snapshot;",
+            "tables_used": [
+              "snapshot CTE"
+            ],
+            "metric_definitions": [
+              "Expectancy R: media del risultato netto per trade in unità di rischio iniziale.",
+              "Profit factor: somma degli R positivi divisa per il valore assoluto degli R negativi."
+            ]
+          }
+        }
+      },
+      {
+        "id": "validation_variants_table",
+        "title": "Tutta la famiglia in validazione",
+        "description": "Il risultato non dipende solo dalla scelta QMX lasca.",
+        "dataset": "validation_variants",
+        "columns": [
+          {
+            "field": "variant",
+            "label": "Variante",
+            "type": "text"
+          },
+          {
+            "field": "trades",
+            "label": "Trade",
+            "type": "number"
+          },
+          {
+            "field": "win_rate",
+            "label": "WR %",
+            "type": "number"
+          },
+          {
+            "field": "profit_factor",
+            "label": "PF",
+            "type": "number"
+          },
+          {
+            "field": "expectancy_r",
+            "label": "Exp. R",
+            "type": "number"
+          },
+          {
+            "field": "signals",
+            "label": "Segnali",
+            "type": "number"
+          },
+          {
+            "field": "blocked",
+            "label": "Bloccati",
+            "type": "number"
+          },
+          {
+            "field": "verdict",
+            "label": "Lettura",
+            "type": "text"
+          }
+        ],
+        "defaultSort": {
+          "field": "variant",
+          "direction": "asc"
+        },
+        "sourceId": "deep_diag",
+        "source": {
+          "id": "validation_variants_snapshot",
+          "label": "Snapshot certificato: validation_variants",
+          "path": "docs/testing/malaysian_snr_v4_deep_report_artifact.json",
+          "query": {
+            "description": "Ricostruisce esattamente il dataset bounded validation_variants mostrato nel report.",
+            "engine": "SQLite",
+            "language": "sql",
+            "sql": "WITH snapshot(\"variant\", \"trades\", \"win_rate\", \"profit_factor\", \"expectancy_r\", \"signals\", \"blocked\", \"verdict\") AS (VALUES ('baseline_qml', 147, 36.1, 0.7, -0.185, 211, 64, 'Negativa'), ('marriage_strict', 7, 28.6, 0.59, -0.327, 7, 0, 'Campione insufficiente'), ('marriage_loose', 33, 30.3, 0.45, -0.423, 35, 2, 'Negativa'), ('qmx_strict', 2, 50.0, 1.78, 0.435, 2, 0, 'Campione insufficiente'), ('qmx_loose', 17, 29.4, 0.55, -0.356, 17, 0, 'Negativa')) SELECT * FROM snapshot;",
+            "tables_used": [
+              "snapshot CTE"
+            ],
+            "metric_definitions": [
+              "Expectancy R: media del risultato netto per trade in unità di rischio iniziale.",
+              "Profit factor: somma degli R positivi divisa per il valore assoluto degli R negativi."
+            ]
+          }
+        }
+      },
+      {
+        "id": "factorial_table",
+        "title": "Fattoriale QMX 2×2×2 (solo diagnostico)",
+        "description": "Separa direzione, equal spacing e tolleranza prezzo; è post-hoc e non costituisce validazione.",
+        "dataset": "factorial",
+        "columns": [
+          {
+            "field": "line_kind",
+            "label": "Linea",
+            "type": "text"
+          },
+          {
+            "field": "spacing_tolerance",
+            "label": "Tol. spacing",
+            "type": "number"
+          },
+          {
+            "field": "price_tolerance_atr",
+            "label": "Tol. prezzo ATR",
+            "type": "number"
+          },
+          {
+            "field": "development_trades",
+            "label": "N sviluppo",
+            "type": "number"
+          },
+          {
+            "field": "positive_folds",
+            "label": "Fold +",
+            "type": "number"
+          },
+          {
+            "field": "development_expectancy_r",
+            "label": "Exp. sviluppo",
+            "type": "number"
+          },
+          {
+            "field": "validation_trades",
+            "label": "N validazione",
+            "type": "number"
+          },
+          {
+            "field": "validation_pf",
+            "label": "PF validazione",
+            "type": "number"
+          },
+          {
+            "field": "validation_expectancy_r",
+            "label": "Exp. validazione",
+            "type": "number"
+          }
+        ],
+        "defaultSort": {
+          "field": "line_kind",
+          "direction": "asc"
+        },
+        "sourceId": "deep_diag",
+        "source": {
+          "id": "factorial_snapshot",
+          "label": "Snapshot certificato: factorial",
+          "path": "docs/testing/malaysian_snr_v4_deep_report_artifact.json",
+          "query": {
+            "description": "Ricostruisce esattamente il dataset bounded factorial mostrato nel report.",
+            "engine": "SQLite",
+            "language": "sql",
+            "sql": "WITH snapshot(\"line_kind\", \"spacing_tolerance\", \"price_tolerance_atr\", \"development_trades\", \"positive_folds\", \"development_expectancy_r\", \"validation_trades\", \"validation_pf\", \"validation_expectancy_r\") AS (VALUES ('Direzionale', 0.5, 0.3, 9, 2, 0.502111, 3, 0.85, -0.1), ('Direzionale', 1.0, 0.3, 24, 3, 0.397958, 7, 0.3, -0.637), ('Qualsiasi', 1.0, 0.3, 52, 3, 0.251596, 17, 0.55, -0.356), ('Qualsiasi', 0.5, 0.3, 22, 2, 0.137818, 5, 0.58, -0.276), ('Direzionale', 1.0, 0.15, 7, 1, 0.067143, 4, 0.57, -0.36), ('Direzionale', 0.5, 0.15, 0, 0, 0.0, 2, 1.78, 0.435), ('Qualsiasi', 1.0, 0.15, 19, 1, -0.064842, 10, 0.67, -0.265), ('Qualsiasi', 0.5, 0.15, 3, 0, -0.153333, 3, 0.87, -0.083)) SELECT * FROM snapshot;",
+            "tables_used": [
+              "snapshot CTE"
+            ],
+            "metric_definitions": [
+              "Expectancy R: media del risultato netto per trade in unità di rischio iniziale.",
+              "Profit factor: somma degli R positivi divisa per il valore assoluto degli R negativi."
+            ]
+          }
+        }
+      },
+      {
+        "id": "contract_audit_table",
+        "title": "Audit del contratto visivo",
+        "description": "Confronto tra significato del disegno e implementazione corrente.",
+        "dataset": "contract_audit",
+        "columns": [
+          {
+            "field": "finding",
+            "label": "Problema",
+            "type": "text"
+          },
+          {
+            "field": "evidence",
+            "label": "Evidenza",
+            "type": "text"
+          },
+          {
+            "field": "impact",
+            "label": "Impatto",
+            "type": "text"
+          },
+          {
+            "field": "v4_repair",
+            "label": "Correzione V4",
+            "type": "text"
+          }
+        ],
+        "defaultSort": {
+          "field": "finding",
+          "direction": "asc"
+        },
+        "sourceId": "confluence_code",
+        "source": {
+          "id": "contract_audit_snapshot",
+          "label": "Snapshot certificato: contract_audit",
+          "path": "docs/testing/malaysian_snr_v4_deep_report_artifact.json",
+          "query": {
+            "description": "Ricostruisce esattamente il dataset bounded contract_audit mostrato nel report.",
+            "engine": "SQLite",
+            "language": "sql",
+            "sql": "WITH snapshot(\"finding\", \"evidence\", \"impact\", \"v4_repair\") AS (VALUES ('La QMX non è legata all''impulso SNR', 'La funzione riceve solo candles, indice segnale, direzione, livello e ATR; non riceve created_i o origine impulso.', 'Può scegliere una trendline numericamente conveniente ma semanticamente diversa dal disegno.', 'Persistire zone_id, impulse_origin_i e impulse_end_i; obbligare anchor A all''impulso della zona.'), ('Ricerca combinatoria della coppia migliore', 'Enumera ogni coppia di pivot in 96 barre e prende il punteggio minimo.', 'Aumenta gli allineamenti casuali e rende il setup dipendente dal regime.', 'Una sola sequenza causale A→B→terzo contatto, senza best-of-many.'), ('La variante lasca quasi annulla l''equal spacing', 'spacing_tolerance=1,0 ammette un rapporto da 0 a 2; price tolerance=0,30 ATR.', 'Più trade, ma geometria molto più ampia di quella mostrata nei disegni.', 'Separare i parametri e preregistrare intervalli strutturali, non etichette strict/loose.'), ('Tolleranza storica non causale rispetto alla volatilità', 'L''ATR della barra segnale è usato per perdonare tutte le chiusure passate contro la linea.', 'Un ATR alto oggi può riabilitare retrospettivamente una linea già rotta.', 'Usare ATR della zona o ATR contemporaneo a ogni barra nella verifica di integrità.')) SELECT * FROM snapshot;",
+            "tables_used": [
+              "snapshot CTE"
+            ],
+            "metric_definitions": [
+              "Expectancy R: media del risultato netto per trade in unità di rischio iniziale.",
+              "Profit factor: somma degli R positivi divisa per il valore assoluto degli R negativi."
+            ]
+          }
+        }
+      },
+      {
+        "id": "hypotheses_table",
+        "title": "Filtri osservati da non promuovere ancora",
+        "description": "Tagli scoperti dopo aver visto la validazione; servono solo per progettare V4.",
+        "dataset": "hypotheses",
+        "columns": [
+          {
+            "field": "hypothesis",
+            "label": "Ipotesi",
+            "type": "text"
+          },
+          {
+            "field": "development_trades",
+            "label": "N sviluppo",
+            "type": "number"
+          },
+          {
+            "field": "development_expectancy_r",
+            "label": "Exp. sviluppo",
+            "type": "number"
+          },
+          {
+            "field": "validation_trades",
+            "label": "N validazione",
+            "type": "number"
+          },
+          {
+            "field": "validation_expectancy_r",
+            "label": "Exp. validazione",
+            "type": "number"
+          },
+          {
+            "field": "validation_pf",
+            "label": "PF validazione",
+            "type": "number"
+          },
+          {
+            "field": "status",
+            "label": "Stato",
+            "type": "text"
+          }
+        ],
+        "defaultSort": {
+          "field": "hypothesis",
+          "direction": "asc"
+        },
+        "sourceId": "deep_diag",
+        "source": {
+          "id": "hypotheses_snapshot",
+          "label": "Snapshot certificato: hypotheses",
+          "path": "docs/testing/malaysian_snr_v4_deep_report_artifact.json",
+          "query": {
+            "description": "Ricostruisce esattamente il dataset bounded hypotheses mostrato nel report.",
+            "engine": "SQLite",
+            "language": "sql",
+            "sql": "WITH snapshot(\"hypothesis\", \"development_trades\", \"development_expectancy_r\", \"validation_trades\", \"validation_expectancy_r\", \"validation_pf\", \"status\") AS (VALUES ('Escludere Europa 11-14 UTC', 40, 0.46175, 13, -0.124615, 0.822757, 'Ipotesi V4; non risolve da sola'), ('ATR14 intermedio (cut da sviluppo)', 17, 0.584118, 6, 0.113333, 1.225166, 'Promettente ma post-hoc e n=6'), ('Spacing ratio alto (>0,571 da sviluppo)', 17, 0.445882, 6, 0.085, 1.151786, 'Promettente ma post-hoc e n=6')) SELECT * FROM snapshot;",
+            "tables_used": [
+              "snapshot CTE"
+            ],
+            "metric_definitions": [
+              "Expectancy R: media del risultato netto per trade in unità di rischio iniziale.",
+              "Profit factor: somma degli R positivi divisa per il valore assoluto degli R negativi."
+            ]
+          }
+        }
+      },
+      {
+        "id": "stop_table",
+        "title": "Cosa succede dopo uno stop",
+        "description": "MFE dopo lo stop entro 4h e 8h; diagnostica, non simulazione tradabile.",
+        "dataset": "stop_followthrough",
+        "columns": [
+          {
+            "field": "period",
+            "label": "Fase",
+            "type": "text"
+          },
+          {
+            "field": "stopped_trades",
+            "label": "Stop",
+            "type": "number"
+          },
+          {
+            "field": "later_1r_4h",
+            "label": "Poi 1R entro 4h",
+            "type": "number"
+          },
+          {
+            "field": "later_2r_4h",
+            "label": "Poi 2R entro 4h",
+            "type": "number"
+          },
+          {
+            "field": "later_2r_8h",
+            "label": "Poi 2R entro 8h",
+            "type": "number"
+          }
+        ],
+        "defaultSort": {
+          "field": "period",
+          "direction": "asc"
+        },
+        "sourceId": "deep_diag",
+        "source": {
+          "id": "stop_followthrough_snapshot",
+          "label": "Snapshot certificato: stop_followthrough",
+          "path": "docs/testing/malaysian_snr_v4_deep_report_artifact.json",
+          "query": {
+            "description": "Ricostruisce esattamente il dataset bounded stop_followthrough mostrato nel report.",
+            "engine": "SQLite",
+            "language": "sql",
+            "sql": "WITH snapshot(\"period\", \"stopped_trades\", \"later_1r_4h\", \"later_2r_4h\", \"later_2r_8h\") AS (VALUES ('Sviluppo', 19, 8, 3, 4), ('Validazione', 11, 4, 3, 3)) SELECT * FROM snapshot;",
+            "tables_used": [
+              "snapshot CTE"
+            ],
+            "metric_definitions": [
+              "Expectancy R: media del risultato netto per trade in unità di rischio iniziale.",
+              "Profit factor: somma degli R positivi divisa per il valore assoluto degli R negativi."
+            ]
+          }
+        }
+      }
+    ],
+    "blocks": [
+      {
+        "id": "title",
+        "type": "markdown",
+        "body": "# Malaysian SNR V4: diagnosi profonda della QMX su Gold"
+      },
+      {
+        "id": "executive_summary",
+        "type": "markdown",
+        "sourceId": "deep_diag",
+        "body": "## Executive Summary\n\n- **Il problema principale non è il numero di trade:** QMX lasca ha 55 segnali e 52 aperture nello sviluppo; solo 3 sono bloccati. In validazione 17 segnali producono 17 trade.\n- **Il fallimento è nel segnale lordo, non nei costi:** l'expectancy passa da +0,408R lordi a -0,199R, mentre il costo medio cambia di appena +0,0007R.\n- **La causa tecnica più importante è una discordanza col disegno:** il codice non vincola la trendline all'impulso che ha creato la zona. Cerca invece la migliore coppia tra tutti i pivot delle ultime 96 barre.\n- **Il risultato di sviluppo è fragile:** gennaio e agosto spiegano l'80,8% di tutti gli R dei mesi positivi; senza quei due mesi l'expectancy di sviluppo è -0,068R.\n- **La V4 deve ricostruire il setup come sequenza causale impulso→correzione→terzo contatto.** Nessuna variante attuale va abilitata live e il rischio 5% resta escluso."
+      },
+      {
+        "id": "headline_block",
+        "type": "table",
+        "tableId": "headline_table"
+      },
+      {
+        "id": "gross_not_costs",
+        "type": "markdown",
+        "sourceId": "deep_diag",
+        "body": "## Il broker non spiega il collasso\n\nTra sviluppo e validazione l'expectancy netta peggiora di -0,608R. Quasi tutto il movimento è già presente prima dei costi: -0,607R lordi, contro appena +0,0007R di maggiore drag. Il bootstrap della differenza va da -1,273R a +0,111R e il permutation test produce p=0,0957: il segnale di cambio regime è forte ma il campione di 17 trade resta troppo piccolo per una conclusione statistica definitiva.\n\n**Decisione:** non ottimizzare spread, leva o sizing prima di correggere la semantica del setup."
+      },
+      {
+        "id": "monthly_chart_block",
+        "type": "chart",
+        "chartId": "monthly_expectancy_chart"
+      },
+      {
+        "id": "monthly_narrative",
+        "type": "markdown",
+        "sourceId": "deep_diag",
+        "body": "## L'edge osservato è a raffiche\n\nLo sviluppo totalizza +13,06R, ma gennaio (+10,16R) e agosto (+5,62R) dominano i mesi positivi. Eliminandoli, la media scende a -0,068R per trade. In validazione agosto resta positivo, settembre è quasi piatto lordo ma negativo netto e ottobre registra 6 perdite su 6. Questa concentrazione rende plausibile una dipendenza dal regime, non una regola universale."
+      },
+      {
+        "id": "exit_chart_block",
+        "type": "chart",
+        "chartId": "exit_mix_chart"
+      },
+      {
+        "id": "exit_narrative",
+        "type": "markdown",
+        "sourceId": "deep_diag",
+        "body": "## Le entrate falliscono prima del timeout\n\nLa quota di stop sale dal 36,5% al 64,7%. La decomposizione lorda attribuisce -0,508R, circa l'84% del deterioramento totale, al cambiamento del mix delle uscite; soltanto -0,098R deriva dalla resa media interna alle stesse categorie. Il problema non è principalmente un take profit troppo ambizioso: molte più entrate diventano stop pieni."
+      },
+      {
+        "id": "contract",
+        "type": "markdown",
+        "sourceId": "confluence_code",
+        "body": "## Il codice non rappresenta ancora la ‘linea sull'impulso’\n\nI disegni Sequence e Malaysian SNR descrivono una costruzione ordinata. L'implementazione corrente riceve il livello QML, ma non l'indice di creazione della zona né l'origine dell'impulso. Dentro una finestra di 96 barre identifica pivot locali con raggio 1, prova tutte le coppie, accetta anche entrambe le famiglie di linea nella variante lasca e sceglie il punteggio numerico migliore. È quindi possibile ottenere una confluenza geometricamente vicina al livello ma appartenente a un'altra struttura.\n\nQuesta è la spiegazione più coerente sia con i pochi QMX sia con la scarsa generalizzazione: stiamo testando ‘QML + una trendline conveniente’, non ancora la regola visuale letterale."
+      },
+      {
+        "id": "contract_table_block",
+        "type": "table",
+        "tableId": "contract_audit_table"
+      },
+      {
+        "id": "variants_block",
+        "type": "table",
+        "tableId": "validation_variants_table"
+      },
+      {
+        "id": "variants_narrative",
+        "type": "markdown",
+        "sourceId": "deep_diag",
+        "body": "## Non basta scegliere un'altra variante esistente\n\nQML base, Marriage stretta/lasca e QMX lasca sono tutte negative nella validazione. QMX stretta appare positiva, ma su soli 2 trade non è valutabile. Il fallimento è quindi di famiglia e non un semplice errore nella selezione del candidato."
+      },
+      {
+        "id": "factorial_block",
+        "type": "table",
+        "tableId": "factorial_table"
+      },
+      {
+        "id": "factorial_narrative",
+        "type": "markdown",
+        "sourceId": "deep_diag",
+        "body": "## ‘Stretta’ e ‘lasca’ confondevano tre decisioni\n\nIl test originario cambiava insieme tipo di linea, tolleranza dello spacing e tolleranza prezzo. Il fattoriale separato mostra che 0,15 ATR riduce drasticamente il campione, mentre 0,30 ATR genera più segnali ma nessuna cella con un campione di validazione significativo diventa profittevole. Restringere o allargare la stessa ricerca di pivot non ripara il contratto."
+      },
+      {
+        "id": "hypotheses_block",
+        "type": "table",
+        "tableId": "hypotheses_table"
+      },
+      {
+        "id": "regime_context",
+        "type": "markdown",
+        "sourceId": "wgc_tally",
+        "body": "## Sessione e volatilità sono contesto, non la cura\n\nLa fascia Europa 11–14 UTC è negativa sia nello sviluppo (-0,451R) sia in validazione (-1,11R), ma rimuoverla lascia comunque la validazione sotto zero. ATR intermedio e spacing alto sono gli unici tagli individuali positivi in entrambe le fasi, ciascuno però con appena 6 trade di validazione e scoperto post-hoc. Il World Gold Council ha inoltre osservato che nell'ottobre 2024 gran parte del rendimento dell'oro si è concentrata nelle ore asiatiche mentre la volatilità si è manifestata soprattutto in Europa/USA: è un motivo per modellare il regime, non per promuovere un filtro già adattato ai dati."
+      },
+      {
+        "id": "stop_block",
+        "type": "table",
+        "tableId": "stop_table"
+      },
+      {
+        "id": "stop_narrative",
+        "type": "markdown",
+        "sourceId": "deep_diag",
+        "body": "## Allargare lo stop non basta\n\nDegli 11 stop in validazione, 4 raggiungono successivamente 1R e 3 raggiungono 2R entro l'orizzonte originale di 4 ore; gli altri 8 non arrivano al target. Un break-even idealizzato dopo 1R migliorerebbe l'expectancy solo da -0,356R a -0,298R. Vale la pena testare una singola re-entry strutturale, ma non aumentare lo stop in modo indiscriminato."
+      },
+      {
+        "id": "v4_spec",
+        "type": "markdown",
+        "sourceId": "confluence_code",
+        "body": "## Specifica proposta per Malaysian SNR V4\n\n1. **Identità causale della zona:** salvare `zone_id`, `impulse_origin_i`, `impulse_end_i`, tipo e direzione dell'impulso. Un flip deve creare una nuova identità, non ereditare liberamente la geometria precedente.\n2. **Anchor A obbligatoria:** deve appartenere all'impulso che crea o ribalta quella specifica SNR; nessuna ricerca su pivot antecedenti scollegati.\n3. **Anchor B ordinata:** primo pullback strutturale compatibile dopo l'impulso, confermato causalmente. Il segnale è il terzo contatto/intersezione con QML, non il minimo score fra molte coppie.\n4. **Integrità della linea causale:** verificare ogni barra con l'ATR contemporaneo oppure con l'ATR congelato alla creazione della zona.\n5. **Parametri separati:** tipo linea, spacing e tolleranza prezzo diventano assi indipendenti; niente più pacchetti ‘strict/loose’ confondenti.\n6. **Tre candidati preregistrati al massimo:** ImpulseBound-QMX letterale; la stessa con spacing minimo derivato solo dallo sviluppo; la stessa con regime ATR intermedio. Non combinarli finché un secondo campione non conferma i singoli effetti.\n7. **Uscita come esperimento separato:** una sola re-entry se la struttura resta valida; nessun allargamento automatico dello stop.\n8. **Protocollo:** sviluppo walk-forward, validation già aperta usata soltanto come diagnostica, poi nuovo anno completamente fresco. L'intervallo finale 0,82–1,00 resta sigillato finché il codice V4 e i gate non sono congelati."
+      },
+      {
+        "id": "decision",
+        "type": "markdown",
+        "sourceId": "deep_diag",
+        "body": "## Decisione\n\n**Non boccio Malaysian SNR come idea. Boccio la rappresentazione corrente come test fedele della strategia visuale.** La prossima modifica utile è semantica: costruire ImpulseBound-QMX e poi rieseguire lo stesso protocollo senza leggere il final. Ottimizzare il rischio al 5%, la leva o il numero di trade prima di questa correzione renderebbe soltanto più veloce una versione non ancora validata."
+      },
+      {
+        "id": "caveats",
+        "type": "markdown",
+        "sourceId": "deep_diag",
+        "body": "## Limiti\n\n- La validazione contiene 17 trade: gli intervalli di confidenza sono ampi.\n- Fattoriale, segmentazioni, filtri di sessione e stop follow-through sono analisi post-hoc; non sono una nuova validazione.\n- Il follow-through dopo stop usa barre M5 e non ricostruisce l'ordine intrabar.\n- I dati sono Dukascopy BID/ASK con costi modellati; un candidato finale richiederà tick e contratto del broker reale.\n- Il final 0,82–1,00 non è stato letto né eseguito."
+      }
+    ]
+  },
+  "snapshot": {
+    "version": 1,
+    "status": "ready",
+    "generatedAt": "2026-08-13T18:18:44+00:00",
+    "datasets": {
+      "headline": [
+        {
+          "period": "Sviluppo",
+          "trades": 52,
+          "wins": 29,
+          "losses_or_flat": 23,
+          "win_rate": 55.77,
+          "profit_factor": 1.563903,
+          "expectancy_net_r": 0.251154,
+          "expectancy_gross_r": 0.4075,
+          "median_net_r": 0.16,
+          "mean_cost_drag_r": 0.156346,
+          "mean_mfe_r": 1.267308,
+          "mean_mae_r": 0.85,
+          "max_losing_streak": 3
+        },
+        {
+          "period": "Validazione",
+          "trades": 17,
+          "wins": 5,
+          "losses_or_flat": 12,
+          "win_rate": 29.41,
+          "profit_factor": 0.553756,
+          "expectancy_net_r": -0.356471,
+          "expectancy_gross_r": -0.199412,
+          "median_net_r": -1.07,
+          "mean_cost_drag_r": 0.157059,
+          "mean_mfe_r": 0.905882,
+          "mean_mae_r": 0.827059,
+          "max_losing_streak": 6
+        }
+      ],
+      "monthly": [
+        {
+          "month_order": 202401,
+          "month_label": "Gen",
+          "period": "Sviluppo",
+          "trades": 9,
+          "wins": 8,
+          "expectancy_net_r": 1.128889,
+          "profit_factor": 9.063492
+        },
+        {
+          "month_order": 202402,
+          "month_label": "Feb",
+          "period": "Sviluppo",
+          "trades": 5,
+          "wins": 2,
+          "expectancy_net_r": -0.274,
+          "profit_factor": 0.655779
+        },
+        {
+          "month_order": 202403,
+          "month_label": "Mar",
+          "period": "Sviluppo",
+          "trades": 4,
+          "wins": 1,
+          "expectancy_net_r": -0.16,
+          "profit_factor": 0.754789
+        },
+        {
+          "month_order": 202404,
+          "month_label": "Apr",
+          "period": "Sviluppo",
+          "trades": 9,
+          "wins": 4,
+          "expectancy_net_r": -0.166667,
+          "profit_factor": 0.727768
+        },
+        {
+          "month_order": 202405,
+          "month_label": "Mag",
+          "period": "Sviluppo",
+          "trades": 8,
+          "wins": 5,
+          "expectancy_net_r": 0.20375,
+          "profit_factor": 1.475219
+        },
+        {
+          "month_order": 202406,
+          "month_label": "Giu",
+          "period": "Sviluppo",
+          "trades": 6,
+          "wins": 3,
+          "expectancy_net_r": 0.351667,
+          "profit_factor": 2.335443
+        },
+        {
+          "month_order": 202407,
+          "month_label": "Lug",
+          "period": "Sviluppo",
+          "trades": 8,
+          "wins": 3,
+          "expectancy_net_r": -0.36875,
+          "profit_factor": 0.384134
+        },
+        {
+          "month_order": 202408,
+          "month_label": "Ago",
+          "period": "Sviluppo",
+          "trades": 3,
+          "wins": 3,
+          "expectancy_net_r": 1.873333,
+          "profit_factor": null
+        },
+        {
+          "month_order": 202408,
+          "month_label": "Ago",
+          "period": "Validazione",
+          "trades": 2,
+          "wins": 2,
+          "expectancy_net_r": 0.905,
+          "profit_factor": null
+        },
+        {
+          "month_order": 202409,
+          "month_label": "Set",
+          "period": "Validazione",
+          "trades": 9,
+          "wins": 3,
+          "expectancy_net_r": -0.14,
+          "profit_factor": 0.819225
+        },
+        {
+          "month_order": 202410,
+          "month_label": "Ott",
+          "period": "Validazione",
+          "trades": 6,
+          "wins": 0,
+          "expectancy_net_r": -1.101667,
+          "profit_factor": 0.0
+        }
+      ],
+      "exit_mix": [
+        {
+          "reason": "SL",
+          "period": "Sviluppo",
+          "share_pct": 36.54,
+          "gross_mean_r": -1.0
+        },
+        {
+          "reason": "SL",
+          "period": "Validazione",
+          "share_pct": 64.71,
+          "gross_mean_r": -1.0
+        },
+        {
+          "reason": "TIME",
+          "period": "Sviluppo",
+          "share_pct": 36.54,
+          "gross_mean_r": 0.641579
+        },
+        {
+          "reason": "TIME",
+          "period": "Validazione",
+          "share_pct": 11.76,
+          "gross_mean_r": -0.195
+        },
+        {
+          "reason": "TP",
+          "period": "Sviluppo",
+          "share_pct": 26.92,
+          "gross_mean_r": 2.0
+        },
+        {
+          "reason": "TP",
+          "period": "Validazione",
+          "share_pct": 23.53,
+          "gross_mean_r": 2.0
+        }
+      ],
+      "validation_variants": [
+        {
+          "variant": "baseline_qml",
+          "trades": 147,
+          "win_rate": 36.1,
+          "profit_factor": 0.7,
+          "expectancy_r": -0.185,
+          "signals": 211,
+          "blocked": 64,
+          "verdict": "Negativa"
+        },
+        {
+          "variant": "marriage_strict",
+          "trades": 7,
+          "win_rate": 28.6,
+          "profit_factor": 0.59,
+          "expectancy_r": -0.327,
+          "signals": 7,
+          "blocked": 0,
+          "verdict": "Campione insufficiente"
+        },
+        {
+          "variant": "marriage_loose",
+          "trades": 33,
+          "win_rate": 30.3,
+          "profit_factor": 0.45,
+          "expectancy_r": -0.423,
+          "signals": 35,
+          "blocked": 2,
+          "verdict": "Negativa"
+        },
+        {
+          "variant": "qmx_strict",
+          "trades": 2,
+          "win_rate": 50.0,
+          "profit_factor": 1.78,
+          "expectancy_r": 0.435,
+          "signals": 2,
+          "blocked": 0,
+          "verdict": "Campione insufficiente"
+        },
+        {
+          "variant": "qmx_loose",
+          "trades": 17,
+          "win_rate": 29.4,
+          "profit_factor": 0.55,
+          "expectancy_r": -0.356,
+          "signals": 17,
+          "blocked": 0,
+          "verdict": "Negativa"
+        }
+      ],
+      "factorial": [
+        {
+          "line_kind": "Direzionale",
+          "spacing_tolerance": 0.5,
+          "price_tolerance_atr": 0.3,
+          "development_trades": 9,
+          "positive_folds": 2,
+          "development_expectancy_r": 0.502111,
+          "validation_trades": 3,
+          "validation_pf": 0.85,
+          "validation_expectancy_r": -0.1
+        },
+        {
+          "line_kind": "Direzionale",
+          "spacing_tolerance": 1.0,
+          "price_tolerance_atr": 0.3,
+          "development_trades": 24,
+          "positive_folds": 3,
+          "development_expectancy_r": 0.397958,
+          "validation_trades": 7,
+          "validation_pf": 0.3,
+          "validation_expectancy_r": -0.637
+        },
+        {
+          "line_kind": "Qualsiasi",
+          "spacing_tolerance": 1.0,
+          "price_tolerance_atr": 0.3,
+          "development_trades": 52,
+          "positive_folds": 3,
+          "development_expectancy_r": 0.251596,
+          "validation_trades": 17,
+          "validation_pf": 0.55,
+          "validation_expectancy_r": -0.356
+        },
+        {
+          "line_kind": "Qualsiasi",
+          "spacing_tolerance": 0.5,
+          "price_tolerance_atr": 0.3,
+          "development_trades": 22,
+          "positive_folds": 2,
+          "development_expectancy_r": 0.137818,
+          "validation_trades": 5,
+          "validation_pf": 0.58,
+          "validation_expectancy_r": -0.276
+        },
+        {
+          "line_kind": "Direzionale",
+          "spacing_tolerance": 1.0,
+          "price_tolerance_atr": 0.15,
+          "development_trades": 7,
+          "positive_folds": 1,
+          "development_expectancy_r": 0.067143,
+          "validation_trades": 4,
+          "validation_pf": 0.57,
+          "validation_expectancy_r": -0.36
+        },
+        {
+          "line_kind": "Direzionale",
+          "spacing_tolerance": 0.5,
+          "price_tolerance_atr": 0.15,
+          "development_trades": 0,
+          "positive_folds": 0,
+          "development_expectancy_r": 0.0,
+          "validation_trades": 2,
+          "validation_pf": 1.78,
+          "validation_expectancy_r": 0.435
+        },
+        {
+          "line_kind": "Qualsiasi",
+          "spacing_tolerance": 1.0,
+          "price_tolerance_atr": 0.15,
+          "development_trades": 19,
+          "positive_folds": 1,
+          "development_expectancy_r": -0.064842,
+          "validation_trades": 10,
+          "validation_pf": 0.67,
+          "validation_expectancy_r": -0.265
+        },
+        {
+          "line_kind": "Qualsiasi",
+          "spacing_tolerance": 0.5,
+          "price_tolerance_atr": 0.15,
+          "development_trades": 3,
+          "positive_folds": 0,
+          "development_expectancy_r": -0.153333,
+          "validation_trades": 3,
+          "validation_pf": 0.87,
+          "validation_expectancy_r": -0.083
+        }
+      ],
+      "contract_audit": [
+        {
+          "finding": "La QMX non è legata all'impulso SNR",
+          "evidence": "La funzione riceve solo candles, indice segnale, direzione, livello e ATR; non riceve created_i o origine impulso.",
+          "impact": "Può scegliere una trendline numericamente conveniente ma semanticamente diversa dal disegno.",
+          "v4_repair": "Persistire zone_id, impulse_origin_i e impulse_end_i; obbligare anchor A all'impulso della zona."
+        },
+        {
+          "finding": "Ricerca combinatoria della coppia migliore",
+          "evidence": "Enumera ogni coppia di pivot in 96 barre e prende il punteggio minimo.",
+          "impact": "Aumenta gli allineamenti casuali e rende il setup dipendente dal regime.",
+          "v4_repair": "Una sola sequenza causale A→B→terzo contatto, senza best-of-many."
+        },
+        {
+          "finding": "La variante lasca quasi annulla l'equal spacing",
+          "evidence": "spacing_tolerance=1,0 ammette un rapporto da 0 a 2; price tolerance=0,30 ATR.",
+          "impact": "Più trade, ma geometria molto più ampia di quella mostrata nei disegni.",
+          "v4_repair": "Separare i parametri e preregistrare intervalli strutturali, non etichette strict/loose."
+        },
+        {
+          "finding": "Tolleranza storica non causale rispetto alla volatilità",
+          "evidence": "L'ATR della barra segnale è usato per perdonare tutte le chiusure passate contro la linea.",
+          "impact": "Un ATR alto oggi può riabilitare retrospettivamente una linea già rotta.",
+          "v4_repair": "Usare ATR della zona o ATR contemporaneo a ogni barra nella verifica di integrità."
+        }
+      ],
+      "hypotheses": [
+        {
+          "hypothesis": "Escludere Europa 11-14 UTC",
+          "development_trades": 40,
+          "development_expectancy_r": 0.46175,
+          "validation_trades": 13,
+          "validation_expectancy_r": -0.124615,
+          "validation_pf": 0.822757,
+          "status": "Ipotesi V4; non risolve da sola"
+        },
+        {
+          "hypothesis": "ATR14 intermedio (cut da sviluppo)",
+          "development_trades": 17,
+          "development_expectancy_r": 0.584118,
+          "validation_trades": 6,
+          "validation_expectancy_r": 0.113333,
+          "validation_pf": 1.225166,
+          "status": "Promettente ma post-hoc e n=6"
+        },
+        {
+          "hypothesis": "Spacing ratio alto (>0,571 da sviluppo)",
+          "development_trades": 17,
+          "development_expectancy_r": 0.445882,
+          "validation_trades": 6,
+          "validation_expectancy_r": 0.085,
+          "validation_pf": 1.151786,
+          "status": "Promettente ma post-hoc e n=6"
+        }
+      ],
+      "stop_followthrough": [
+        {
+          "period": "Sviluppo",
+          "stopped_trades": 19,
+          "later_1r_4h": 8,
+          "later_2r_4h": 3,
+          "later_2r_8h": 4
+        },
+        {
+          "period": "Validazione",
+          "stopped_trades": 11,
+          "later_1r_4h": 4,
+          "later_2r_4h": 3,
+          "later_2r_8h": 3
+        }
+      ]
+    }
+  }
+}

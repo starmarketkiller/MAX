@@ -370,6 +370,49 @@ def _mfe_counterfactual(trades):
     }
 
 
+def _post_stop_followthrough(trades, candles, original_horizon_bars=48):
+    index_by_time = {str(row["time"]): index for index, row in enumerate(candles)}
+    rows = []
+    for trade in trades:
+        if trade.get("reason") != "SL":
+            continue
+        open_index = index_by_time.get(trade["open_time_utc"])
+        close_index = index_by_time.get(str(trade["closeTime"]))
+        if open_index is None or close_index is None:
+            continue
+        entry = float(trade["openPrice"])
+        risk = float(trade["risk_dist"])
+        side = 1 if trade["side"] == "BUY" else -1
+
+        def excursion(end_index):
+            future = candles[close_index + 1:min(len(candles), end_index + 1)]
+            if not future or risk <= 0:
+                return 0.0
+            if side == 1:
+                return max(0.0, (max(float(row["high"]) for row in future) - entry) / risk)
+            return max(0.0, (entry - min(float(row["low"]) for row in future)) / risk)
+
+        original = excursion(open_index + original_horizon_bars)
+        extended = excursion(open_index + original_horizon_bars * 2)
+        rows.append({
+            "open_time_utc": trade["open_time_utc"],
+            "side": trade["side"],
+            "post_stop_mfe_original_horizon_r": _round(original),
+            "post_stop_mfe_double_horizon_r": _round(extended),
+            "eventual_1r_original_horizon": original >= 1.0,
+            "eventual_2r_original_horizon": original >= 2.0,
+            "eventual_2r_double_horizon": extended >= 2.0,
+        })
+    return {
+        "stopped_trades": len(rows),
+        "eventual_1r_original_horizon": sum(row["eventual_1r_original_horizon"] for row in rows),
+        "eventual_2r_original_horizon": sum(row["eventual_2r_original_horizon"] for row in rows),
+        "eventual_2r_double_horizon": sum(row["eventual_2r_double_horizon"] for row in rows),
+        "rows": rows,
+        "warning": "Conservative bar-close diagnostic: the stop bar itself is excluded, and this is not a tradable wider-stop simulation.",
+    }
+
+
 def _month_concentration(development):
     groups = defaultdict(list)
     for row in development:
@@ -597,6 +640,10 @@ def main():
                 development, validation, "r"),
             "development_mfe_counterfactual": _mfe_counterfactual(development),
             "validation_mfe_counterfactual": _mfe_counterfactual(validation),
+            "development_post_stop_followthrough": _post_stop_followthrough(
+                development, candles),
+            "validation_post_stop_followthrough": _post_stop_followthrough(
+                validation, candles),
         },
         "geometry_census": geometry_census,
         "trade_rows": development + validation,
