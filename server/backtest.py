@@ -16,11 +16,16 @@ accetta il parametro `timeframe` ma lavora sui dati disponibili.
 from __future__ import annotations
 
 import csv
+import hashlib
 import io
+import json
 import math
+import os
 import time
 import urllib.request
+from collections import Counter
 from typing import Optional
+from datetime import datetime, timedelta, timezone
 from strategy_registry import LIVE_STRATEGY_IDS, require_strategies
 
 # ----------------------------------------------------------------------------- #
@@ -159,9 +164,228 @@ def _resample_4h(candles):
 
 
 _REAL_CACHE: dict = {}   # (symbol, interval) -> (ts, candles, src)
+_SNAPSHOT_DIR = os.path.join(os.path.dirname(__file__), "data_cache", "ohlc_snapshots")
+_DUKASCOPY_M15_PATH = os.path.join(
+    os.path.dirname(__file__), "data_cache", "dukascopy_xauusd_m15.json")
+_DUKASCOPY_CACHE = {}
+_CSV_CACHE = {}
+_RESAMPLE_CACHE = {}
+_PREP_CACHE = {}
+_PREP_CACHE_MAX = 24
 
 
-def _fetch_real(symbol: str, interval: str = "1d", bars: int = 800):
+def _snapshot_path(symbol, interval):
+    safe = f"{symbol.upper()}_{interval}".replace("/", "_").replace("\\", "_")
+    return os.path.join(_SNAPSHOT_DIR, safe + ".json")
+
+
+def _load_snapshot(symbol, interval):
+    path = _snapshot_path(symbol, interval)
+    if not os.path.exists(path):
+        return None
+    try:
+        with open(path, encoding="utf-8") as f:
+            payload = json.load(f)
+        candles = payload.get("candles", [])
+        if len(candles) < 60:
+            return None
+        return candles, f"snapshot:{payload.get('sha256', 'unknown')[:12]}"
+    except (OSError, ValueError, TypeError):
+        return None
+
+
+def _save_snapshot(symbol, interval, candles):
+    os.makedirs(_SNAPSHOT_DIR, exist_ok=True)
+    encoded = json.dumps(candles, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    payload = {
+        "schema_version": 1, "symbol": symbol.upper(), "timeframe": interval,
+        "sha256": hashlib.sha256(encoded).hexdigest(), "candles": candles,
+    }
+    path = _snapshot_path(symbol, interval)
+    tmp_path = path + ".tmp"
+    with open(tmp_path, "w", encoding="utf-8") as f:
+        json.dump(payload, f, separators=(",", ":"))
+    os.replace(tmp_path, path)
+    return f"snapshot:{payload['sha256'][:12]}"
+
+
+def _resample_minutes(candles, minutes):
+    if minutes == 15:
+        return list(candles)
+    if minutes < 15 or minutes % 15:
+        raise ValueError(f"timeframe Dukascopy non supportato: {minutes} minuti")
+    buckets = {}
+    bucket_seconds = minutes * 60
+    for candle in candles:
+        dt = datetime.fromisoformat(str(candle["time"]).replace("Z", "+00:00"))
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)
+        key = int(dt.timestamp()) // bucket_seconds * bucket_seconds
+        buckets.setdefault(key, []).append(candle)
+    out = []
+    for key in sorted(buckets):
+        group = buckets[key]
+        out.append({
+            "time": datetime.fromtimestamp(key, tz=timezone.utc).strftime("%Y-%m-%d %H:%M"),
+            "open": group[0]["open"],
+            "high": max(x["high"] for x in group),
+            "low": min(x["low"] for x in group), "close": group[-1]["close"],
+        })
+    return out
+
+
+def _timeframe_minutes(timeframe):
+    return {"1m": 1, "5m": 5, "15m": 15, "30m": 30, "1h": 60, "4h": 240,
+            "1d": 1440, "1wk": 10080}.get(timeframe)
+
+
+def _resample_timeframe(candles, source_timeframe, target_timeframe, source_id="memory"):
+    source_minutes = _timeframe_minutes(source_timeframe)
+    target_minutes = _timeframe_minutes(target_timeframe)
+    if source_minutes is None or target_minutes is None:
+        raise ValueError(f"timeframe non supportato: {source_timeframe}->{target_timeframe}")
+    if target_minutes < source_minutes:
+        raise ValueError(f"upsampling vietato: {source_timeframe}->{target_timeframe}")
+    if target_minutes == source_minutes:
+        return list(candles)
+    cache_key = (source_id, target_timeframe)
+    if cache_key in _RESAMPLE_CACHE:
+        return _RESAMPLE_CACHE[cache_key]
+    buckets = {}
+    for candle in candles:
+        dt = datetime.fromisoformat(str(candle["time"]).replace("Z", "+00:00"))
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)
+        if target_timeframe == "1wk":
+            start = dt.replace(hour=0, minute=0, second=0, microsecond=0)
+            key = int((start - timedelta(days=start.weekday())).timestamp())
+        elif target_timeframe == "1d":
+            key = int(dt.replace(hour=0, minute=0, second=0, microsecond=0).timestamp())
+        else:
+            bucket_seconds = target_minutes * 60
+            key = int(dt.timestamp()) // bucket_seconds * bucket_seconds
+        buckets.setdefault(key, []).append(candle)
+    out = []
+    for key in sorted(buckets):
+        group = buckets[key]
+        row = {
+            "time": datetime.fromtimestamp(key, tz=timezone.utc).strftime("%Y-%m-%d %H:%M"),
+            "open": group[0]["open"], "high": max(x["high"] for x in group),
+            "low": min(x["low"] for x in group), "close": group[-1]["close"],
+        }
+        # Quote-aware CSVs retain the executable opening quote when they are
+        # resampled (M5 -> M15/H1).  Distribution fields are conservative
+        # summaries; exact percentiles cannot be reconstructed from bars.
+        for field in ("bid_open", "ask_open", "spread_open"):
+            if field in group[0]:
+                row[field] = group[0][field]
+        if any("tick_count" in item for item in group):
+            row["tick_count"] = sum(
+                float(item.get("tick_count", 0.0)) for item in group)
+        for field in ("spread_p95", "spread_max"):
+            values = [float(item[field]) for item in group if field in item]
+            if values:
+                row[field] = max(values)
+        for field in ("spread_mean", "spread_median"):
+            weighted = [
+                (float(item[field]), float(item.get("tick_count", 1.0)))
+                for item in group if field in item
+            ]
+            if weighted:
+                denominator = sum(weight for _, weight in weighted)
+                row[field] = sum(
+                    value * weight for value, weight in weighted) / denominator
+        out.append(row)
+    _RESAMPLE_CACHE[cache_key] = out
+    return out
+
+
+def _fetch_dukascopy_snapshot(symbol, interval):
+    if symbol.upper() != "XAUUSD":
+        raise RuntimeError(f"snapshot Dukascopy non disponibile per {symbol}")
+    tf_minutes = {"15m": 15, "30m": 30, "1h": 60, "4h": 240}.get(interval)
+    if tf_minutes is None:
+        raise RuntimeError(f"timeframe Dukascopy non supportato: {interval}")
+    key = (symbol.upper(), interval)
+    if key in _DUKASCOPY_CACHE:
+        return _DUKASCOPY_CACHE[key]
+    if not os.path.exists(_DUKASCOPY_M15_PATH):
+        raise RuntimeError("snapshot Dukascopy M15 non ancora scaricato")
+    with open(_DUKASCOPY_M15_PATH, encoding="utf-8") as f:
+        m15 = json.load(f)
+    if len(m15) < 100:
+        raise RuntimeError("snapshot Dukascopy M15 incompleto")
+    candles = _resample_minutes(m15, tf_minutes)
+    encoded = json.dumps(m15, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    source = f"dukascopy:{hashlib.sha256(encoded).hexdigest()[:12]}"
+    _DUKASCOPY_CACHE[key] = (candles, source)
+    return candles, source
+
+
+def _fetch_csv_snapshot(path):
+    if not path or not os.path.exists(path):
+        raise RuntimeError(f"dataset CSV non trovato: {path}")
+    stat = os.stat(path)
+    cache_key = (os.path.abspath(path), stat.st_mtime_ns, stat.st_size)
+    if cache_key in _CSV_CACHE:
+        return _CSV_CACHE[cache_key]
+    with open(path, "rb") as f:
+        raw = f.read()
+    digest = hashlib.sha256(raw).hexdigest()
+    text = raw.decode("utf-8-sig")
+    reader = csv.DictReader(io.StringIO(text))
+    if not reader.fieldnames:
+        raise RuntimeError("CSV senza intestazione")
+    names = {name.strip().lower(): name for name in reader.fieldnames}
+    time_col = next((names[k] for k in ("time", "datetime", "date", "timestamp")
+                     if k in names), None)
+    required = {k: names.get(k) for k in ("open", "high", "low", "close")}
+    if time_col is None or any(v is None for v in required.values()):
+        raise RuntimeError("CSV richiede time/date, open, high, low, close")
+    candles = []
+    seen = set()
+    for line, row in enumerate(reader, 2):
+        ts = str(row[time_col]).strip()
+        if not ts or ts in seen:
+            if ts in seen:
+                raise RuntimeError(f"timestamp duplicato nel CSV: {ts}")
+            continue
+        try:
+            o, h, l, c = (float(row[required[k]]) for k in ("open", "high", "low", "close"))
+        except (TypeError, ValueError) as exc:
+            raise RuntimeError(f"OHLC non numerico alla riga {line}") from exc
+        if min(o, h, l, c) <= 0 or h < max(o, l, c) or l > min(o, h, c):
+            raise RuntimeError(f"OHLC invalido alla riga {line}")
+        seen.add(ts)
+        candle = {"time": ts, "open": o, "high": h, "low": l, "close": c}
+        for optional in (
+                "bid_open", "ask_open", "spread_open", "spread_mean",
+                "spread_median", "spread_p95", "spread_max", "tick_count"):
+            column = names.get(optional)
+            if column is None or str(row.get(column, "")).strip() == "":
+                continue
+            try:
+                value = float(row[column])
+            except (TypeError, ValueError) as exc:
+                raise RuntimeError(
+                    f"{optional} non numerico alla riga {line}") from exc
+            if value < 0:
+                raise RuntimeError(f"{optional} negativo alla riga {line}")
+            candle[optional] = value
+        if ("bid_open" in candle and "ask_open" in candle
+                and candle["ask_open"] < candle["bid_open"]):
+            raise RuntimeError(f"ask_open sotto bid_open alla riga {line}")
+        candles.append(candle)
+    candles.sort(key=lambda x: x["time"])
+    if len(candles) < 100:
+        raise RuntimeError(f"CSV incompleto: solo {len(candles)} candele")
+    result = (candles, f"csv:{digest[:12]}")
+    _CSV_CACHE[cache_key] = result
+    return result
+
+
+def _fetch_real(symbol: str, interval: str = "1d", bars: int = 800,
+                require_real: bool = False):
     """Dati OHLC reali via Yahoo (riusa sweep.fetch_yahoo, che passa dal proxy).
     Converte {t,o,h,l,c} -> {time,open,high,low,close}. Fallback su get_ohlc.
     Cache per (symbol, interval): l'ottimizzazione multi-TF fa migliaia di run
@@ -170,6 +394,11 @@ def _fetch_real(symbol: str, interval: str = "1d", bars: int = 800):
     hit = _REAL_CACHE.get(ckey)
     if hit and time.time() - hit[0] < _CACHE_TTL:
         return hit[1], hit[2]
+    frozen = _load_snapshot(symbol, interval)
+    if frozen:
+        candles, src = frozen
+        _REAL_CACHE[ckey] = (time.time(), candles, src)
+        return candles, src
     try:
         import sweep
         yf_int, yf_rng = _YF_INTERVAL.get(interval, ("1d", "10y"))
@@ -183,10 +412,19 @@ def _fetch_real(symbol: str, interval: str = "1d", bars: int = 800):
         if len(candles) < 60:
             raise ValueError("troppe poche barre reali")
         out = candles[-_REAL_BARS_CAP:]
-        _REAL_CACHE[ckey] = (time.time(), out, src)
-        return out, src
+        if src == "synthetic":
+            if require_real:
+                raise RuntimeError(f"dataset reale non disponibile per {symbol}/{interval}")
+            return out, src
+        frozen_src = _save_snapshot(symbol, interval, out)
+        _REAL_CACHE[ckey] = (time.time(), out, frozen_src)
+        return out, frozen_src
     except Exception as e:
         print(f"[backtest] real fetch fallita {symbol}/{interval}: {str(e)[:80]}")
+        if require_real:
+            raise RuntimeError(
+                f"dataset reale congelato non disponibile per {symbol}/{interval}"
+            ) from e
         return get_ohlc(symbol, bars)
 
 
@@ -264,10 +502,14 @@ def psar_series(candles, af_step=0.02, af_max=0.2):
     return psar, trend
 
 
-def adx_series(candles, period=14):
-    """ADX(14) di Wilder standard. Nessuna delle vecchie sig_adx_rsi (sito e
-    MQL5) lo calcolava mai nonostante il nome - vedi vault NEXUS EA -
-    Ricerca Esterna e Test A-B per Strategia (bug trovato e corretto 15/07)."""
+def dmi_series(candles, period=14):
+    """ADX/+DI/-DI di Wilder, allineati agli indici delle barre.
+
+    Il primo ADX usa i `period` DX da indice `period` a `2*period-1` e
+    appartiene a quest'ultimo indice. La vecchia versione lo scriveva una
+    barra dopo e saltava del tutto il DX intermedio `2*period`: un errore di
+    seed che riappariva all'inizio di ogni finestra TRAIN/holdout.
+    """
     n = len(candles)
     plus_dm = [0.0] * n; minus_dm = [0.0] * n; tr = [0.0] * n
     for i in range(1, n):
@@ -290,21 +532,30 @@ def adx_series(candles, period=14):
     pdm_s = _wilder_smooth(plus_dm, period)
     mdm_s = _wilder_smooth(minus_dm, period)
     adx = [None] * n
+    plus_di = [None] * n
+    minus_di = [None] * n
     dx = [None] * n
     for i in range(period, n):
         if tr_s[i] and tr_s[i] > 0:
             pdi = 100 * pdm_s[i] / tr_s[i]
             mdi = 100 * mdm_s[i] / tr_s[i]
+            plus_di[i] = pdi
+            minus_di[i] = mdi
             dx[i] = 100 * abs(pdi - mdi) / (pdi + mdi) if (pdi + mdi) > 0 else 0
-    first = period * 2
+    first = period * 2 - 1
     if first < n:
-        vals = [x for x in dx[period:first] if x is not None]
-        if vals:
+        vals = [x for x in dx[period:first + 1] if x is not None]
+        if len(vals) == period:
             adx[first] = sum(vals) / len(vals)
             for i in range(first + 1, n):
                 if dx[i] is not None and adx[i - 1] is not None:
                     adx[i] = (adx[i - 1] * (period - 1) + dx[i]) / period
-    return adx
+    return adx, plus_di, minus_di
+
+
+def adx_series(candles, period=14):
+    """Compatibilita': restituisce la sola main line ADX."""
+    return dmi_series(candles, period)[0]
 
 
 def rsi_series(vals, n=14):
@@ -344,24 +595,135 @@ def _ll(candles, n, i):
 
 
 def _macd_signal_series(ema12, ema26, period=9):
-    """9-EMA della linea MACD (ema12-ema26), come il segnale MQL5 (g_macdSig)."""
+    """SMA della linea MACD, come il buffer SIGNAL_LINE di MT5 iMACD.
+
+    MetaQuotes definisce ``SIGNAL = SMA(MACD, signal_period)``.  Usare una
+    EMA qui riproduce il MACD classico di Appel/TradingView, non il valore
+    letto da ``CopyBuffer(g_hMACD, 1, ...)`` nell'EA.
+    """
     n = len(ema12)
     macd_line = [None] * n
     for i in range(n):
         if ema12[i] is not None and ema26[i] is not None:
             macd_line[i] = ema12[i] - ema26[i]
     sig = [None] * n
-    k = 2.0 / (period + 1)
-    seed_i = next((idx for idx, v in enumerate(macd_line) if v is not None), None)
-    if seed_i is None:
-        return macd_line, sig
-    e = macd_line[seed_i]
-    for i in range(seed_i, n):
-        if macd_line[i] is None:
+    valid = []
+    for i, value in enumerate(macd_line):
+        if value is None:
+            valid.clear()
             continue
-        e = macd_line[i] * k + e * (1 - k)
-        sig[i] = e
+        valid.append(value)
+        if len(valid) > period:
+            valid.pop(0)
+        if len(valid) == period:
+            sig[i] = sum(valid) / period
     return macd_line, sig
+
+
+def range_fade_series(candles, adx_values, atr_values, lookback=40,
+                      adx_persist_pct=70.0, max_width_drift=0.35,
+                      min_touches=2, min_bars_between_touches=3,
+                      no_breakout_bars=5):
+    """Port fedele della macchina a stati ``NXS_Strat_RangeFade``.
+
+    L'indice ``i`` rappresenta la barra MQL chiusa a shift 1. Gli estremi del
+    range usano gli shift 2..41, mentre ADX/tocchi/no-breakout includono shift
+    1 come nel sorgente live. La persistenza MQL serve soltanto a riusare lo
+    stato sui tick della stessa barra; nel replay bar-by-bar lo stato viene
+    ricalcolato esattamente una volta per indice.
+    """
+    n = len(candles)
+    signal = [0] * n
+    range_hi = [None] * n
+    range_lo = [None] * n
+    range_mid = [None] * n
+    rejection = [None] * n
+    for i in range(lookback, n):
+        atr = atr_values[i]
+        if atr is None or atr <= 0:
+            rejection[i] = "ATR_WARMUP"
+            continue
+
+        # CopyBuffer(g_hADX, 0, 1, N): shift 1..N -> i-N+1..i.
+        if adx_persist_pct is not None:
+            adx_window = adx_values[i - lookback + 1:i + 1]
+            if len(adx_window) < lookback or any(v is None for v in adx_window):
+                rejection[i] = "ADX_WARMUP"
+                continue
+            below = sum(v < 20.0 for v in adx_window)
+            if 100.0 * below / lookback < adx_persist_pct:
+                rejection[i] = "ADX_PERSISTENCE"
+                continue
+
+        # iHighest/iLowest count=N,start=2 -> le 40 barre prima del segnale.
+        prior = candles[i - lookback:i]
+        rng_hi = max(c["high"] for c in prior)
+        rng_lo = min(c["low"] for c in prior)
+        rng_size = rng_hi - rng_lo
+        if rng_size < atr * 1.5:
+            rejection[i] = "RANGE_TOO_NARROW"
+            continue
+
+        half = lookback // 2
+        older, newer = prior[:half], prior[half:]
+        width_a = max(c["high"] for c in older) - min(c["low"] for c in older)
+        width_b = max(c["high"] for c in newer) - min(c["low"] for c in newer)
+        max_width = max(width_a, width_b)
+        if max_width <= 0 or abs(width_a - width_b) / max_width > max_width_drift:
+            rejection[i] = "WIDTH_DRIFT"
+            continue
+
+        edge_band = atr * 0.4
+        upper_touches = lower_touches = 0
+        last_upper = last_lower = -1000
+        above_mid = 0
+        mid = (rng_hi + rng_lo) * 0.5
+        # MQL scorre shift 1..N, quindi dalla barra nuova verso la vecchia.
+        for shift in range(1, lookback + 1):
+            idx = i - shift + 1
+            candle = candles[idx]
+            if (candle["high"] >= rng_hi - edge_band
+                    and shift - last_upper >= min_bars_between_touches):
+                upper_touches += 1
+                last_upper = shift
+            if (candle["low"] <= rng_lo + edge_band
+                    and shift - last_lower >= min_bars_between_touches):
+                lower_touches += 1
+                last_lower = shift
+            if candle["close"] > mid:
+                above_mid += 1
+        if upper_touches < min_touches or lower_touches < min_touches:
+            rejection[i] = "TOUCHES"
+            continue
+        above_mid_pct = 100.0 * above_mid / lookback
+        if above_mid_pct < 30.0 or above_mid_pct > 70.0:
+            rejection[i] = "MID_OCCUPANCY"
+            continue
+
+        break_buffer = atr * 0.3
+        recent = candles[max(0, i - no_breakout_bars + 1):i + 1]
+        if any(c["close"] > rng_hi + break_buffer
+               or c["close"] < rng_lo - break_buffer for c in recent):
+            rejection[i] = "ACCEPTED_BREAKOUT"
+            continue
+
+        range_hi[i], range_lo[i], range_mid[i] = rng_hi, rng_lo, mid
+        cur = candles[i]
+        body = abs(cur["close"] - cur["open"])
+        if body < atr * 0.25:
+            rejection[i] = "BODY_TOO_SMALL"
+            continue
+        if (cur["low"] <= rng_lo + 0.4 * atr
+                and cur["close"] > cur["open"] and cur["close"] > rng_lo):
+            signal[i] = 1
+            rejection[i] = "RAW_BUY"
+        elif (cur["high"] >= rng_hi - 0.4 * atr
+              and cur["close"] < cur["open"] and cur["close"] < rng_hi):
+            signal[i] = -1
+            rejection[i] = "RAW_SELL"
+        else:
+            rejection[i] = "NO_EDGE_REJECTION"
+    return signal, range_hi, range_lo, range_mid, rejection
 
 
 def _prep(candles):
@@ -381,6 +743,9 @@ def _prep(candles):
         candles, sess, atr_s, weekly_pwh, weekly_pwl, monthly_pmh, monthly_pml)
     tsi_vals = tsi_series(closes, r=25, s=13)
     tsi_sig = _tsi_signal_series(tsi_vals, period=7)
+    adx_vals, plus_di, minus_di = dmi_series(candles, 14)
+    range_fade_signal, range_fade_hi, range_fade_lo, range_fade_mid, range_fade_rejection = (
+        range_fade_series(candles, adx_vals, atr_s))
     return {
         "candles": candles,
         "close": closes,
@@ -399,7 +764,9 @@ def _prep(candles):
         "atr": atr_s,
         "psar": psar,
         "psar_trend": psar_trend,
-        "adx": adx_series(candles, 14),
+        "adx": adx_vals,
+        "plus_di": plus_di,
+        "minus_di": minus_di,
         "sess": sess,
         "choch_int": _fractal_choch_series(candles, wing=3),
         "choch_ext": _external_choch_series(candles, factor=4, wing=3),  # (trend, up, down)
@@ -410,7 +777,39 @@ def _prep(candles):
         "weekly_pwh": weekly_pwh, "weekly_pwl": weekly_pwl, "weekly_open": weekly_open,
         "monthly_pmh": monthly_pmh, "monthly_pml": monthly_pml,  # precalcolato, vedi _monthly_levels_series
         "tsi": tsi_vals, "tsi_signal": tsi_sig,
+        "range_fade_signal": range_fade_signal,
+        "range_fade_hi": range_fade_hi, "range_fade_lo": range_fade_lo,
+        "range_fade_mid": range_fade_mid,
+        "range_fade_rejection": range_fade_rejection,
     }
+
+
+def _prep_for_run(candles, source, timeframe, bar_range):
+    """Riusa indicatori costosi soltanto per dataset content-addressed.
+
+    Snapshot, CSV e Dukascopy portano una fingerprint del contenuto nella
+    stringa ``source``. Fixture, feed sintetici e fonti non identificate non
+    vengono mai messi in cache, evitando contaminazioni tra test o mutazioni.
+    La finestra e il timeframe fanno parte della chiave perche' il resampling e
+    il warm-up cambiano tutte le serie derivate.
+    """
+    source_s = str(source or "")
+    if not source_s.startswith(("snapshot:", "csv:", "dukascopy:")):
+        return _prep(candles)
+    range_key = tuple(bar_range) if bar_range is not None else None
+    key = (
+        source_s, str(timeframe), range_key, len(candles),
+        str(candles[0]["time"]) if candles else None,
+        str(candles[-1]["time"]) if candles else None,
+    )
+    hit = _PREP_CACHE.get(key)
+    if hit is not None:
+        return hit
+    prepared = _prep(candles)
+    _PREP_CACHE[key] = prepared
+    while len(_PREP_CACHE) > _PREP_CACHE_MAX:
+        _PREP_CACHE.pop(next(iter(_PREP_CACHE)))
+    return prepared
 
 
 def sig_ema_pullback(c, ind, i):
@@ -438,7 +837,9 @@ def sig_ema_pullback(c, ind, i):
         if not trend_ok:
             return 0
     had_impulse = False
-    for k in range(1, 12):
+    # MQL5 controlla gli shift 2..12: lo shift 1 e' la stessa barra di
+    # pullback/rejection e non puo' anche dimostrare l'impulso precedente.
+    for k in range(2, 13):
         idx = i - k
         e20k = ind["ema20"][idx]
         if e20k is None:
@@ -463,8 +864,8 @@ def sig_ema_pullback(c, ind, i):
 
 def sig_macd(c, ind, i):
     # v2.5.1 - era un incrocio MACD-line/zero (bug trovato il 16/07): la vera
-    # NXS_Strat_MACD() MQL5 e' MACD-line vs SIGNAL-line (9-EMA della MACD-
-    # line) + MACD dallo stesso lato dello zero + prezzo vs EMA200 - tre
+    # NXS_Strat_MACD() MQL5 e' MACD-line vs SIGNAL-line (9-SMA della MACD-
+    # line, come MT5 iMACD) + MACD dallo stesso lato dello zero + prezzo vs EMA200 - tre
     # condizioni, non una. Il proxy vecchio non testava mai la vera
     # strategia (stesso tipo di bug di SAR/BJORGUM). Vedi vault NEXUS EA -
     # Ricerca Esterna e Test A-B per Strategia.
@@ -722,23 +1123,80 @@ def sig_bollinger(c, ind, i):
     return 0
 
 
-def sig_bb_squeeze(c, ind, i, look=40):
-    closes = ind["close"]
-    sd = _std(closes, 20, i)
-    mid = sma(closes, 20, i)
-    if None in (sd, mid) or i < look:
+def sig_range_fade(c, ind, i):
+    """Range persistente + rigetto del bordo, non un alias Bollinger."""
+    series = ind.get("range_fade_signal")
+    if series is None or i >= len(series):
         return 0
-    width = 4 * sd
-    widths = [(_std(closes, 20, j) or 0) * 4 for j in range(i - look, i)]
-    if not widths:
-        return 0
-    if width <= min(widths) * 1.05:   # squeeze: banda strettissima
-        hi, lo = _hh(c, 20, i - 1), _ll(c, 20, i - 1)
-        if hi and closes[i] > hi:
-            return 1
-        if lo and closes[i] < lo:
-            return -1
-    return 0
+    return series[i]
+
+
+def _bb_squeeze_from_bands(closes, bandwidth, upper, lower, lookback=150,
+                           percentile_max=20.0, min_squeeze_bars=5):
+    """Macchina a stati di ``NXS_Strat_BBSqueeze`` su barre chiuse.
+
+    Per la barra ``i`` il percentile confronta ``i`` con ``i-2..i-151``:
+    la barra precedente e' esclusa esattamente come gli indici MQL5 2..151
+    dell'array series che parte dallo shift 1. Il segnale e' one-shot finche'
+    una barra non-squeeze non resetta l'episodio.
+    """
+    out = [0] * len(closes)
+    squeeze_bars = 0
+    consumed = False
+    first_i = lookback + 1
+    for i in range(first_i, len(closes)):
+        bw = bandwidth[i]
+        bw_prev = bandwidth[i - 1]
+        history = bandwidth[i - lookback - 1:i - 1]
+        if (bw is None or bw_prev is None or bw <= 0
+                or len(history) != lookback
+                or any(value is None for value in history)):
+            continue
+        percentile = 100.0 * sum(value < bw for value in history) / lookback
+        is_squeeze = percentile <= percentile_max
+        if is_squeeze:
+            squeeze_bars += 1
+        else:
+            squeeze_bars = 0
+            consumed = False
+            continue
+        if squeeze_bars < min_squeeze_bars or consumed or bw <= bw_prev:
+            continue
+        if closes[i] > upper[i]:
+            out[i] = 1
+        elif closes[i] < lower[i]:
+            out[i] = -1
+        if out[i] != 0:
+            consumed = True
+    return out
+
+
+def bb_squeeze_series(candles, period=20, deviations=2.0, lookback=150,
+                      percentile_max=20.0, min_squeeze_bars=5):
+    """Serie BB squeeze fedele al contratto MQL5 corrente."""
+    closes = [bar["close"] for bar in candles]
+    middle = [sma(closes, period, i) for i in range(len(closes))]
+    std = [_std(closes, period, i) for i in range(len(closes))]
+    upper = [None] * len(closes)
+    lower = [None] * len(closes)
+    bandwidth = [None] * len(closes)
+    for i, (mid, dev) in enumerate(zip(middle, std)):
+        if mid is None or dev is None or mid <= 0:
+            continue
+        upper[i] = mid + deviations * dev
+        lower[i] = mid - deviations * dev
+        bandwidth[i] = (upper[i] - lower[i]) / mid
+    return _bb_squeeze_from_bands(
+        closes, bandwidth, upper, lower, lookback=lookback,
+        percentile_max=percentile_max,
+        min_squeeze_bars=min_squeeze_bars)
+
+
+def sig_bb_squeeze(c, ind, i):
+    key = "_bb_squeeze_live_signal"
+    if key not in ind:
+        ind[key] = bb_squeeze_series(c)
+    return ind[key][i]
 
 
 def sig_tsi(c, ind, i):
@@ -754,6 +1212,12 @@ def sig_tsi(c, ind, i):
     # deliberatamente, in attesa di una decisione esplicita sul trade-off
     # frequenza/qualita' gia' documentato nel test A/B citato sotto -
     # decisione presa oggi nel giro di verifica fedelta' completo.
+    # MQL5 non emette segnali finche' lo stato ricorsivo non ha osservato
+    # LongPeriod*3 barre. Senza questo gate il motore research prendeva cross
+    # precoci che l'EA non puo' generare, soprattutto a ogni nuova finestra
+    # train/validation/test dove gli indicatori vengono reinizializzati.
+    if i < 25 * 3:
+        return 0
     tsi, sig = ind["tsi"], ind["tsi_signal"]
     if tsi[i] is None or sig[i] is None or tsi[i - 1] is None or sig[i - 1] is None:
         return 0
@@ -794,14 +1258,17 @@ def tsi_series(closes, r=25, s=13):
 
 
 def _tsi_signal_series(tsi_vals, period=7):
-    """EMA(TSI, InpTSI_SignalPeriod) - la signal line MQL5 per il cross."""
+    """EMA(TSI, InpTSI_SignalPeriod) con stato iniziale zero come MQL5."""
     n = len(tsi_vals)
     sig = [None] * n
     k = 2.0 / (period + 1)
     seed_i = next((idx for idx, v in enumerate(tsi_vals) if v is not None), None)
     if seed_i is None:
         return sig
-    e = tsi_vals[seed_i]
+    # SNXSTSIState.signal nasce a zero e il primo update applica subito alpha.
+    # Inizializzare al primo TSI (seed classico di molte librerie) cambia i
+    # cross del warm-up e non e' la state machine dell'EA.
+    e = 0.0
     for i in range(seed_i, n):
         if tsi_vals[i] is None:
             continue
@@ -929,10 +1396,11 @@ def sig_order_block(c, ind, i):
 
 
 def sig_order_block_ext(c, ind, i):
-    # Fedele a NXS_Strat_OrderBlock: il vero MQL5 applica SEMPRE il filtro
-    # di trend H1 esterno (g_structH1.trend) sopra la zona OB di
-    # ind["ob_signal"] - non esiste una variante "senza" nel vero EA,
-    # sig_order_block (sopra) resta solo per confronto interno.
+    # Challenger research su un TF SUPERIORE sintetico. Non va confuso con
+    # g_structH1.trend del vero MQL5: _external_choch_series aggrega il TF
+    # corrente x4 (per esempio D1 -> 4D), mentre il contratto production usa
+    # H1 fisso anche quando la strategia gira su D1. Tenuto per A/B, ma non
+    # registrato come implementazione canonica di ORDER_BLOCK/OB_MIT.
     sig = ind["ob_signal"][i]
     if sig == 0:
         return 0
@@ -958,9 +1426,10 @@ def sig_ob_mit_ext(c, ind, i):
 
 
 def sig_fvg_cont(c, ind, i):
-    # FVG (gap a 3 candele) continuazione nel senso del trend
+    # Proxy storico usato da LIQ_VOID: FVG (gap a 3 candele) nel senso
+    # dell'EMA50 locale. Non e' il contratto production di FVG_CONT.
     e50 = ind["ema50"][i]
-    if i < 3 or e50 is None:
+    if i < 2 or e50 is None:
         return 0
     if c[i]["low"] > c[i - 2]["high"] and c[i]["close"] > e50:
         return 1
@@ -969,12 +1438,55 @@ def sig_fvg_cont(c, ind, i):
     return 0
 
 
+def _fvg_directional_reaction(candle, direction):
+    """Replica la parte OHLC di NXS_HasPriceReaction().
+
+    Il secondo gate di NXS_SMCReactionOK dipende invece da g_reaction e dal
+    ciclo di vita globale di swing/OB/FVG: non va simulato con un proxy senza
+    dichiararlo. Il confronto usa la barra di segnale gia' chiusa.
+    """
+    o = candle["open"]
+    close = candle["close"]
+    high = candle["high"]
+    low = candle["low"]
+    body = abs(close - o)
+    candle_range = max(high - low, 1e-12)
+    upper_wick = high - max(o, close)
+    lower_wick = min(o, close) - low
+    if direction > 0:
+        pin = lower_wick > body * 1.5 and lower_wick > candle_range * 0.5
+        return pin or close > o
+    if direction < 0:
+        pin = upper_wick > body * 1.5 and upper_wick > candle_range * 0.5
+        return pin or close < o
+    return False
+
+
+def sig_fvg_cont_core(c, ind, i):
+    """Core FVG_CONT riproducibile senza inventare contesto cross-TF.
+
+    Parita' MQL: la barra chiusa `i` corrisponde a shift 1 e `i-2` a shift 3.
+    Include la prima condizione obbligatoria di NXS_SMCReactionOK. Restano
+    deliberatamente fuori il trend H1 fisso e l'eventuale contraddizione di
+    g_reaction, che richiedono serie/stato esterni al dataset standard.
+    """
+    if i < 2:
+        return 0
+    if (c[i]["low"] > c[i - 2]["high"]
+            and _fvg_directional_reaction(c[i], 1)):
+        return 1
+    if (c[i]["high"] < c[i - 2]["low"]
+            and _fvg_directional_reaction(c[i], -1)):
+        return -1
+    return 0
+
+
 def sig_fvg_cont_ext(c, ind, i):
-    # 16/07 - variante "esterna": stesso gap a 3 candele, ma il filtro
-    # EMA50 (proxy di trend locale) e' sostituito dal trend ESTERNO vero
-    # (timeframe superiore reale) - "questo gap fa parte di una gamba
-    # strutturale maggiore", non solo "il prezzo e' sopra una media".
-    if i < 3:
+    # Variante di ricerca storica, NON parita' production: choch_ext aggrega
+    # 4 barre del TF di ingresso (H4 -> circa H16), mentre il vero MQL legge
+    # sempre g_structH1. Conservata per confrontare i risultati precedenti,
+    # ma non registrata come implementazione canonica di FVG_CONT.
+    if i < 2:
         return 0
     ext_trend = ind["choch_ext"][0][i]
     if c[i]["low"] > c[i - 2]["high"] and ext_trend == 1:
@@ -984,42 +1496,68 @@ def sig_fvg_cont_ext(c, ind, i):
     return 0
 
 
-def sig_fvg_mit(c, ind, i):
-    # 04/08 - fedelta' verificata riga-per-riga con NXS_Strat_FVG_Mitigation
-    # (MQL5 reale): i nomi delle variabili MQL5 sono fuorvianti ("h2/l2" e'
-    # in realta' shift5, "h0/l0" e' shift7, non shift2/shift0) - il proxy
-    # precedente aveva scambiato quali candele definiscono il gap e la
-    # condizione stessa (confrontava candele/direzioni non corrispondenti
-    # a nessuno dei due rami MQL5). Riscritta seguendo esattamente MQL5
-    # (shift5->i-4, shift7->i-6, shift1->i), "bid" approssimato dal range
-    # [low,high] della barra (tocco della zona), non solo la close.
+def _fvg_mit_base_zone(c, ind, i):
+    """Zona base a eta' fissa visibile alla chiusura della barra ``i``.
+
+    Alla successiva apertura MQL shift1 corrisponde a Python ``i``, shift5 a
+    ``i-4`` e shift7 a ``i-6``. Il vecchio proxy mescolava invece il range
+    della barra di rigetto con il BID della giornata successiva.
+    """
     atr = ind["atr"][i]
-    if not atr or i < 7:
-        return 0
+    if not atr or i < 6:
+        return None
     h2, l2 = c[i - 4]["high"], c[i - 4]["low"]
     h0, l0 = c[i - 6]["high"], c[i - 6]["low"]
+    if l0 > h2 + atr * 0.15:
+        return 1, h2, l0
+    if h0 < l2 - atr * 0.15:
+        return -1, h0, l2
+    return None
+
+
+def sig_fvg_mit(c, ind, i):
+    # 06/08 - contratto base causale: il segnale usa soltanto informazioni
+    # della D1 chiusa. Il prezzo live della D1 successiva NON puo' essere
+    # sostituito col range di questa stessa candela; viene verificato al fill
+    # da _fvg_mit_entry_gate tramite STRATEGY_ENTRY_GATES_ALWAYS.
+    zone = _fvg_mit_base_zone(c, ind, i)
+    if zone is None:
+        return 0
+    direction, _, _ = zone
+    atr = ind["atr"][i]
     c1, o1 = c[i]["close"], c[i]["open"]
-    cur_lo, cur_hi = c[i]["low"], c[i]["high"]
     body_abs = abs(c1 - o1)
     rejection_bull = (c1 > o1) and (body_abs > atr * 0.35)
     rejection_bear = (c1 < o1) and (body_abs > atr * 0.35)
-    if l0 > h2 + atr * 0.15:
-        fvg_lo, fvg_hi = h2, l0
-        if cur_hi >= fvg_lo and cur_lo <= fvg_hi and rejection_bull:
-            return 1
-    if h0 < l2 - atr * 0.15:
-        fvg_lo, fvg_hi = h0, l2
-        if cur_hi >= fvg_lo and cur_lo <= fvg_hi and rejection_bear:
-            return -1
+    if direction == 1 and rejection_bull:
+        return 1
+    if direction == -1 and rejection_bear:
+        return -1
     return 0
 
 
+def _fvg_mit_entry_gate(c, ind, i, direction, entry):
+    """Proxy conservativo del BID live: solo snapshot all'open successivo.
+
+    Il live puo' entrare nella zona piu' tardi durante la D1. Con sole OHLC D1
+    non conosciamo ordine e prezzo intrabar, quindi il motore accetta soltanto
+    il caso riproducibile in cui il primo prezzo di esecuzione e' gia' dentro.
+    """
+    zone = _fvg_mit_base_zone(c, ind, i)
+    if zone is None or zone[0] != direction:
+        return False
+    _, lower, upper = zone
+    return lower <= entry <= upper
+
+
 def _fvg_mit_sl_tp(c, ind, i, direction, entry, atr):
-    h2 = c[i - 4]["high"]
-    l2 = c[i - 4]["low"]
+    zone = _fvg_mit_base_zone(c, ind, i)
+    if zone is None or zone[0] != direction:
+        return None
+    _, lower, upper = zone
     if direction == 1:
-        return h2 - 0.4 * atr, entry + 2.5 * atr
-    return l2 + 0.4 * atr, entry - 2.5 * atr
+        return lower - 0.4 * atr, entry + 2.5 * atr
+    return upper + 0.4 * atr, entry - 2.5 * atr
 
 
 def sig_ifvg(c, ind, i):
@@ -1090,6 +1628,11 @@ def sig_liq_sweep_ext(c, ind, i):
     # 1.27->1.63, DD quasi dimezzato (14.25%->6.62%). Migliora su 3 config
     # su 4, peggiora solo sulla combinazione 4h-no-HTF (gia' la migliore
     # trovata prima del fix) - vedi vault per il dettaglio completo.
+    # 12/08 audit D1: sess["pdh/pdl"] e' il giorno precedente rispetto alla
+    # barra i. E' il contratto causale corretto del fix MQL (D1 shift2 contro
+    # la barra-segnale shift1), non il vecchio confronto impossibile fra la
+    # barra D1 e il proprio high/low. L'Asia M15 live non e' ricostruibile da
+    # questo snapshot D1 e resta una limitazione dichiarata dell'audit.
     sess = ind["sess"]
     sw = _sweep_ext_at(c, ind, i)
     if not sw or not sw["confirmed"]:
@@ -2141,14 +2684,17 @@ def _silver_bullet_sl_tp(c, ind, i, direction, entry, atr):
     return level + 0.6 * atr, entry - 2.8 * atr
 
 
-def _ob_series(candles, atr):
-    # 04/08 - fedelta' verificata riga-per-riga con NXS_OB_UpdateSide (MQL5
-    # reale, condivisa da ORDER_BLOCK e OB_MIT): un order block "vero" e'
+def _ob_series(candles, atr, *, swing_lookback=15, max_wait=20,
+               displacement_atr=1.2, origin_lookback=6,
+               zone_mode="body", retest_mode="color", require_fvg=False,
+               return_diagnostics=False):
+    # Core causale di NXS_OB_UpdateSide (MQL5 reale, condivisa da ORDER_BLOCK
+    # e OB_MIT): un order block e'
     # un impulso (body>=1.2xATR, 3-10 barre fa) che ROMPE uno swing di
     # riferimento a 15 barre pre-impulso (BOS, non un impulso qualsiasi) -
     # la zona di retest e' l'ultima candela di colore OPPOSTO prima
-    # dell'impulso (fino a 6 barre indietro, fallback l'impulso stesso se
-    # non trovata), NON il body dell'impulso come faceva il proxy
+    # dell'impulso (fino a 6 barre indietro; se non esiste, la zona NON
+    # nasce), NON il body dell'impulso come faceva il proxy
     # precedente. Poi si aspetta un ritorno nella zona (fino a
     # InpOB_MaxWaitBars=20 barre) con una candela di rejection - one-shot,
     # la zona e' consumata al primo retest valido o alla scadenza/
@@ -2156,43 +2702,69 @@ def _ob_series(candles, atr):
     # attiva ha memoria fra barre, cosa che le sig_*() stateless non
     # supportano.
     #
-    # Fedelta' PARZIALE dichiarata: il vero MQL5 applica anche
+    # Convenzione offline: i e' la barra corrente usata come proxy del
+    # prezzo BID intrabar. La validazione/rejection usa i-1, come shift 1
+    # del MQL5; il displacement shift 3..10 corrisponde a i-3..i-10. Il
+    # backtest apre poi alla open di i+1: e' causale ma piu' conservativo
+    # del fill live intrabar del vero EA.
+    #
+    # Fedelta' PARZIALE dichiarata: il vero wrapper applica anche H1 fisso e
     # NXS_SMCReactionOK (motore "reazione" globale che scansiona TUTTE le
     # zone OB/FVG attive dell'EA, NXS_Reaction.mqh) come ulteriore filtro
     # sopra la candela di rejection gia' richiesta qui - e' un sottosistema
     # separato e ampio (multi-strategia, non specifico di OB), non
     # riprodotto in questo giro. Stesso tipo di limite gia' accettato
     # esplicitamente per NY_REVERSAL (M5 cross-TF).
-    SWING_LOOKBACK = 15   # InpOB_SwingLookback
-    MAX_WAIT = 20          # InpOB_MaxWaitBars
+    if zone_mode not in ("body", "full_range"):
+        raise ValueError("zone_mode deve essere 'body' o 'full_range'")
+    if retest_mode not in ("color", "midpoint", "pin_clv"):
+        raise ValueError("retest_mode deve essere 'color', 'midpoint' o 'pin_clv'")
     n = len(candles)
     out_sig = [0] * n
+    diagnostics = Counter()
     st = {d: {"active": False, "lo": None, "hi": None, "bars_waited": 0} for d in (1, -1)}
-    for i in range(20, n):
+    warmup = max(swing_lookback + 10, 20)
+    for i in range(warmup, n):
         a = atr[i]
         if not a:
             continue
         for d in (1, -1):
             s = st[d]
             if not s["active"]:
+                diagnostics["side_scan_bars"] += 1
                 for shift in range(3, 11):
-                    idx = i - (shift - 1)
-                    if idx - SWING_LOOKBACK < 0:
+                    diagnostics["shift_checks"] += 1
+                    idx = i - shift
+                    if idx - swing_lookback < 0:
                         continue
                     cd = candles[idx]
                     body = abs(cd["close"] - cd["open"])
-                    if body < 1.2 * a:
+                    if body < displacement_atr * a:
                         continue
+                    diagnostics["displacement_body_pass"] += 1
                     right_color = (cd["close"] > cd["open"]) if d == 1 else (cd["close"] < cd["open"])
                     if not right_color:
                         continue
-                    window = candles[idx - SWING_LOOKBACK:idx]
+                    diagnostics["direction_color_pass"] += 1
+                    window = candles[idx - swing_lookback:idx]
                     swing_ref = max(x["high"] for x in window) if d == 1 else min(x["low"] for x in window)
                     bos = (cd["close"] > swing_ref) if d == 1 else (cd["close"] < swing_ref)
                     if not bos:
                         continue
-                    origin = cd
-                    for k in range(1, 7):
+                    diagnostics["bos_pass"] += 1
+                    if require_fvg:
+                        if idx - 1 < 0 or idx + 1 >= n:
+                            continue
+                        has_fvg = (
+                            candles[idx + 1]["low"] > candles[idx - 1]["high"]
+                            if d == 1 else
+                            candles[idx + 1]["high"] < candles[idx - 1]["low"]
+                        )
+                        if not has_fvg:
+                            continue
+                        diagnostics["fvg_pass"] += 1
+                    origin = None
+                    for k in range(1, origin_lookback + 1):
                         idx2 = idx - k
                         if idx2 < 0:
                             break
@@ -2201,30 +2773,69 @@ def _ob_series(candles, atr):
                         if opposite:
                             origin = ck
                             break
-                    s["lo"] = min(origin["open"], origin["close"])
-                    s["hi"] = max(origin["open"], origin["close"])
+                    if origin is None:
+                        diagnostics["origin_missing_after_bos"] += 1
+                        continue
+                    diagnostics["origin_found"] += 1
+                    if zone_mode == "full_range":
+                        s["lo"], s["hi"] = origin["low"], origin["high"]
+                    else:
+                        s["lo"] = min(origin["open"], origin["close"])
+                        s["hi"] = max(origin["open"], origin["close"])
                     s["active"], s["bars_waited"] = True, 0
+                    diagnostics["zone_activations"] += 1
                     break
                 continue
             s["bars_waited"] += 1
-            if s["bars_waited"] > MAX_WAIT:
+            if s["bars_waited"] > max_wait:
                 s["active"] = False
+                diagnostics["expired"] += 1
                 continue
-            c1 = candles[i]["close"]
+            prev = candles[i - 1]
+            c1 = prev["close"]
             if (d == 1 and c1 < s["lo"]) or (d == -1 and c1 > s["hi"]):
                 s["active"] = False
+                diagnostics["invalidated"] += 1
                 continue
             if s["hi"] is None or s["hi"] <= s["lo"]:
+                diagnostics["invalid_zone"] += 1
                 continue
             lo_b, hi_b = candles[i]["low"], candles[i]["high"]
             if hi_b < s["lo"] or lo_b > s["hi"]:
+                diagnostics["no_touch"] += 1
                 continue
-            o1 = candles[i]["open"]
+            diagnostics["zone_touches"] += 1
+            if retest_mode == "midpoint":
+                midpoint = (s["lo"] + s["hi"]) / 2.0
+                if not (lo_b <= midpoint <= hi_b):
+                    diagnostics["midpoint_not_touched"] += 1
+                    continue
+            o1 = prev["open"]
             rejection = (c1 > o1) if d == 1 else (c1 < o1)
+            if rejection and retest_mode == "pin_clv":
+                rng = prev["high"] - prev["low"]
+                body1 = abs(c1 - o1)
+                if rng <= 0:
+                    rejection = False
+                elif d == 1:
+                    lower_wick = min(o1, c1) - prev["low"]
+                    close_location = (c1 - prev["low"]) / rng
+                    rejection = lower_wick >= body1 and close_location >= 0.65
+                else:
+                    upper_wick = prev["high"] - max(o1, c1)
+                    close_location = (c1 - prev["low"]) / rng
+                    rejection = upper_wick >= body1 and close_location <= 0.35
             if not rejection:
+                diagnostics["rejection_failed"] += 1
                 continue
-            out_sig[i] = d
+            if out_sig[i] == 0:  # stesso ordine BUY -> SELL del wrapper MQL5
+                out_sig[i] = d
+                diagnostics["signals"] += 1
             s["active"] = False
+            if out_sig[i] != 0:
+                break
+    if return_diagnostics:
+        return out_sig, dict(diagnostics)
     return out_sig
 
 
@@ -2449,6 +3060,22 @@ def sig_scalp_range_brk(c, ind, i, n=12):
     return 0
 
 
+def _range_fade_sl_tp(c, ind, i, direction, entry, atr):
+    """SL oltre il bordo e TP al min(2R, midpoint), come il vero MQL."""
+    rng_hi = ind["range_fade_hi"][i]
+    rng_lo = ind["range_fade_lo"][i]
+    rng_mid = ind["range_fade_mid"][i]
+    if None in (rng_hi, rng_lo, rng_mid) or not atr or atr <= 0:
+        return None
+    if direction == 1:
+        sl = min(c[i]["low"], rng_lo) - 0.4 * atr
+        tp = min(rng_mid, entry + 2.0 * (entry - sl))
+    else:
+        sl = max(c[i]["high"], rng_hi) + 0.4 * atr
+        tp = max(rng_mid, entry - 2.0 * (sl - entry))
+    return sl, tp
+
+
 # 04/08 - SL/TP strutturale FEDELE (non un multiplo ATR libero) per le
 # strategie dove la vera NXS_Strat_* MQL5 lo calcola da livelli di prezzo
 # (range asiatico, sweep level, ...) invece che da atr_sl/atr_tp - verificato
@@ -2469,11 +3096,21 @@ STRATEGY_SLTP_ALWAYS = {
     "SH_BMS_RTO": _shbms_sl_tp,
     "SMS_BMS_RTO": _sms_bms_sl_tp,
     "PO3": _po3_sl_tp,
+    "RANGE_FADE": _range_fade_sl_tp,
 }
 # ORDER_BLOCK/OB_MIT: nessun entry qui - il vero MQL5 (NXS_Strat_OrderBlock)
 # chiama NXS_DefaultSLTP(s), il multiplo ATR generico del motore, non una
 # formula strutturale propria (a differenza delle altre strategie in questo
 # dict).
+
+# Gate valutati al prezzo effettivamente disponibile per l'ingresso. Servono
+# quando il contratto live separa il segnale della barra chiusa da una
+# condizione sul prezzo successivo: inserirla nella signal function
+# richiederebbe look-ahead. Con entry_mode="next_open" il gate vede solo
+# l'open i+1, mai high/low/close futuri.
+STRATEGY_ENTRY_GATES_ALWAYS = {
+    "FVG_MIT": _fvg_mit_entry_gate,
+}
 
 
 # Strategie con logica Python reale (le altre usano i risultati reali importati)
@@ -2492,13 +3129,18 @@ STRATEGIES = {
     "TSI": sig_tsi,
     "ICHIMOKU": sig_ichimoku,
     "LONDON_BO": sig_london_bo,        # 04/08: fedele a NXS_Strat_LondonBO (prima proxy generico)
-    "RANGE_FADE": sig_bollinger,      # mean-reversion proxy
+    "RANGE_FADE": sig_range_fade,     # range persistente MQL, non alias Bollinger
     # --- strutturali / SMC (nuove, v2.2.8) ---
     "SAR": sig_sar,
     "BJORGUM": sig_bjorgum,
-    "ORDER_BLOCK": sig_order_block_ext,
-    "OB_MIT": sig_ob_mit_ext,
-    "FVG_CONT": sig_fvg_cont_ext,
+    # Il core single-TF e' riproducibile; i gate production H1 fisso e
+    # NXS_SMCReactionOK richiedono serie/stato non presenti nel dataset
+    # standard. Non sostituirli con choch_ext: sarebbe un altro contratto.
+    "ORDER_BLOCK": sig_order_block,
+    "OB_MIT": sig_ob_mit,
+    # Core causale riproducibile. I gate production su struttura H1 fissa e
+    # stato globale g_reaction non sono sostituiti dal vecchio choch_ext H16.
+    "FVG_CONT": sig_fvg_cont_core,
     "FVG_MIT": sig_fvg_mit,
     "IFVG": sig_ifvg,
     "LIQ_SWEEP": sig_liq_sweep_ext,
@@ -2553,9 +3195,18 @@ def run_backtest(symbol="XAUUSD", timeframe="D1", strategy="ADX_RSI",
                  use_dynamic_tp=False, dynamic_tp_pick="nearest",
                  confirm_bars=0, loss_cooldown_bars=0,
                  spread_price=0.0, commission_r=0.0, slippage_price=0.0,
+                 spread_field=None, spread_multiplier=1.0,
+                 commission_per_lot=0.0, tick_size=0.01,
+                 tick_value_per_lot=1.0,
                  strategy_profiles=None, bar_range=None, session_filter=None,
                  pyramid_max_legs=0, pyramid_r=1.0, pyramid_risk_mult=1.0,
-                 allow_flip=False):
+                 allow_flip=False, signal_pyramid_max_legs=0,
+                 signal_pyramid_risk_mult=0.5, require_real_data=False,
+                 data_provider="auto", data_path=None, data_timeframe=None,
+                 trailing_activate_atr=0.0, trend_ma_type="sma",
+                 signal_overrides=None, sltp_overrides=None,
+                 position_exit_overrides=None, entry_gate_overrides=None,
+                 entry_mode="same_close"):
     # Dati reali via Yahoo per il timeframe scelto (fallback su get_ohlc).
     # GATE applicati (coerenza col backtest): htf_filter (solo nel senso del trend
     # su SMA trend_period), breakeven_r (SL a BE dopo N x rischio), trailing_atr
@@ -2628,7 +3279,7 @@ def run_backtest(symbol="XAUUSD", timeframe="D1", strategy="ADX_RSI",
     # htf_filter/session_filter) di un ingresso normale, non e' un
     # ingresso "gratis".
     # 04/08 - strategy_profiles: {strat_id: {"atr_sl":.., "atr_tp":.., "breakeven_r":..,
-    # "trailing_atr":..}} - override PER STRATEGIA di sl/tp/gestione, usato SOLO
+    # "trailing_atr":.., "trailing_activate_atr":..}} - override PER STRATEGIA di sl/tp/gestione, usato SOLO
     # quando piu' strategie girano insieme (strategies=[...]) e ognuna ha il
     # proprio profilo ottimizzato (find_best_profiles.py). Senza questo, un
     # test multi-strategia applicava lo stesso sl/tp/be/trail a TUTTE
@@ -2636,7 +3287,53 @@ def run_backtest(symbol="XAUUSD", timeframe="D1", strategy="ADX_RSI",
     # reale (NXS_DefaultSLTP e' gia' keyed by stratName in MQL5). Strategia
     # assente dal dict o strategy_profiles=None -> usa i parametri globali
     # (comportamento invariato).
-    candles, src = _fetch_real(symbol, timeframe, bars)
+    # 06/08 - trailing_activate_atr replica il gate di attivazione
+    # InpAtrTrailActivateATR dell'EA: il trailing parte solo dopo che il close
+    # e' avanzato di N x ATR corrente. Il default resta 0.0, quindi tutte le
+    # chiamate storiche conservano esattamente il trailing immediato.
+    # 06/08 - trend_ma_type rende esplicito il tipo di media del filtro trend.
+    # Il default storico resta SMA; i profili live MQL5 usano EMA200 e devono
+    # passare trend_ma_type="ema". signal_overrides consente challenger di
+    # ricerca per una strategia canonica senza aggiungere falsi id al registro.
+    # 06/08 - entry_mode="next_open" elimina l'assunzione ottimistica implicita
+    # di conoscere il close della barra e riuscire comunque a riempirsi a quello
+    # stesso prezzo. Il segnale resta calcolato sulla barra i gia' chiusa, mentre
+    # ingresso, filtro trend e openTime usano l'open di i+1; la posizione viene
+    # poi gestita sull'intero range OHLC di i+1. Il default same_close conserva
+    # esattamente i risultati storici del research simulator.
+    # entry_gate_overrides applica una condizione per-strategia AL PREZZO di
+    # quel fill. E' distinto dal segnale chiuso proprio per evitare che una
+    # signal function legga i+1 in anticipo. FVG_MIT usa sempre questo contratto
+    # per il suo snapshot live-BID; None come override disattiva esplicitamente
+    # il gate canonico soltanto nei controlli legacy dichiarati.
+    entry_mode = str(entry_mode).lower()
+    if entry_mode not in ("same_close", "next_open"):
+        raise ValueError("entry_mode deve essere 'same_close' oppure 'next_open'")
+    allowed_spread_fields = {
+        None, "spread_open", "spread_mean", "spread_median",
+        "spread_p95", "spread_max",
+    }
+    if spread_field not in allowed_spread_fields:
+        raise ValueError("spread_field non supportato")
+    if spread_multiplier < 0:
+        raise ValueError("spread_multiplier deve essere non negativo")
+    if commission_per_lot < 0:
+        raise ValueError("commission_per_lot deve essere non negativo")
+    if commission_per_lot and (tick_size <= 0 or tick_value_per_lot <= 0):
+        raise ValueError(
+            "tick_size e tick_value_per_lot devono essere positivi")
+    if data_provider == "dukascopy":
+        candles, src = _fetch_dukascopy_snapshot(symbol, timeframe)
+    elif data_provider == "csv":
+        candles, src = _fetch_csv_snapshot(data_path)
+        if not data_timeframe:
+            raise ValueError("data_timeframe obbligatorio per provider CSV")
+        candles = _resample_timeframe(
+            candles, data_timeframe, timeframe, source_id=src)
+    elif data_provider in ("auto", "frozen_yahoo"):
+        candles, src = _fetch_real(symbol, timeframe, bars, require_real=require_real_data)
+    else:
+        raise ValueError(f"data_provider sconosciuto: {data_provider}")
     # 04/08 - bar_range: (start_frac, end_frac) su [0,1], per isolare una
     # finestra temporale CONTIGUA della stessa serie (es. (0.0,0.6)=prime 60%
     # "in-sample", (0.6,1.0)=ultime 40% "out-of-sample", MAI viste durante
@@ -2649,7 +3346,7 @@ def run_backtest(symbol="XAUUSD", timeframe="D1", strategy="ADX_RSI",
         i0 = max(0, int(n * bar_range[0]))
         i1 = min(n, int(n * bar_range[1]))
         candles = candles[i0:i1]
-    ind = _prep(candles)
+    ind = _prep_for_run(candles, src, timeframe, bar_range)
     strat_list = strategies or ([strategy] if strategy else list(STRATEGIES))
     strat_list = list(require_strategies(strat_list, research=True))
     # Un chiamante puo' passare id storico e id canonico della stessa strategia
@@ -2660,7 +3357,44 @@ def run_backtest(symbol="XAUUSD", timeframe="D1", strategy="ADX_RSI",
     if unavailable:
         raise ValueError(f"research engine implementation missing: {', '.join(unavailable)}")
 
+    signal_overrides = signal_overrides or {}
+    unknown_overrides = sorted(set(signal_overrides) - set(strat_list))
+    if unknown_overrides:
+        raise ValueError(
+            "signal override fuori dallo strategy set: " +
+            ", ".join(unknown_overrides))
+    signal_fns = {s: signal_overrides.get(s, STRATEGIES[s]) for s in strat_list}
+
+    sltp_overrides = sltp_overrides or {}
+    unknown_sltp = sorted(set(sltp_overrides) - set(strat_list))
+    if unknown_sltp:
+        raise ValueError(
+            "SL/TP override fuori dallo strategy set: " +
+            ", ".join(unknown_sltp))
+
+    position_exit_overrides = position_exit_overrides or {}
+    unknown_exits = sorted(set(position_exit_overrides) - set(strat_list))
+    if unknown_exits:
+        raise ValueError(
+            "position exit override fuori dallo strategy set: " +
+            ", ".join(unknown_exits))
+
+    entry_gate_overrides = entry_gate_overrides or {}
+    unknown_entry_gates = sorted(set(entry_gate_overrides) - set(strat_list))
+    if unknown_entry_gates:
+        raise ValueError(
+            "entry gate override fuori dallo strategy set: " +
+            ", ".join(unknown_entry_gates))
+
     closes = [c["close"] for c in candles]
+
+    trend_ma_type = str(trend_ma_type).lower()
+    if trend_ma_type not in ("sma", "ema"):
+        raise ValueError("trend_ma_type deve essere 'sma' oppure 'ema'")
+    trend_period_i = int(trend_period)
+    trend_ema = (
+        ema_series(closes, trend_period_i)
+        if htf_filter and trend_ma_type == "ema" else None)
 
     def _sma(idx, p):
         if idx < p - 1:
@@ -2679,13 +3413,13 @@ def run_backtest(symbol="XAUUSD", timeframe="D1", strategy="ADX_RSI",
             return 0, None, atr_i
         sig, who = 0, None
         for s in strat_list:
-            v = STRATEGIES[s](candles, ind, idx)
+            v = signal_fns[s](candles, ind, idx)
             if v == 0:
                 continue
             if confirm_bars > 0:
                 ok = True
                 for k in range(1, confirm_bars + 1):
-                    if idx - k < 0 or STRATEGIES[s](candles, ind, idx - k) != v:
+                    if idx - k < 0 or signal_fns[s](candles, ind, idx - k) != v:
                         ok = False
                         break
                 if not ok:
@@ -2693,23 +3427,37 @@ def run_backtest(symbol="XAUUSD", timeframe="D1", strategy="ADX_RSI",
             sig, who = v, s
             break
         if sig != 0 and htf_filter:
-            sma = _sma(idx, int(trend_period))
-            if sma is not None and ((sig == 1 and price < sma) or (sig == -1 and price > sma)):
+            trend_value = (
+                trend_ema[idx] if trend_ma_type == "ema"
+                else _sma(idx, trend_period_i)
+            )
+            if (trend_value is not None and
+                    ((sig == 1 and price < trend_value) or
+                     (sig == -1 and price > trend_value))):
                 sig = 0
         if sig != 0 and session_filter is not None:
             cur_sess = ind["sess"]["session"][idx]
             if cur_sess not in session_filter:
                 sig = 0
+        if sig != 0:
+            gate_fn = (
+                entry_gate_overrides[who]
+                if who in entry_gate_overrides
+                else STRATEGY_ENTRY_GATES_ALWAYS.get(who)
+            )
+            if gate_fn is not None and not gate_fn(
+                    candles, ind, idx, sig, price):
+                sig = 0
         return sig, who, atr_i
 
-    def _open_position(idx, price, sig, who, atr_i):
+    def _open_position(idx, price, sig, who, atr_i, open_idx=None):
         prof = (strategy_profiles or {}).get(who, {})
         eff_sl = prof.get("atr_sl", atr_sl)
         eff_tp = prof.get("atr_tp", atr_tp)
         risk_money = equity * (risk_pct / 100.0)
         sl = price - sig * atr_i * eff_sl
         tp = price + sig * atr_i * eff_tp
-        sltp_fn = STRATEGY_SLTP_ALWAYS.get(who)
+        sltp_fn = sltp_overrides.get(who, STRATEGY_SLTP_ALWAYS.get(who))
         if sltp_fn:
             dyn = sltp_fn(candles, ind, idx, sig, price, atr_i)
             if dyn is not None:
@@ -2723,15 +3471,37 @@ def run_backtest(symbol="XAUUSD", timeframe="D1", strategy="ADX_RSI",
             if dyn_tp is not None:
                 tp = dyn_tp
         risk_dist0 = abs(price - sl)
-        return {"dir": sig, "entry": price, "sl": sl, "tp": tp, "open_i": idx,
+        fill_index = idx if open_idx is None else open_idx
+        effective_spread = float(spread_price)
+        if spread_field is not None:
+            if spread_field not in candles[fill_index]:
+                raise ValueError(
+                    f"campo spread {spread_field} assente alla barra di fill")
+            effective_spread = (
+                float(candles[fill_index][spread_field])
+                * float(spread_multiplier))
+        return {"dir": sig, "entry": price, "sl": sl, "tp": tp,
+                "open_i": fill_index, "spread_price": effective_spread,
                 "risk_money": risk_money, "strat": who,
                 "risk_dist": risk_dist0, "mae_r": 0.0, "mfe_r": 0.0,
                 "breakeven_r": prof.get("breakeven_r", breakeven_r),
                 "trailing_atr": prof.get("trailing_atr", trailing_atr),
-                "legs": [{"entry": price, "risk_money": risk_money, "risk_dist": risk_dist0}],
+                "trailing_activate_atr": prof.get(
+                    "trailing_activate_atr", trailing_activate_atr),
+                "legs": [{"entry": price, "risk_money": risk_money,
+                          "risk_dist": risk_dist0, "equity": equity}],
+                "signal_adds": 0, "last_signal_dir": sig,
                 "next_pyramid_level": (
                     price + sig * pyramid_r * risk_dist0
                     if pyramid_max_legs > 0 and risk_dist0 > 0 else None)}
+
+    def _entry_context(signal_idx):
+        if entry_mode == "next_open":
+            open_idx = signal_idx + 1
+            if open_idx >= len(candles):
+                return None
+            return float(candles[open_idx]["open"]), open_idx
+        return float(candles[signal_idx]["close"]), signal_idx
 
     equity = start_equity
     curve = [{"i": 0, "equity": round(equity, 2),
@@ -2775,6 +3545,7 @@ def run_backtest(symbol="XAUUSD", timeframe="D1", strategy="ADX_RSI",
                         "entry": leg_entry,
                         "risk_money": equity * (risk_pct / 100.0) * pyramid_risk_mult,
                         "risk_dist": leg_risk_dist,
+                        "equity": equity,
                     })
                     pos["next_pyramid_level"] = leg_entry + pos["dir"] * pyramid_r * pos["risk_dist"]
             # --- BREAKEVEN: SL a entry dopo breakeven_r x rischio ---
@@ -2782,6 +3553,8 @@ def run_backtest(symbol="XAUUSD", timeframe="D1", strategy="ADX_RSI",
             # parametro globale - vedi nota strategy_profiles sopra)
             pos_be = pos.get("breakeven_r", breakeven_r)
             pos_trail = pos.get("trailing_atr", trailing_atr)
+            pos_trail_activate = pos.get(
+                "trailing_activate_atr", trailing_activate_atr)
             if pos_be > 0 and risk_dist > 0:
                 prog = (hi - pos["entry"]) if pos["dir"] == 1 else (pos["entry"] - lo)
                 if prog >= pos_be * risk_dist:
@@ -2792,7 +3565,15 @@ def run_backtest(symbol="XAUUSD", timeframe="D1", strategy="ADX_RSI",
             # --- TRAILING ATR: insegue lo SL a trailing_atr x ATR ---
             if pos_trail > 0:
                 a = ind["atr"][i] or 0
-                if a > 0:
+                trail_progress = (
+                    px - pos["entry"] if pos["dir"] == 1
+                    else pos["entry"] - px
+                )
+                trail_active = (
+                    pos_trail_activate <= 0 or
+                    trail_progress >= pos_trail_activate * a
+                )
+                if a > 0 and trail_active:
                     if pos["dir"] == 1:
                         pos["sl"] = max(pos["sl"], px - pos_trail * a)
                     else:
@@ -2808,15 +3589,43 @@ def run_backtest(symbol="XAUUSD", timeframe="D1", strategy="ADX_RSI",
                     hit = ("SL", pos["sl"])
                 elif lo <= pos["tp"]:
                     hit = ("TP", pos["tp"])
+            if not hit:
+                exit_fn = position_exit_overrides.get(pos["strat"])
+                if exit_fn:
+                    custom_exit = exit_fn(candles, ind, i, pos)
+                    if custom_exit is not None:
+                        reason, exitpx = custom_exit
+                        hit = (str(reason), float(exitpx))
             if not hit and (i - pos["open_i"]) >= max_hold:
                 hit = ("TIME", px)
+            # Nuovo segnale fresco nella STESSA direzione: aggiunge una
+            # gamba a rischio ridotto. Una condizione persistente non aggiunge
+            # una gamba a ogni barra: deve prima tornare a zero e rinascere.
+            event_sig = event_who = event_atr = None
+            if not hit and (allow_flip or signal_pyramid_max_legs > 0):
+                event_context = _entry_context(i)
+                event_price = event_context[0] if event_context is not None else px
+                event_sig, event_who, event_atr = _find_signal(i, event_price)
+                is_fresh_event = event_sig != 0 and event_sig != pos["last_signal_dir"]
+                if (is_fresh_event and event_sig == pos["dir"] and
+                        pos["signal_adds"] < signal_pyramid_max_legs):
+                    leg_risk_dist = abs(px - pos["sl"])
+                    if leg_risk_dist > 0:
+                        pos["legs"].append({
+                            "entry": px,
+                            "risk_money": equity * (risk_pct / 100.0) * signal_pyramid_risk_mult,
+                            "risk_dist": leg_risk_dist,
+                            "equity": equity,
+                        })
+                        pos["signal_adds"] += 1
+                pos["last_signal_dir"] = event_sig
             # --- FLIP (opt-in, default off - vedi nota sui parametri
             # sopra): nessun altro hit su questa barra, un segnale fresco
             # in direzione OPPOSTA chiude la posizione a mercato e ne apre
             # subito una nuova, sulla STESSA barra. ---
             flip_sig = flip_who = flip_atr = None
             if not hit and allow_flip:
-                fsig, fwho, fatr = _find_signal(i, px)
+                fsig, fwho, fatr = event_sig, event_who, event_atr
                 if fsig != 0 and fsig != pos["dir"]:
                     hit = ("FLIP", px)
                     flip_sig, flip_who, flip_atr = fsig, fwho, fatr
@@ -2834,20 +3643,45 @@ def run_backtest(symbol="XAUUSD", timeframe="D1", strategy="ADX_RSI",
                 total_pnl = 0.0
                 total_gross_pnl = 0.0
                 total_risk_money = 0.0
+                leg_outcomes = []
                 for leg in pos["legs"]:
                     rd = leg["risk_dist"] if leg["risk_dist"] > 0 else 1e-9
                     r_mult = ((exitpx - leg["entry"]) / rd) if pos["dir"] == 1 \
                         else ((leg["entry"] - exitpx) / rd)
-                    spread_r = (spread_price / rd) if spread_price > 0 else 0.0
+                    position_spread = float(pos.get("spread_price", spread_price))
+                    spread_r = (position_spread / rd) if position_spread > 0 else 0.0
+                    risk_per_lot = (
+                        rd / float(tick_size) * float(tick_value_per_lot))
+                    commission_lot_r = (
+                        float(commission_per_lot) / risk_per_lot
+                        if commission_per_lot > 0 and risk_per_lot > 0 else 0.0)
                     slip_r = 0.0
                     if slippage_price > 0:
                         slip_r = slippage_price / rd
-                        if reason in ("SL", "TIME", "FLIP"):
+                        if reason != "TP":
                             slip_r += slippage_price / rd
-                    r_mult_net = r_mult - spread_r - commission_r - slip_r
+                    r_mult_net = (
+                        r_mult - spread_r - commission_r
+                        - commission_lot_r - slip_r)
                     total_pnl += r_mult_net * leg["risk_money"]
                     total_gross_pnl += r_mult * leg["risk_money"]
                     total_risk_money += leg["risk_money"]
+                    # Conserva l'esito della singola gamba per poter
+                    # riprodurre a posteriori volume minimo, volume step e
+                    # margine del broker senza ricostruire i segnali.
+                    leg_outcomes.append({
+                        "entry": round(leg["entry"], 5),
+                        "risk_dist": round(leg["risk_dist"], 5),
+                        "risk_money": round(leg["risk_money"], 4),
+                        "equity": round(leg["equity"], 4),
+                        "r_net": round(r_mult_net, 6),
+                        "r_gross": round(r_mult, 6),
+                        "spread_price": round(position_spread, 6),
+                        "spread_r": round(spread_r, 6),
+                        "commission_per_lot": round(
+                            float(commission_per_lot), 6),
+                        "commission_lot_r": round(commission_lot_r, 6),
+                    })
                 pnl = round(total_pnl, 2)
                 equity += pnl
                 r_blended = (total_pnl / total_risk_money) if total_risk_money > 0 else 0.0
@@ -2859,6 +3693,7 @@ def run_backtest(symbol="XAUUSD", timeframe="D1", strategy="ADX_RSI",
                     "pnl": pnl, "r": round(r_blended, 2), "r_gross": round(r_gross_blended, 2),
                     "mae_r": round(pos["mae_r"], 2), "mfe_r": round(pos["mfe_r"], 2),
                     "reason": reason, "legs": len(pos["legs"]),
+                    "leg_risks": leg_outcomes,
                     "openTime": candles[pos["open_i"]]["time"], "closeTime": candles[i]["time"],
                 })
                 curve.append({"i": i, "equity": round(equity, 2),
@@ -2872,7 +3707,12 @@ def run_backtest(symbol="XAUUSD", timeframe="D1", strategy="ADX_RSI",
                     # opposta, sulla STESSA barra - stessa logica di
                     # apertura di un ingresso normale (_open_position),
                     # nessuna scorciatoia.
-                    pos = _open_position(i, px, flip_sig, flip_who, flip_atr)
+                    flip_context = _entry_context(i)
+                    if flip_context is not None:
+                        flip_price, flip_open_i = flip_context
+                        pos = _open_position(
+                            i, flip_price, flip_sig, flip_who, flip_atr,
+                            open_idx=flip_open_i)
             continue
         # --- COOLDOWN: barre minime tra un trade e il successivo ---
         if cooldown_bars > 0 and (i - last_close_i) < cooldown_bars:
@@ -2882,11 +3722,15 @@ def run_backtest(symbol="XAUUSD", timeframe="D1", strategy="ADX_RSI",
             continue
         # nuovo segnale (04/08 (19): fattorizzato in _find_signal/
         # _open_position, stessa logica di prima, riusata anche dal flip)
-        sig, who, atr = _find_signal(i, px)
+        entry_context = _entry_context(i)
+        if entry_context is None:
+            continue
+        entry_price, entry_i = entry_context
+        sig, who, atr = _find_signal(i, entry_price)
         if atr is None or atr <= 0:
             continue
         if sig != 0:
-            pos = _open_position(i, px, sig, who, atr)
+            pos = _open_position(i, entry_price, sig, who, atr, open_idx=entry_i)
 
     res = _metrics(symbol, timeframe, strat_list, start_equity, equity, trades, curve, src)
     res["bars"] = len(candles)

@@ -17,9 +17,9 @@
     "live": 37,
     "research_only": 4,
     "evidence_measured": 8,
-    "evidence_surrogate": 1,
-    "evidence_unknown": 28,
-    "implementation_collisions": 2,
+    "evidence_surrogate": 3,
+    "evidence_unknown": 26,
+    "implementation_collisions": 0,
     "declaration_conflicts": 2
   },
   "strategies": [
@@ -222,25 +222,8 @@
       "proxy_for": null,
       "proxy_target_shares_function": null,
       "research_function": "sig_bollinger",
-      "research_shared_with": [
-        "RANGE_FADE"
-      ],
-      "implementation_collision": {
-        "kind": "IMPLEMENTATION_COLLISION",
-        "status": "UNRESOLVED",
-        "classification": "PENDING_OWNER_REVIEW",
-        "candidate_classifications": [
-          "INTENTIONAL_ALIAS",
-          "DISTINCT_CONCEPT_PROXY_IMPL",
-          "ACCIDENTAL_DUPLICATE",
-          "INCOMPLETE_PLACEHOLDER"
-        ],
-        "shared_function": "sig_bollinger",
-        "partners": [
-          "RANGE_FADE"
-        ],
-        "counts_as_independent_signal_generator": true
-      },
+      "research_shared_with": [],
+      "implementation_collision": null,
       "supported_symbols": null,
       "supported_timeframes": [
         "D1"
@@ -429,24 +412,24 @@
       "display_name": "Fvg Cont",
       "aliases": [],
       "family": "SMC",
-      "status": "ACTIVE",
+      "status": "DISABLED",
       "selector_index": 8,
       "live_implementation": true,
       "research_implementation": true,
       "research_parity": "APPROXIMATE",
       "proxy_for": null,
       "proxy_target_shares_function": null,
-      "research_function": "sig_fvg_cont_ext",
+      "research_function": "sig_fvg_cont_core",
       "research_shared_with": [],
       "implementation_collision": null,
       "supported_symbols": null,
       "supported_timeframes": [
         "H4"
       ],
-      "default_enabled": true,
-      "auto_disable_eligible": true,
+      "default_enabled": false,
+      "auto_disable_eligible": false,
       "code_toggle": "InpStrat_FVG_CONT",
-      "code_default_enabled": true,
+      "code_default_enabled": false,
       "declaration_conflict": null,
       "evidence": {
         "historical_status": "MEASURED",
@@ -467,7 +450,7 @@
       "display_name": "Fvg Mit",
       "aliases": [],
       "family": "SMC",
-      "status": "ACTIVE",
+      "status": "DISABLED",
       "selector_index": 19,
       "live_implementation": true,
       "research_implementation": true,
@@ -481,21 +464,21 @@
       "supported_timeframes": [
         "D1"
       ],
-      "default_enabled": true,
-      "auto_disable_eligible": true,
+      "default_enabled": false,
+      "auto_disable_eligible": false,
       "code_toggle": "InpStrat_FVG_Mit",
-      "code_default_enabled": true,
+      "code_default_enabled": false,
       "declaration_conflict": null,
       "evidence": {
-        "historical_status": "UNKNOWN",
-        "source_round": null,
+        "historical_status": "SURROGATE",
+        "source_round": "research-staged-2026-08-06",
         "current_isolated_run": "MISSING",
-        "run_id": null,
-        "trades": null,
-        "profit_factor": null,
-        "winrate_pct": null,
-        "expectancy_R": null,
-        "note": null
+        "run_id": "fvg_mit_potential_audit_v1",
+        "trades": 12,
+        "profit_factor": 0.75,
+        "winrate_pct": 25.0,
+        "expectancy_R": -0.249,
+        "note": "base open-only TRAIN 18 trade PF0.82; stateful CE TRAIN 35 PF2.26, VALIDATION 12 PF0.75 Exp-0.249; TEST non aperto"
       },
       "risk_class": "STANDARD",
       "schema_version": 1
@@ -543,7 +526,7 @@
       "display_name": "Ifvg",
       "aliases": [],
       "family": "SMC",
-      "status": "ACTIVE",
+      "status": "DISABLED",
       "selector_index": 18,
       "live_implementation": true,
       "research_implementation": true,
@@ -557,21 +540,21 @@
       "supported_timeframes": [
         "H4"
       ],
-      "default_enabled": true,
-      "auto_disable_eligible": true,
+      "default_enabled": false,
+      "auto_disable_eligible": false,
       "code_toggle": "InpStrat_IFVG",
-      "code_default_enabled": true,
+      "code_default_enabled": false,
       "declaration_conflict": null,
       "evidence": {
-        "historical_status": "UNKNOWN",
-        "source_round": null,
+        "historical_status": "SURROGATE",
+        "source_round": "research-staged-2026-08-06",
         "current_isolated_run": "MISSING",
-        "run_id": null,
-        "trades": null,
+        "run_id": "ifvg_potential_audit_v1",
+        "trades": 1,
         "profit_factor": null,
-        "winrate_pct": null,
-        "expectancy_R": null,
-        "note": null
+        "winrate_pct": 100.0,
+        "expectancy_R": 1.28,
+        "note": "base TRAIN 1 trade; 319 gap completi -> 16 invalidazioni -> 1 dopo CHoCH. Stateful numerose: 45-59 trade ma PF0.84-0.99; positive solo 3-9 trade. Holdout non aperti"
       },
       "risk_class": "STANDARD",
       "schema_version": 1
@@ -741,7 +724,7 @@
       "implementation_collision": null,
       "supported_symbols": null,
       "supported_timeframes": [
-        "D1"
+        "H1"
       ],
       "default_enabled": true,
       "auto_disable_eligible": true,
@@ -886,7 +869,7 @@
       "research_parity": "APPROXIMATE",
       "proxy_for": null,
       "proxy_target_shares_function": null,
-      "research_function": "sig_ob_mit_ext",
+      "research_function": "sig_ob_mit",
       "research_shared_with": [],
       "implementation_collision": null,
       "supported_symbols": null,
@@ -924,7 +907,7 @@
       "research_parity": "APPROXIMATE",
       "proxy_for": null,
       "proxy_target_shares_function": null,
-      "research_function": "sig_order_block_ext",
+      "research_function": "sig_order_block",
       "research_shared_with": [],
       "implementation_collision": null,
       "supported_symbols": null,
@@ -1033,29 +1016,12 @@
       "selector_index": 37,
       "live_implementation": true,
       "research_implementation": true,
-      "research_parity": "PROXY",
-      "proxy_for": "BOLLINGER",
-      "proxy_target_shares_function": true,
-      "research_function": "sig_bollinger",
-      "research_shared_with": [
-        "BOLLINGER"
-      ],
-      "implementation_collision": {
-        "kind": "IMPLEMENTATION_COLLISION",
-        "status": "UNRESOLVED",
-        "classification": "PENDING_OWNER_REVIEW",
-        "candidate_classifications": [
-          "INTENTIONAL_ALIAS",
-          "DISTINCT_CONCEPT_PROXY_IMPL",
-          "ACCIDENTAL_DUPLICATE",
-          "INCOMPLETE_PLACEHOLDER"
-        ],
-        "shared_function": "sig_bollinger",
-        "partners": [
-          "BOLLINGER"
-        ],
-        "counts_as_independent_signal_generator": false
-      },
+      "research_parity": "APPROXIMATE",
+      "proxy_for": null,
+      "proxy_target_shares_function": null,
+      "research_function": "sig_range_fade",
+      "research_shared_with": [],
+      "implementation_collision": null,
       "supported_symbols": null,
       "supported_timeframes": [
         "D1"

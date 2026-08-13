@@ -10,9 +10,9 @@
 | Strategie nel registro | 41 (37 live, 4 research-only) |
 | Round di sweep corrente | `sweep37-baseline-e6ce816` |
 | Misurate sul round corrente | 8 |
-| Con dato surrogato | 1 |
-| Mai misurate | 28 |
-| Collisioni di implementazione | 2 |
+| Con dato surrogato | 3 |
+| Mai misurate | 26 |
+| Collisioni di implementazione | 0 |
 | Conflitti fra stato dichiarato e codice | 2 |
 
 ## Fonti
@@ -48,28 +48,28 @@ Legenda: **Sel** indice di isolamento · **TF** timeframe dichiarato
 | 3 | `AMD_REVERSAL` | AMD | 24 | `InpStrat_AMD_Reversal`=T | — | `sig_amd_reversal` | UNKNOWN | — |
 | 4 | `BB_SQUEEZE` | VOLATILITY | 12 | `InpStrat_BB_SQUEEZE`=T | D1 | `sig_bb_squeeze` | UNKNOWN | — |
 | 5 | `BJORGUM` | LIQUIDITY | 6 | `InpStrat_BJORGUM`=T | H4 | `sig_bjorgum` | **MEASURED** | — |
-| 6 | `BOLLINGER` | VOLATILITY | 2 | `InpStrat_BOLLINGER`=T | D1 | `sig_bollinger` | **MEASURED** | RANGE_FADE |
+| 6 | `BOLLINGER` | VOLATILITY | 2 | `InpStrat_BOLLINGER`=T | D1 | `sig_bollinger` | **MEASURED** | — |
 | 7 | `BREAKOUT_ACC` | TREND | 9 | `InpStrat_BREAKOUT_ACC`=T | D1 | `sig_breakout_acc` | **MEASURED** | — |
 | 8 | `DISP_REBAL` | SMC | 35 | `InpUseStrat_DispRebal`=T | H4 | `sig_disp_rebal` | UNKNOWN | — |
 | 9 | `ELLIOTT` | PATTERN | 36 | `InpUseStrat_Elliott`=F | — | `—` | UNKNOWN | — |
 | 10 | `EMA_PULLBACK` | TREND | 11 | `InpStrat_EMA_PULLBACK`=T | H4 | `sig_ema_pullback` | UNKNOWN | — |
-| 11 | `FVG_CONT` | SMC | 8 | `InpStrat_FVG_CONT`=T | H4 | `sig_fvg_cont_ext` | **MEASURED** | — |
-| 12 | `FVG_MIT` | SMC | 19 | `InpStrat_FVG_Mit`=T | D1 | `sig_fvg_mit` | UNKNOWN | — |
+| 11 | `FVG_CONT` | SMC | 8 | `InpStrat_FVG_CONT`=F | H4 | `sig_fvg_cont_core` | **MEASURED** | — |
+| 12 | `FVG_MIT` | SMC | 19 | `InpStrat_FVG_Mit`=F | D1 | `sig_fvg_mit` | ⚠️ SURROGATE | — |
 | 13 | `ICHIMOKU` | TREND | 13 | `InpStrat_ICHIMOKU`=T | H4 | `sig_ichimoku` | UNKNOWN | — |
-| 14 | `IFVG` | SMC | 18 | `InpStrat_IFVG`=T | H4 | `sig_ifvg` | UNKNOWN | — |
+| 14 | `IFVG` | SMC | 18 | `InpStrat_IFVG`=F | H4 | `sig_ifvg` | ⚠️ SURROGATE | — |
 | 15 | `JUDAS_SWING` | SESSION | 29 | `InpUseStrat_Judas`=T | — | `sig_judas_swing` | UNKNOWN | — |
 | 16 | `LDN_REVERSAL` | SESSION | 30 | `InpUseStrat_LdnReversal`=T | — | `sig_ldn_reversal` | UNKNOWN | — |
 | 17 | `LIQ_SWEEP` | LIQUIDITY | 7 | `InpStrat_LIQ_SWEEP`=T | D1 | `sig_liq_sweep_ext` | **MEASURED** | — |
 | 18 | `LIQ_VOID` | SMC | 34 | `InpUseStrat_LiqVoid`=T | H4 | `sig_fvg_cont` | UNKNOWN | — |
-| 19 | `LONDON_BO` | TREND | 10 | `InpStrat_LONDON_BO`=T | D1 | `sig_london_bo` | UNKNOWN | — |
+| 19 | `LONDON_BO` | TREND | 10 | `InpStrat_LONDON_BO`=T | H1 | `sig_london_bo` | UNKNOWN | — |
 | 20 | `MACD` | MOMENTUM | 3 | `InpStrat_MACD`=T | H4 | `sig_macd` | **MEASURED** | — |
 | 21 | `MALAYSIAN_SNR` | LIQUIDITY | 26 | `InpStrat_MalaysianSNR`=T | D1 | `sig_malaysian_snr` | UNKNOWN | — |
 | 22 | `NY_REVERSAL` | SESSION | 31 | `InpUseStrat_NYReversal`=T | — | `sig_ny_reversal` | UNKNOWN | — |
-| 23 | `OB_MIT` | SMC | 20 | `InpStrat_OB_Mit`=T | D1 | `sig_ob_mit_ext` | UNKNOWN | — |
-| 24 | `ORDER_BLOCK` | SMC | 15 | `InpStrat_ORDER_BLOCK`=T | D1 | `sig_order_block_ext` | UNKNOWN | — |
+| 23 | `OB_MIT` | SMC | 20 | `InpStrat_OB_Mit`=T | D1 | `sig_ob_mit` | UNKNOWN | — |
+| 24 | `ORDER_BLOCK` | SMC | 15 | `InpStrat_ORDER_BLOCK`=T | D1 | `sig_order_block` | UNKNOWN | — |
 | 25 | `OTE_CONT` | SMC | 25 | `InpStrat_OTE_Cont`=T | D1 | `sig_ote_cont` | UNKNOWN | — |
 | 26 | `PO3` | AMD | 33 | `InpUseStrat_PO3`=T | — | `sig_po3` | UNKNOWN | — |
-| 27 | `RANGE_FADE` | VOLATILITY | 37 | `InpUseStrat_RangeFade`=T | D1 | `sig_bollinger` | UNKNOWN | BOLLINGER |
+| 27 | `RANGE_FADE` | VOLATILITY | 37 | `InpUseStrat_RangeFade`=T | D1 | `sig_range_fade` | UNKNOWN | — |
 | 28 | `RSI_DIV` | MOMENTUM | 14 | `InpStrat_RSI_DIV`=T | H1 | `sig_rsi_div` | UNKNOWN | — |
 | 29 | `SAR` | MOMENTUM | 4 | `InpStrat_SAR`=T | H4 | `sig_sar` | ⚠️ SURROGATE | — |
 | 30 | `SH_BMS_RTO` | LIQUIDITY | 21 | `InpStrat_SH_BMS_RTO`=T | D1 | `sig_sh_bms_rto` | UNKNOWN | — |
@@ -106,7 +106,6 @@ collisione e' `UNRESOLVED`, il gruppo vale **un solo generatore di segnali**.
 
 | Gruppo | Funzione condivisa | Rappresentante | Classificazione |
 |---|---|---|---|
-| BOLLINGER ≡ RANGE_FADE | `sig_bollinger` | `BOLLINGER` | PENDING_OWNER_REVIEW |
 
 ## Proxy dichiarati
 
@@ -117,7 +116,6 @@ la funzione research usata coincide con quella del bersaglio dichiarato?
 |---|---|---|---|
 | `LIQ_VOID` | `FVG_CONT` | `sig_fvg_cont` | **no** |
 | `LONDON_BO` | `BREAKOUT_ACC` | `sig_london_bo` | **no** |
-| `RANGE_FADE` | `BOLLINGER` | `sig_bollinger` | sì |
 | `SH_BMS_RTO` | `OB_MIT` | `sig_sh_bms_rto` | **no** |
 | `SMS_BMS_RTO` | `OB_MIT` | `sig_sms_bms_rto` | **no** |
 | `WEEKLY_EXP` | `BREAKOUT_ACC` | `sig_weekly_exp` | **no** |

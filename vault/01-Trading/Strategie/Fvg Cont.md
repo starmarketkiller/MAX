@@ -5,7 +5,7 @@ status: active
 tags: [trading, nexus-ea, strategia]
 strategia: FVG_CONT
 created: 2026-07-12
-updated: 2026-07-15
+updated: 2026-08-06
 ---
 
 # Strategia: FVG_CONT
@@ -14,7 +14,8 @@ updated: 2026-07-15
 SMC/continuazione
 
 ## Trigger meccanico
-Gap a 3 candele (low[1]>high[3]) + continuazione nel senso del trend (close vs EMA50) — logica del sito.
+Gap H4 a 3 candele (shift MQL 1 contro 3) + struttura H1 fissa + reazione
+direzionale della barra chiusa; il profilo aggiunge EMA200 H4.
 
 ## Configurazione attuale (v2.5.0)
 - **Timeframe**: H4
@@ -22,7 +23,7 @@ Gap a 3 candele (low[1]>high[3]) + continuazione nel senso del trend (close vs E
 - **Filtro HTF**: True
 - **Trailing**: largo (corre)
 - **Rischio per trade**: 0.4%
-- **Abilitata nell'EA**: Sì
+- **Abilitata nell'EA**: No, in pausa dopo audit causale del 06/08
 
 ## Risultati (build v2.4.8, stessa config di quella sopra)
 - **3 mesi**: 443 setup, 15W/21L/2BE, WR 41.7%, expR +0.090, **PF 1.42**
@@ -39,6 +40,20 @@ Gap a 3 candele (low[1]>high[3]) + continuazione nel senso del trend (close vs E
 totali** (il campione più grande del Blocco 2), ma solo 2 dei 10 anni OK,
 gli altri CRITICA/DEBOLE — un campione ampio che smentisce stabilmente,
 non un caso di dati insufficienti.
+
+## Audit causale staged 06/08
+
+Il research precedente non misurava il contratto live: `choch_ext` aggregava
+H4 x4 (circa H16) ma veniva chiamato trend H1; inoltre mancava la reazione
+obbligatoria. Corretti anche Pine (current/[2], non [1]/[3]) e trailing live,
+che usava ATR M15 sulle posizioni H4/D1.
+
+Tra sei forme congelate, il vero challenger HTF D1 vince il TRAIN con 51
+trade, PF 1,61 e +0,526R; passa VALIDATION con 25 trade, PF 1,27 e +0,255R,
+ma fallisce il TEST sigillato: 21 trade, PF 0,67 e -0,297R; stress PF 0,63.
+La forma production H1 fa PF 1,75 su soli 22 trade recenti marzo-agosto 2026,
+gia' appartenenti agli holdout: indizio non selezionabile. Live e rischio 5%
+restano chiusi finche' non esiste storico H1 lungo.
 
 ## Test A/B 16/07 (Blocco 2): il sito mostra un edge che MT5 reale non conferma — pattern MACD-like
 Testata la config reale del profilo (SL1.0/TP4.5, HTF ON) su più timeframe
@@ -65,16 +80,15 @@ non il trigger stesso. Nessun cambio di codice qui — servirebbe un test
 isolato MT5 con logging su spread/sizing per ogni trade, stesso approccio
 raccomandato per MACD.
 
-## Fix reale 16/07: filtro EMA50 sostituito con struttura esterna vera
+## Fix storico 16/07, superato dall'audit 06/08
 Applicata la teoria interna/esterna dell'utente: il filtro EMA50 (proxy
 locale di trend) è stato **sostituito** — non solo affiancato — dal trend
-esterno vero (H1, `g_structH1`, mai letta da nessuna strategia prima
+H1 (`g_structH1`, mai letta da nessuna strategia prima
 d'ora). Config reale del profilo (H4+HTF): **PF 1.45→2.07, DD
 18.31%→12.48%**, campione ridotto di ~40% (139→83 trade). Applicato sia
-al sito (`sig_fvg_cont_ext`) sia a MQL5 (`NXS_Strat_FVG`). **Non ancora
-validato su MT5 reale** — dato il sospetto di problema di esecuzione
-sopra, questo fix migliora la qualità del segnale ma non è detto che
-risolva la divergenza sito/MT5, che resta il test prioritario.
+al sito (`sig_fvg_cont_ext`) sia a MQL5 (`NXS_Strat_FVG`). Questi numeri sono
+ora **invalidati come prova di parita'**: H1 e' lower-TF rispetto a H4, mentre
+la serie Python era circa H16. Restano storia della modifica, non evidenza.
 
 ## Note
 

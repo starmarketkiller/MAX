@@ -14,15 +14,12 @@ updated: 2026-07-15
 Momentum
 
 ## Trigger meccanico
-RSI>52 + prezzo sopra EMA20 con EMA20 in salita (short speculare) — riportata alla logica del sito.
+Vero True Strength Index di Blau: doppio EMA del momentum / doppio EMA del
+valore assoluto del momentum (25/13), crossover con signal EMA 7. Il profilo
+D1 applica inoltre il filtro prezzo/EMA200.
 
-⚠️ **Scoperta 15/07**: non è il vero True Strength Index (William Blau,
-doppio smoothing EMA del momentum) — il commento nel codice lo dichiara
-esplicitamente ("simplified RSI/EMA proxy"). Test A/B col vero TSI: PF
-1.35→1.42, drawdown quasi azzerato (10.57%→4.99%), ma **-73% di trade**. Non
-ancora corretto — è un trade-off frequenza/qualità che va deciso
-esplicitamente, non un fix "gratis" come SAR/ADX_RSI. Dettaglio:
-[[NEXUS EA - Audit Fedeltà Trigger (tutte le 37 strategie)]].
+La vecchia nota sul proxy RSI/EMA era riferita a una versione precedente: il
+trigger è stato sostituito col TSI reale il 17/07.
 
 ## Configurazione attuale (v2.5.0)
 - **Timeframe**: D1
@@ -46,6 +43,19 @@ anno su 5 positivo (solo 2023)**. Dettaglio:
 ⏳ PENDING — la riabilitazione ha funzionato dal punto di vista dell'esecuzione
 (539 trade, campione ampio) ma il segnale resta negativo in 4 anni su 5,
 con un miglioramento solo nell'ultimo anno da monitorare.
+
+## Audit sequenziale 06/08
+
+Corrette tre divergenze operative prima del test: warm-up Python di 75 barre,
+signal EMA inizializzata da zero come la state machine MQL5, stato MQL5
+protetto dal mixing D1/H4/H1 e bootstrap storico al riavvio (prima TSI restava
+muta per circa 75 nuove barre D1 dopo ogni init).
+
+Ricerca web: baseline, zero-line, cross allineato allo zero e SD_TSI 39/5/5.
+SD_TSI è l'unica positiva sul TRAIN (33 trade, PF 1.86, +0.415R) senza ATR
+trailing overlay. Fallisce però VALIDATION (6 trade, PF 0.81, -0.102R),
+quindi il TEST non è stato aperto. Il trailing live approssimato peggiora il
+TRAIN a PF 0.87. Stato audit: **REJECTED_VALIDATION_EDGE**, nessuna promozione.
 
 ## Note
 

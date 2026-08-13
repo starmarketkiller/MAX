@@ -329,8 +329,8 @@ int InpTSI_LongPeriod   = 25;
 int InpTSI_ShortPeriod  = 13;
 int InpTSI_SignalPeriod = 7;
 input bool     InpStrat_BJORGUM      = true;
-input bool     InpStrat_LIQ_SWEEP    = true;
-input bool     InpStrat_FVG_CONT     = true;
+input bool     InpStrat_LIQ_SWEEP    = false;  // 12/08 staged audit: TEST PF0.44, stress0.41
+input bool     InpStrat_FVG_CONT     = false;  // 06/08 staged audit: TEST PF0.67; H1 lungo mancante
 input bool     InpStrat_BREAKOUT_ACC = true;
 input bool     InpStrat_LONDON_BO    = true;
 input bool     InpStrat_EMA_PULLBACK = true;
@@ -564,15 +564,15 @@ bool     InpDebugDecisionLog               = true;
 
 // input group "=== SMC/ICT STRATEGIES (v2.0.2) ==="
 input bool     InpStrat_TurtleSoup     = true;
-input bool     InpStrat_IFVG           = true;
-input bool     InpStrat_FVG_Mit        = true;
+input bool     InpStrat_IFVG           = false;  // audit staged 06/08: 1 solo segnale base H4; stateful TRAIN senza edge
+input bool     InpStrat_FVG_Mit        = false;  // audit staged 06/08: validation D1 fallita; NXR non validato
 input bool     InpStrat_OB_Mit         = true;
 input bool     InpStrat_SH_BMS_RTO     = true;
 input bool     InpStrat_SMS_BMS_RTO    = true;
 input bool     InpStrat_SilverBullet   = true;
 input bool     InpStrat_AMD_Reversal   = true;
 input bool     InpStrat_OTE_Cont       = true;
-input bool     InpStrat_MalaysianSNR   = true;
+input bool     InpStrat_MalaysianSNR   = false;  // 13/08 source audit: legacy D1 non replica il setup HTF->H1/M15
 
 // input group "=== INSTITUTIONAL MODELS (v2.0.7) ==="
 input bool     InpUseStrat_CISD          = true;

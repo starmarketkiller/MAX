@@ -80,17 +80,17 @@ def _cache_path(symbol: str, day: datetime) -> str:
 def fetch_day_ticks(symbol: str, day: datetime, max_workers: int = 12) -> list:
     """Tick di un intero giorno (24 file orari), con cache locale su disco -
     un giorno gia' scaricato non viene mai ri-scaricato.
-    Resiliente per-ora: un'ora che fallisce anche dopo i retry di
-    _fetch_hour_ticks (es. 503 transitorio, host irraggiungibile per
-    quell'archivio) viene loggata e trattata come vuota, non fa fallire
-    l'intero giorno/anno - un fetch multi-anno non deve morire per un
-    singolo file 404/503 in mezzo a migliaia."""
+    Fail-closed: un errore di rete dopo i retry invalida l'intera giornata,
+    che NON viene messa in cache. Un 404 o un file realmente vuoto resta una
+    normale ora senza tick. Questo impedisce di confondere una perdita di
+    rete con mercato chiuso e congelare per sempre giornate parziali."""
     cp = _cache_path(symbol, day)
     if os.path.exists(cp):
         with open(cp, encoding="utf-8") as f:
             return json.load(f)
     hours = [day.replace(hour=h, minute=0, second=0, microsecond=0) for h in range(24)]
     all_ticks = []
+    failed_hours = []
     with ThreadPoolExecutor(max_workers=max_workers) as ex:
         futs = {ex.submit(_fetch_hour_ticks, symbol, h): h for h in hours}
         for fut in as_completed(futs):
@@ -99,6 +99,12 @@ def fetch_day_ticks(symbol: str, day: datetime, max_workers: int = 12) -> list:
                 all_ticks.extend(fut.result())
             except Exception as e:
                 print(f"[dukascopy] ora persa {symbol} {h.isoformat()}: {str(e)[:100]}", flush=True)
+                failed_hours.append((h, str(e)))
+    if failed_hours:
+        raise RuntimeError(
+            f"giornata incompleta {symbol} {day.date()}: "
+            f"{len(failed_hours)} ore fallite; cache non scritta"
+        )
     all_ticks.sort(key=lambda x: x[0])
     with open(cp, "w", encoding="utf-8") as f:
         json.dump(all_ticks, f)

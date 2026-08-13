@@ -33,6 +33,8 @@ dove era arrivato, non ri-scarica nulla.
 Esegui dalla root del repo (pensato per girare in background per ore):
 python3 server/research_scripts/fetch_dukascopy_history.py
 """
+import argparse
+import hashlib
 import json
 import os
 import sys
@@ -43,8 +45,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 import dukascopy_fetch as dk
 
 SYMBOL = "XAUUSD"
-START = datetime(2016, 1, 1, tzinfo=timezone.utc)
-END = datetime.now(timezone.utc)
+DEFAULT_YEARS = 3
 TF_MINUTES = 15
 SNAPSHOT_EVERY = 20   # giorni fra uno snapshot incrementale e il successivo
 OUT_PATH = os.path.join(os.path.dirname(__file__), "..", "data_cache", "dukascopy_xauusd_m15.json")
@@ -52,41 +53,64 @@ PROGRESS_PATH = os.path.join(os.path.dirname(__file__), "..", "data_cache", "duk
 
 
 def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--years", type=int, default=DEFAULT_YEARS)
+    parser.add_argument("--end", help="data finale YYYY-MM-DD, default oggi UTC")
+    parser.add_argument("--workers", type=int, default=4)
+    args = parser.parse_args()
+    end = (datetime.strptime(args.end, "%Y-%m-%d").replace(tzinfo=timezone.utc)
+           if args.end else datetime.now(timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0))
+    start = end - timedelta(days=365 * args.years)
     t0 = time.time()
-    n_days = (END - START).days + 1
-    print(f"[fetch] {SYMBOL} {START.date()} -> {END.date()} ({n_days} giorni), "
+    n_days = (end - start).days + 1
+    print(f"[fetch] {SYMBOL} {start.date()} -> {end.date()} ({n_days} giorni), "
           f"TF={TF_MINUTES}m, snapshot ogni {SNAPSHOT_EVERY} giorni", flush=True)
 
-    all_ticks = []
-    day = START
-    i = 0
-    days_with_data = 0
-    while day <= END:
+    all_ohlc = []
+    day = start
+    i = days_with_data = 0
+    if os.path.exists(PROGRESS_PATH) and os.path.exists(OUT_PATH):
+        try:
+            progress = json.load(open(PROGRESS_PATH, encoding="utf-8"))
+            if progress.get("start_date") == str(start.date()) and progress.get("end_date") == str(end.date()):
+                all_ohlc = json.load(open(OUT_PATH, encoding="utf-8"))
+                day = datetime.strptime(progress["last_day_done"], "%Y-%m-%d").replace(
+                    tzinfo=timezone.utc) + timedelta(days=1)
+                i = progress["days_done"]
+                days_with_data = progress["days_with_data"]
+                print(f"[fetch] ripresa dal checkpoint {day.date()}, {len(all_ohlc)} candele", flush=True)
+        except (OSError, ValueError, KeyError, TypeError):
+            all_ohlc, day, i, days_with_data = [], start, 0, 0
+    while day <= end:
         i += 1
         try:
-            ticks = dk.fetch_day_ticks(SYMBOL, day, max_workers=10)
+            ticks = (dk.fetch_day_ticks(SYMBOL, day, max_workers=args.workers)
+                     if day.weekday() < 5 else [])
             if ticks:
                 days_with_data += 1
-            all_ticks.extend(ticks)
+                all_ohlc.extend(dk.ticks_to_ohlc(ticks, TF_MINUTES))
         except Exception as e:
-            print(f"[fetch] giorno perso {day.date()}: {str(e)[:100]}", flush=True)
-        if i % SNAPSHOT_EVERY == 0 or day >= END:
-            ohlc = dk.ticks_to_ohlc(all_ticks, TF_MINUTES)
+            print(f"[fetch] STOP fail-closed {day.date()}: {str(e)[:140]}", flush=True)
+            raise
+        if i % SNAPSHOT_EVERY == 0 or day >= end:
+            encoded = json.dumps(all_ohlc, sort_keys=True, separators=(",", ":")).encode("utf-8")
             with open(OUT_PATH, "w", encoding="utf-8") as f:
-                json.dump(ohlc, f)
+                json.dump(all_ohlc, f)
             with open(PROGRESS_PATH, "w", encoding="utf-8") as f:
                 json.dump({
+                    "start_date": str(start.date()), "end_date": str(end.date()),
                     "last_day_done": day.strftime("%Y-%m-%d"),
                     "days_done": i, "days_total": n_days,
                     "days_with_data": days_with_data,
-                    "m15_candles_so_far": len(ohlc),
+                    "m15_candles_so_far": len(all_ohlc),
+                    "sha256": hashlib.sha256(encoded).hexdigest(),
                     "elapsed_s": round(time.time() - t0),
                 }, f, indent=2)
             print(f"[fetch] {i}/{n_days} giorni ({day.date()}), {days_with_data} con dati, "
-                  f"{len(ohlc)} candele M15 finora, {time.time()-t0:.0f}s trascorsi", flush=True)
+                  f"{len(all_ohlc)} candele M15 finora, {time.time()-t0:.0f}s trascorsi", flush=True)
         day += timedelta(days=1)
 
-    print(f"[fetch] completato: {len(all_ticks)} tick totali su {days_with_data} giorni con dati "
+    print(f"[fetch] completato: {len(all_ohlc)} candele M15 su {days_with_data} giorni con dati "
           f"({time.time()-t0:.0f}s totali)", flush=True)
 
 

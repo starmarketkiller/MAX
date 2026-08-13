@@ -267,17 +267,22 @@
   {
    "nome": "FVG_CONT",
    "selector_index": 8,
-   "versione": "baseline e6ce816 (EA 2.50)",
-   "stato": "attiva",
+   "versione": "audit staged 2026-08-06 (baseline storica e6ce816)",
+   "stato": "disabilitata in produzione",
    "implementata": "si",
    "redesign_effettuati": [
-    "16/07: filtro trend esterno H1 al posto di EMA50 locale"
+    "16/07: filtro H1 al posto di EMA50 locale",
+    "06/08: research core causale con reaction OHLC; challenger D1 e H1 separati"
    ],
    "bug_storici": [
-    "entra alla formazione del gap, non sul retest (audit: lifecycle in coda)"
+    "entra alla formazione del gap, non sul retest (audit: lifecycle in coda)",
+    "sig_fvg_cont_ext H4x4 (~H16) era dichiarato falsamente equivalente al fixed H1 live",
+    "Pine ritardava il trigger di una barra con offset [1]/[3]",
+    "trailing live delle strategie H4/D1 usava l'ATR globale M15"
    ],
    "fix_applicati": [
-    "2026-07-17/18 (sessione fix notturna, commit 3cba036..e6ce816)"
+    "2026-07-17/18 (sessione fix notturna, commit 3cba036..e6ce816)",
+    "2026-08-06: registry su core parziale esplicito, Pine current/[2]+reaction, trailing ATR per TF profilo"
    ],
    "ultimo_sweep": {
     "run_id": "sweep37-baseline-e6ce816__S08__FVG_CONT__20260719_193743",
@@ -299,8 +304,8 @@
    "WR_pct": 45.85,
    "expectancy_R": -0.013,
    "affidabilita_dati": "run baseline completa (round corrente, leva effettiva 1:100, impatto leva nullo su sweep isolato)",
-   "decisione_corrente": "lifecycle persistente in coda (non ancora implementato)",
-   "note": null
+   "decisione_corrente": "disabilitata: challenger D1 fallisce TEST PF 0.67/stress 0.63; fixed H1 richiede storico lungo",
+   "note": "Il frammento fixed H1 marzo-agosto 2026 fa PF 1.75 su 22 trade ma appartiene agli holdout e non autorizza selezione o rischio 5%."
   },
   {
    "nome": "BREAKOUT_ACC",
@@ -529,8 +534,8 @@
    "nome": "IFVG",
    "selector_index": 18,
    "versione": "baseline e6ce816 (EA 2.50)",
-   "stato": "attiva",
-   "implementata": "consolidata su NXR",
+   "stato": "disabilitata in produzione",
+   "implementata": "base H4 corretto; NXR M15/H1+M5 separato e non validato",
    "redesign_effettuati": [
     "17/07: motore NXR (zone persistenti) unica fonte, legacy escluso"
    ],
@@ -542,22 +547,27 @@
     "375c29e",
     "2026-07-17/18 (sessione fix notturna, commit 3cba036..e6ce816)"
    ],
-   "ultimo_sweep": null,
-   "nota_sweep": null,
-   "trade": null,
+   "ultimo_sweep": {
+    "run_id": "ifvg_potential_audit_v1",
+    "round": "research-staged-2026-08-06",
+    "data_file": "server/data_cache/ifvg_potential_audit_v1.json",
+    "completed": false
+   },
+   "nota_sweep": "base TRAIN 1 trade; 319 gap completi -> 16 invalidazioni -> 1 dopo CHoCH. Stateful numerose: 45-59 trade ma PF0.84-0.99; positive solo 3-9 trade. Holdout non aperti",
+   "trade": 1,
    "PF": null,
-   "WR_pct": null,
-   "expectancy_R": null,
-   "affidabilita_dati": "in attesa della passata del round corrente; dati pre-fix solo indicativi, non conclusivi",
-   "decisione_corrente": null,
-   "note": null
+   "WR_pct": 100.0,
+   "expectancy_R": 1.28,
+   "affidabilita_dati": "base e challenger H4 causali ma storico intraday corto; campioni positivi insufficienti; NXR richiede M15+H1+M5 pluriennali",
+   "decisione_corrente": "disabilitata: TRAIN inconcludente e challenger numerose senza edge; validation/test/rischio 5% chiusi",
+   "note": "Il Pine era una barra H4 in ritardo. Il vero blocker base e' il CHoCH sulla stessa barra: elimina 15 delle 16 invalidazioni. Rimuoverlo non produce comunque un campione profittevole validabile."
   },
   {
    "nome": "FVG_MIT",
    "selector_index": 19,
    "versione": "baseline e6ce816 (EA 2.50)",
-   "stato": "attiva",
-   "implementata": "consolidata su NXR",
+   "stato": "disabilitata in produzione",
+   "implementata": "base D1 corretto; NXR M15/H1 separato e non validato",
    "redesign_effettuati": [
     "17/07: idem IFVG"
    ],
@@ -568,15 +578,20 @@
     "375c29e",
     "2026-07-17/18 (sessione fix notturna, commit 3cba036..e6ce816)"
    ],
-   "ultimo_sweep": null,
-   "nota_sweep": null,
-   "trade": null,
-   "PF": null,
-   "WR_pct": null,
-   "expectancy_R": null,
-   "affidabilita_dati": "in attesa della passata del round corrente; dati pre-fix solo indicativi, non conclusivi",
-   "decisione_corrente": null,
-   "note": null
+   "ultimo_sweep": {
+    "run_id": "fvg_mit_potential_audit_v1",
+    "round": "research-staged-2026-08-06",
+    "data_file": "server/data_cache/fvg_mit_potential_audit_v1.json",
+    "completed": false
+   },
+   "nota_sweep": "base open-only TRAIN 18 trade PF0.82; stateful CE TRAIN 35 PF2.26, VALIDATION 12 PF0.75 Exp-0.249; TEST non aperto",
+   "trade": 12,
+   "PF": 0.75,
+   "WR_pct": 25.0,
+   "expectancy_R": -0.249,
+   "affidabilita_dati": "base D1 limitato allo snapshot open; challenger causale validato out-of-sample; NXR richiede storico M15+H1 lungo",
+   "decisione_corrente": "disabilitata: validation fallita, rischio 5% chiuso",
+   "note": "Il precedente proxy usava tocco e rigetto sulla stessa D1; il live usa rigetto shift1 e BID nella D1 successiva. I 45 tocchi intraday fuori-open non sono simulabili con sole OHLC D1."
   },
   {
    "nome": "OB_MIT",

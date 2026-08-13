@@ -1,48 +1,58 @@
 ---
 type: note
 domain: trading
-status: active
-tags: [trading, nexus-ea, strategia]
+status: rejected_validation
+tags: [trading, nexus-ea, strategia, audit-staged]
 strategia: FVG_MIT
 created: 2026-07-12
-updated: 2026-07-15
+updated: 2026-08-06
 ---
 
 # Strategia: FVG_MIT
 
-## Tipo
-SMC / pattern strutturale
+## Contratto reale
 
-## Trigger meccanico
-FVG mitigation su retest maturo con rejection. Mai vista in setup su MT5 (0 trade).
+Il percorso base (`InpNXR_Enable=false`) ricostruisce un FVG D1 a eta fissa
+con shift 7/5. Richiede una candela D1 chiusa nella direzione attesa con corpo
+maggiore di 0,35 ATR; durante la D1 successiva il BID deve entrare nella zona.
+SL oltre il bordo lontano di 0,4 ATR, TP fisso a 2,5 ATR dall'entry, profilo
+EMA200 e trailing 2,5 ATR dopo +1 ATR.
 
-## Configurazione attuale (v2.5.0)
-- **Timeframe**: vedi NXS_StrategyProfiles.mqh
-- **SL**: vedi NXS_StrategyProfiles.mqh× ATR · **TP**: vedi NXS_StrategyProfiles.mqh× ATR
-- **Filtro HTF**: vedi NXS_StrategyProfiles.mqh
-- **Trailing**: vedi NXS_StrategyProfiles.mqh
-- **Rischio per trade**: 0.5%
-- **Abilitata nell'EA**: Sì
+Il percorso `NXR ON` non e' lo stesso segnale: mantiene zone M15/H1
+persistenti, valuta una reaction M15 chiusa e usa SL/TP strutturali.
 
-## Risultati (build v2.4.8, stessa config di quella sopra)
-- **3 mesi**: 0 trade eseguiti in questo build.
-- **3 anni**: 0 trade eseguiti in questo build.
+## Correzione 06/08
 
-## Risultati (backtest 10y segmentato v2.5.0, 5 anni affidabili 2019-2023)
-Ora esegue (era a 0 trade in v2.4.8): solo 3 trade in 5 anni (1W/2L), R totale
--0.2. Dato ancora troppo scarso per dire alcunché.
+Il precedente proxy Python mescolava due eventi: usava il range della stessa
+D1 sia come rigetto sia come BID della giornata seguente. Il motore ora separa
+il segnale chiuso dal gate sul prezzo di ingresso e, su D1, riproduce soltanto
+il next-open senza look-ahead. Il Pine usa uno stop-limit confinato alla zona nella sola
+D1 seguente e dichiara il limite intrabar.
 
-## Stato
-🔬 Campione troppo piccolo — confermato sui 10 segmenti: **8 trade totali su
-10 anni** (1W/7L), 6 anni a zero. A differenza di IFVG non è mai a zero
-strutturale (il pattern accade), ma quando accade **perde quasi sempre**
-(1/8 vincenti) — dato ancora troppo scarso per dire se è rumore o un
-problema reale, ma il segno negativo è degno di nota per quando arriverà
-più campione. Nessun cambio di codice, priorità bassa rispetto al resto
-del Blocco 2 (IFVG/FVG_CONT hanno dati più solidi da cui partire).
+## Audit staged XAUUSD D1
 
-## Note
+- Dataset congelato: 2.500 D1, 2016-08-23 / 2026-08-05.
+- TRAIN: 60%; VALIDATION: 20%; TEST: 20% sigillato.
+- Base open-only: 18 trade, PF 0,82, expectancy -0,154R.
+- Miglior segnale TRAIN: zona stateful con penetrazione CE e rejection-close,
+  35 trade, PF 2,26, expectancy +1,131R.
+- Miglior gestione TRAIN: target 3 ATR.
+- VALIDATION: 12 trade, PF 0,75, expectancy -0,249R.
+- TEST: non aperto, perche la validation ha fallito.
 
+## Blocchi
+
+Su 940 zone a eta fissa, 230 superano il rigetto. Solo 43 hanno il next open
+nella zona; altre 45 toccano la zona piu tardi nella D1. Queste ultime non si
+possono eseguire fedelmente con sole OHLC D1, perche manca l'ordine intrabar di
+entry, SL e TP. Per il path NXR serve storico M15 pluriennale allineato a H1.
+
+## Decisione
+
+Disabilitata in produzione. La variante stateful resta una ipotesi di ricerca,
+non sostituisce il contratto live perche ha fallito la validation. Broker gate,
+conto da 200 EUR e rischio 5% non vengono aperti.
 
 ## Collegamenti
-[[MOC - Trading]] · [[MOC - Strategie]] · [[NEXUS EA - Screening Strategie (sito 10y)]] · [[NEXUS EA - Lezione Overfitting 3Y]] · [[NEXUS EA - Backtest 10Y Segmentato - Analisi]]
+
+[[MOC - Trading]] - [[MOC - Strategie]] - [[NEXUS EA - Ricerca Esterna e Test A-B per Strategia]]

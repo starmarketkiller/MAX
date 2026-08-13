@@ -9,9 +9,10 @@
 //
 // Trigger (identico a MQL5, su barra CHIUSA):
 //   Pivot alto/basso = massimo/minimo delle 30 barre precedenti la barra
-//   chiusa (shift 2..31, offset[2..31] in Pine).
-//   BUY  : |close[1] - pivotLow| <= 0.5×ATR E close[1] > pivotLow (rimbalzo)
-//   SELL : |close[1] - pivotHigh| <= 0.5×ATR E close[1] < pivotHigh (rigetto)
+//   appena chiusa (shift MQL 2..31 = offset Pine [1..30] quando la strategia
+//   viene valutata al close corrente).
+//   BUY  : |close - pivotLow| <= 0.5×ATR E close > pivotLow (rimbalzo)
+//   SELL : |close - pivotHigh| <= 0.5×ATR E close < pivotHigh (rigetto)
 //
 // Nessun filtro HTF (htf=false). Nessun breakeven/trailing (beR=0, trailATR=0).
 //
@@ -36,12 +37,13 @@ endDate   = input.time(timestamp("2026-12-31T00:00:00"), "Backtest a")
 
 // ----------------------------- Indicatori ----------------------------------
 atrVal = ta.atr(atrLen)
-pivHi = ta.highest(high[2], pivotLookback)   // offset[2..2+lookback-1] = shift[3..3+lookback-1]... vedi nota
-pivLo = ta.lowest(low[2],  pivotLookback)
-// Nota fedeltà: MQL5 usa iHighest/iLowest su 30 barre a partire da shift 2
-// (`iHighest(sym, tf, MODE_HIGH, 30, 2)`), cioè shift 2..31. `high[2]` seguito
-// da `ta.highest(_, 30)` in Pine copre offset 2..31 — stessa finestra.
-c1 = close[1]
+pivHi = ta.highest(high[1], pivotLookback)
+pivLo = ta.lowest(low[1],  pivotLookback)
+// Nota fedeltà: al primo tick della nuova barra MQL5 legge close shift 1 e
+// pivot shift 2..31. Pine calcola invece al close della barra-segnale: quella
+// barra e' `close`, mentre le 30 precedenti sono offset 1..30. La vecchia
+// versione usava close[1]/high[2] e introduceva una barra intera di ritardo.
+c1 = close
 dist = atrVal * distMult
 
 inRange = time >= startDate and time <= endDate

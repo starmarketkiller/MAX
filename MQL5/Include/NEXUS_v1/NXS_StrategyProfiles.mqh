@@ -48,9 +48,9 @@ bool NXS_Profile_Get(const string name, double &slMult, double &tpMult,
    if(name == "FVG_MIT")           { slMult=1.5; tpMult=4.5; htf=true ; beR=0.0; trailATR=0.0; return true; }  // 1d FORTE PF2.04 R2.0
    if(name == "ICHIMOKU")          { slMult=1.0; tpMult=4.5; htf=true ; beR=0.0; trailATR=0.0; return true; }  // 4h FORTE PF1.75 R1.13
    if(name == "IFVG")              { slMult=1.5; tpMult=4.5; htf=true ; beR=0.0; trailATR=0.0; return true; }  // 4h FORTE PF2.51 R2.0
-   if(name == "LIQ_SWEEP")         { slMult=1.5; tpMult=3.0; htf=true ; beR=0.0; trailATR=0.0; return true; }  // 1d FORTE PF2.48 R2.0
+   if(name == "LIQ_SWEEP")         { slMult=1.5; tpMult=3.0; htf=true ; beR=0.0; trailATR=0.0; return true; }  // D1 contratto; audit 12/08 fallisce TEST
    if(name == "LIQ_VOID")          { slMult=1.0; tpMult=4.5; htf=true ; beR=0.0; trailATR=0.0; return true; }  // 4h FORTE PF1.67 R0.65
-   if(name == "LONDON_BO")         { slMult=1.0; tpMult=4.5; htf=true ; beR=0.0; trailATR=0.0; return true; }  // 1d FORTE PF1.86 R0.63
+   if(name == "LONDON_BO")         { slMult=1.0; tpMult=4.5; htf=true ; beR=0.0; trailATR=0.0; return true; }  // H1: TF contrattuale session-based; edge ancora in audit staged
    // 16/07: "robusta su sito E MT5" sopra era basato su un proxy sito
    // sbagliato (incrocio MACD-line/zero, non MACD/signal+EMA200 come la
    // vera funzione qui sotto - stesso tipo di bug di SAR/BJORGUM). Proxy
@@ -69,8 +69,8 @@ bool NXS_Profile_Get(const string name, double &slMult, double &tpMult,
    // +2.879->+3.643 (10y sito, campione -35%). Non ancora validato su MT5.
    if(name == "MACD")              { slMult=2.0; tpMult=8.0; htf=true ; beR=1.0; trailATR=0.0; return true; }  // v2.5.1 - vedi commento sopra
    if(name == "MALAYSIAN_SNR")     { slMult=2.0; tpMult=4.5; htf=true ; beR=0.0; trailATR=0.0; return true; }  // 1d FORTE PF1.96 R2.0
-   if(name == "OB_MIT")            { slMult=1.5; tpMult=4.0; htf=false; beR=0.0; trailATR=0.0; return true; }  // v2.5.0 sweep 10y: SL1.5/TP4.0 + trail -> PF1.80
-   if(name == "ORDER_BLOCK")       { slMult=1.0; tpMult=3.0; htf=true ; beR=0.0; trailATR=0.0; return true; }  // 1d FORTE PF1.55 R1.71
+   if(name == "OB_MIT")            { slMult=1.5; tpMult=4.0; htf=false; beR=0.0; trailATR=0.0; return true; }  // legacy; audit causale base 06/08: TRAIN PF0.31, disabilitata sotto
+   if(name == "ORDER_BLOCK")       { slMult=1.0; tpMult=3.0; htf=true ; beR=0.0; trailATR=0.0; return true; }  // legacy; audit causale 06/08: TRAIN PF0.33, profilo disabilitato sotto
    if(name == "OTE_CONT")          { slMult=2.0; tpMult=4.5; htf=true ; beR=0.0; trailATR=0.0; return true; }  // 1d FORTE PF1.78 R2.0
    if(name == "RANGE_FADE")        { slMult=1.0; tpMult=2.0; htf=false; beR=0.0; trailATR=0.0; return true; }  // 1d OK PF1.17 R0.94
    // 16/07: il proxy sito era un semplice rientro RSI da ipercomprato/
@@ -111,7 +111,11 @@ ENUM_TIMEFRAMES NXS_Profile_TF(const string name){
    if(name == "IFVG")              return PERIOD_H4;
    if(name == "LIQ_SWEEP")         return PERIOD_D1;
    if(name == "LIQ_VOID")          return PERIOD_H4;
-   if(name == "LONDON_BO")         return PERIOD_D1;
+   // 06/08 audit di fedelta': D1 confrontava la candela giornaliera
+   // precedente col range asiatico corrente durante il gate live di Londra.
+   // H4 puo' attraversare il confine Asia/Londra; H1 preserva le finestre
+   // [00,07) e [07,12) e replica la candela chiusa usata dal trigger.
+   if(name == "LONDON_BO")         return PERIOD_H1;
    if(name == "MACD")              return PERIOD_H4;
    if(name == "MALAYSIAN_SNR")     return PERIOD_D1;
    if(name == "OB_MIT")            return PERIOD_D1;
@@ -237,7 +241,7 @@ double NXS_Profile_TrailActivate(const string name){
    if(name == "MALAYSIAN_SNR") return 0.5;
    if(name == "THREE_BAR_DELIVERY_BREAK")          return 0.5;
    if(name == "LONDON_BO")     return 0.5;
-   if(name == "LIQ_SWEEP")     return 0.5;
+   if(name == "LIQ_SWEEP")     return 1.0;   // catalogo; overlay corrente usa la soglia globale 1.0
    // --- TARDI 1.0 (vincita grande/trend: lascia sviluppare) ---
    if(name == "TURTLE_SOUP")   return 1.0;
    if(name == "FVG_CONT")      return 1.0;
@@ -274,6 +278,66 @@ bool NXS_Profile_HTF(const string name, bool &htf){
 // riallineiamo al motore del sito.
 bool NXS_Profile_Enabled(const string name){
    if(name == "BB_SQUEEZE")    return false;   // POCHI_DATI (troppi pochi trade)
+   // 13/08 audit guidato dai quattro manuali Malaysian SNR: il percorso
+   // legacy usa estremi di 12 chiusure H4, rigetto D1 e un EMA200 sullo
+   // stesso TF; non implementa la linea close->open all'origine dell'impulso
+   // ne' il raffinamento HTF -> H1/M15. Inoltre il suo score nudo arriva a
+   // 77 contro una soglia di 80. Le interpretazioni fedeli testabili sul solo
+   // H4 non hanno edge sul TRAIN (gap impulso: 16 trade, PF 0.38). La
+   // strategia resta chiusa finche' il contratto MTF non ha storico M15 lungo.
+   if(name == "MALAYSIAN_SNR") return false;
+   // 12/08 audit staged: corretto il confronto D1 impossibile (signal shift1
+   // contro PDH/PDL della stessa shift1) e il Pine in ritardo. Il contratto
+   // corretto passa TRAIN 47/PF1.15 e VALIDATION 23/PF1.39; con overlay live
+   // scelto sul TRAIN fallisce pero' il TEST sigillato 21/PF0.44 (stress0.41),
+   // soprattutto lato SELL. Il long-only e' solo un indizio post-hoc.
+   if(name == "LIQ_SWEEP")    return false;
+   // 06/08 audit staged: corretto D1->H1 e il range Asia [00,07), ma tutte
+   // le varianti preregistrate falliscono il TRAIN H1. Il SELL-only e' un
+   // indizio post-hoc con campione corto, non autorizza trading reale.
+   if(name == "LONDON_BO")    return false;
+   // 06/08 audit staged: il vecchio Python era un alias Bollinger invalido.
+   // Col vero state machine MQL restano 2 segnali/10 anni; le ablation dei
+   // gate aumentano la frequenza ma restano negative gia' sul TRAIN.
+   if(name == "RANGE_FADE")   return false;
+   // 06/08 audit staged: lo stato live H4 e' negativo sul TRAIN (PF 0.94).
+   // Il challenger flip+EMA passa TRAIN e una validation di soli 10 trade:
+   // campione insufficiente per sostituire il contratto e riaprire il live.
+   if(name == "SAR")          return false;
+   // 06/08 audit staged: il bounce live e' negativo gia' sul TRAIN (PF 0.75).
+   // Il breakout 30 barre passa TRAIN/VALIDATION/TEST, ma richiede ancora
+   // storico indipendente piu' lungo e un contratto Gold con step 0.001.
+   if(name == "BJORGUM")      return false;
+   // 06/08 audit staged: corretti anticipo di una barra, fallback origine
+   // inesistente e rejection sul touch corrente nel backtest/Pine. Il core
+   // D1 apre tutti i 23 segnali disponibili ma fallisce il TRAIN (PF 0.33);
+   // anche i 5 challenger congelati restano negativi. I gate H1/reaction
+   // production riducono ancora il campione e non sono validabili su 10y.
+   if(name == "ORDER_BLOCK")  return false;
+   // 06/08: il macro NXR con pack OFF rendeva OB_MIT muta, selector20 era
+   // bloccato dal selector15 interno e SL/TP usavano il profilo sbagliato.
+   // Riparato il percorso base: 21/23 segnali vengono aperti, ma il TRAIN
+   // corretto resta PF 0.31 e tutte le varianti congelate sono negative.
+   // Il percorso NXR ON richiede storico M15+H1 lungo prima di una riapertura.
+   if(name == "OB_MIT")       return false;
+   // 06/08 audit staged: il vecchio research chiamava "H1" un aggregato H4
+   // x4 (~H16) e non applicava la reazione obbligatoria. Il challenger D1
+   // selezionato sul TRAIN (PF 1.61) passa validation ma fallisce il TEST
+   // sigillato (PF 0.67; stress 0.63). Il vero gate H1 e' promettente soltanto
+   // su 22 trade recenti gia' nell'holdout: serve storico H1 lungo.
+   if(name == "FVG_CONT")     return false;
+   // 06/08 audit staged: il proxy D1 mescolava il range della candela di
+   // rigetto col BID della giornata seguente. Dopo la correzione il base
+   // open-only fa 18 trade sul TRAIN, PF 0.82. Il challenger stateful CE
+   // passa TRAIN (35/PF2.26), ma fallisce validation (12/PF0.75, Exp<0);
+   // TEST sigillato. NXR ON M15/H1 resta un motore distinto non validato.
+   if(name == "FVG_MIT")      return false;
+   // 06/08 audit staged: 319 gap H4 diventano 16 invalidazioni complete,
+   // ma il CHoCH obbligatorio sulla stessa barra ne blocca 15. Il base ha
+   // un solo trade nel dataset. Le forme stateful sufficientemente numerose
+   // sono gia' <=PF1 sul TRAIN; le forme positive hanno solo 3-9 trade.
+   // NXR ON usa M15/H1+M5 e resta non validato per mancanza storico allineato.
+   if(name == "IFVG")         return false;
    if(name == "STRUCT_REACT")  return false;   // v2.3.1 test reale: 85 trade, -102$ (peggiore)
    if(name == "DISP_REBAL")    return false;   // v2.3.1 test reale: 10 trade, -53$ (WR 30%)
    if(name == "OTE_CONT")      return false;   // v2.3.1 test reale: 6 trade, -30$
@@ -282,8 +346,9 @@ bool NXS_Profile_Enabled(const string name){
    // con HTF ON + TP largo: BREAKOUT_ACC PF1.86 (128 trade), TSI PF1.62 (174 trade).
    // Da validare su MT5 3M+3Y: se l'HTF filter generalizza, l'edge si trasferisce.
    if(name == "ICHIMOKU")      return false;   // sweep HTF0 anomalo + rumore su MT5 -> resta ferma per ora
-   // v2.3.8/2.3.9 — RIPORTATE alla logica del sito e riabilitate:
-   //   ADX_RSI, EMA_PULLBACK (2.3.8) · FVG_CONT, ORDER_BLOCK (2.3.9)
+   // v2.3.8 — riportate alla logica del sito: ADX_RSI, EMA_PULLBACK.
+   // Le riabilitazioni storiche di FVG_CONT/ORDER_BLOCK sono state superate
+   // dagli audit causali del 06/08 sopra.
    return true;
 }
 

@@ -129,13 +129,17 @@ SNXSSignal NXS_Strat_FVG_Mitigation(){
 SNXSSignal NXS_Strat_OB_Mitigation_Structural(){
    SNXSSignal s; ZeroMemory(s); s.dir = DIR_NONE;
    s.strat = STRAT_ORDER_BLOCK; s.stratName = "OB_MIT";
-   // Reuse existing structure-aware OB detector
-   SNXSSignal raw = NXS_Strat_OrderBlock();
+   if(!InpStrat_OB_Mit || !NXS_SelectorAllows(20)) return s;
+   if(InpUseStrategyProfiles && !NXS_Profile_Enabled("OB_MIT")) return s;
+   // Riusa il core, non il wrapper selector=15. Stato e gate strutturali
+   // restano condivisi; attribuzione e gestione diventano davvero OB_MIT.
+   SNXSSignal raw = NXS_Strat_OrderBlockCore();
    if(raw.dir == DIR_NONE) return s;
    s = raw;
    s.stratName = "OB_MIT";
    s.reason    = "OB:structuralMit";
    if(s.score < 68) s.score = 68;          // floor
+   NXS_DefaultSLTP(s);                      // profilo OB_MIT, non ORDER_BLOCK
    return s;
 }
 

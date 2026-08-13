@@ -48,14 +48,48 @@ sys.path.insert(0, "server")
 import backtest as bt
 
 
+# Le sottocategorie SAME_DIR/OPPOSITE_DIR descrivono ALREADY_IN_POSITION,
+# ma non sono esiti aggiuntivi. Tenere esplicito l'elenco degli esiti primari
+# impedisce che una nuova dimensione diagnostica gonfi il denominatore.
+PRIMARY_OUTCOMES = (
+    "ALREADY_IN_POSITION",
+    "COOLDOWN",
+    "LOSS_COOLDOWN",
+    "CONFIRM_BARS",
+    "HTF_FILTER",
+    "SESSION_FILTER",
+    "TRADE_OPENED",
+)
+
+
+def _unique_signal_total(reason_counts):
+    """Conta ogni opportunita' una volta, ignorando le sottocategorie."""
+    return sum(reason_counts.get(key, 0) for key in PRIMARY_OUTCOMES)
+
+
+def _opportunity_loss(reason_counts):
+    total = _unique_signal_total(reason_counts)
+    opened = reason_counts.get("TRADE_OPENED", 0)
+    pct = round((1 - opened / total) * 100, 1) if total else 0.0
+    return total, opened, pct
+
+
 def execution_audit(strategy, timeframe, symbol="XAUUSD", bars=2500,
                      cost_preset="retail_standard", htf_filter=False, trend_period=50,
                      confirm_bars=0, cooldown_bars=0, loss_cooldown_bars=0,
                      session_filter=None, risk_pct=1.0, atr_sl=1.5, atr_tp=3.0,
-                     max_hold=40):
-    candles, src = bt._fetch_real(symbol, timeframe, bars)
+                     max_hold=40, require_real_data=True, trend_ma_type="sma",
+                     signal_override=None):
+    candles, src = bt._fetch_real(
+        symbol, timeframe, bars, require_real=require_real_data)
     ind = bt._prep(candles)
     closes = [c["close"] for c in candles]
+    trend_ma_type = str(trend_ma_type).lower()
+    if trend_ma_type not in ("sma", "ema"):
+        raise ValueError("trend_ma_type deve essere 'sma' oppure 'ema'")
+    trend_ema = (
+        bt.ema_series(closes, int(trend_period))
+        if htf_filter and trend_ma_type == "ema" else None)
 
     def _sma(idx, p):
         if idx < p - 1:
@@ -79,7 +113,7 @@ def execution_audit(strategy, timeframe, symbol="XAUUSD", bars=2500,
     last_close_i = -10 ** 9
     last_loss_i = -10 ** 9
     prev_raw = 0
-    fn = bt.STRATEGIES[strategy]
+    fn = signal_override or bt.STRATEGIES[strategy]
 
     for i in range(2, len(candles)):
         px = candles[i]["close"]
@@ -184,8 +218,13 @@ def execution_audit(strategy, timeframe, symbol="XAUUSD", bars=2500,
                 continue
         sig = v
         if htf_filter:
-            sma = _sma(i, int(trend_period))
-            if sma is not None and ((sig == 1 and px < sma) or (sig == -1 and px > sma)):
+            trend_value = (
+                trend_ema[i] if trend_ma_type == "ema"
+                else _sma(i, int(trend_period))
+            )
+            if (trend_value is not None and
+                    ((sig == 1 and px < trend_value) or
+                     (sig == -1 and px > trend_value))):
                 reasons["HTF_FILTER"] += 1
                 if is_fresh:
                     fresh_reasons["HTF_FILTER"] += 1
@@ -217,16 +256,20 @@ def execution_audit(strategy, timeframe, symbol="XAUUSD", bars=2500,
                "risk_money": equity * (risk_pct / 100.0), "risk_dist": risk_dist,
                "mae_r": 0.0, "mfe_r": 0.0}
 
-    theoretical = sum(reasons.values())
-    opened = reasons.get("TRADE_OPENED", 0)
-    opp_loss_pct = round((1 - opened / theoretical) * 100, 1) if theoretical else 0.0
+    theoretical, opened, opp_loss_pct = _opportunity_loss(reasons)
 
     # Numero onesto e comparabile: solo gli INIZI di segnale distinti
     # (vedi nota sopra su fresh_reasons) - questo e' il numero da guardare
     # per confrontare strategie "a evento" e "a condizione persistente".
-    fresh_theoretical = sum(fresh_reasons.values())
-    fresh_opened = fresh_reasons.get("TRADE_OPENED", 0)
-    fresh_opp_loss_pct = round((1 - fresh_opened / fresh_theoretical) * 100, 1) if fresh_theoretical else 0.0
+    fresh_theoretical, fresh_opened, fresh_opp_loss_pct = _opportunity_loss(fresh_reasons)
+    fresh_same = fresh_reasons.get("ALREADY_IN_POSITION_SAME_DIR", 0)
+    fresh_opposite = fresh_reasons.get("ALREADY_IN_POSITION_OPPOSITE_DIR", 0)
+    fresh_blocked = fresh_reasons.get("ALREADY_IN_POSITION", 0)
+    if fresh_same + fresh_opposite != fresh_blocked:
+        raise AssertionError(
+            "conteggio ALREADY_IN_POSITION incoerente: "
+            f"totale={fresh_blocked}, same={fresh_same}, opposite={fresh_opposite}"
+        )
     is_persistent_condition = theoretical > 0 and fresh_theoretical > 0 and (theoretical / fresh_theoretical) > 1.5
 
     star_avg = round(sum(e["stars"] for e in entries) / len(entries), 2) if entries else 0.0
@@ -236,6 +279,11 @@ def execution_audit(strategy, timeframe, symbol="XAUUSD", bars=2500,
 
     return {
         "strategy": strategy, "tf": timeframe, "bars": len(candles), "src": src,
+        "trend_filter": {
+            "enabled": htf_filter,
+            "period": int(trend_period),
+            "ma_type": trend_ma_type,
+        },
         "theoretical_signals": theoretical, "trades_opened": opened,
         "opportunity_loss_pct": opp_loss_pct,
         "fresh_theoretical_signals": fresh_theoretical, "fresh_trades_opened": fresh_opened,
@@ -255,7 +303,8 @@ def print_report(r):
     tag = " [CONDIZIONE PERSISTENTE]" if r.get("is_persistent_condition") else ""
     print(f"  Segnali teorici (barre grezze): {r['theoretical_signals']}{tag}")
     print(f"  Segnali teorici (solo inizi nuovi): {r['fresh_theoretical_signals']}")
-    print(f"  Trade aperti:    {r['trades_opened']}")
+    print(f"  Trade aperti (barre grezze): {r['trades_opened']}")
+    print(f"  Trade aperti (solo inizi nuovi): {r['fresh_trades_opened']}")
     print(f"  Opportunity Loss (grezzo): {r['opportunity_loss_pct']}%")
     print(f"  Opportunity Loss (solo inizi nuovi, onesto): {r['fresh_opportunity_loss_pct']}%")
     print(f"  Motivi scarto (inizi nuovi):")

@@ -2281,18 +2281,23 @@ SNXSSignal NXR_TriggerSignalFor(ENUM_NXR_ZONE_TYPE t1,
 // chiama piu' su questo percorso), ma non concorrono piu'.
 SNXSSignal NXR_Strat_IFVG_Reversal()
 {
+   // I macro hook restano compilati anche quando il pack e' OFF: senza il
+   // fallback il contratto dichiarato "base strategy logic" restava muto.
+   if(!InpNXR_Enable) return NXS_Strat_IFVG_Reversal();
    return NXR_TriggerSignalFor(NXR_ZONE_IFVG_BULL, NXR_ZONE_IFVG_BEAR,
                                "IFVG", STRAT_FVG_CONT);
 }
 
 SNXSSignal NXR_Strat_FVG_Mitigation()
 {
+   if(!InpNXR_Enable) return NXS_Strat_FVG_Mitigation();
    return NXR_TriggerSignalFor(NXR_ZONE_FVG_BULL, NXR_ZONE_FVG_BEAR,
                                "FVG_MIT", STRAT_FVG_CONT);
 }
 
 SNXSSignal NXR_Strat_OB_Mitigation()
 {
+   if(!InpNXR_Enable) return NXS_Strat_OB_Mitigation_Structural();
    NXR_InvalidateExpiredTrigger();
    SNXSSignal nxr = NXR_EmptySignal("OB_MIT", STRAT_ORDER_BLOCK);
    // 17/07 notte - audit: un breaker (OB rotto e retestato dal lato

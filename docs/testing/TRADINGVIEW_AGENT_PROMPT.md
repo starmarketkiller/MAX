@@ -179,7 +179,7 @@ URL raw: `https://raw.githubusercontent.com/starmarketkiller/MAX/nexus/d8-source
 | FVG_CONT | H4 | `useHtfFilter` | `NEXUS_FVG_CONT.pine` | |
 | IFVG | H4 | `useHtfFilter` | `NEXUS_IFVG.pine` | |
 | FVG_MIT | D1 | `useHtfFilter` | `NEXUS_FVG_MIT.pine` | |
-| OB_MIT | D1 | `useHtfFilter` | `NEXUS_OB_MIT.pine` | wrapper letterale di ORDER_BLOCK in MQL5 (stessa logica/SL-TP) |
+| OB_MIT base | D1 | `useHtfFilter` | `NEXUS_OB_MIT.pine` | core OB con profilo OB_MIT; NXR ON M15/H1 escluso |
 | BREAKOUT_ACC | D1 | `useHtfFilter` | `NEXUS_BREAKOUT_ACC.pine` | |
 | EMA_PULLBACK | H4 | `useHtfFilter` | `NEXUS_EMA_PULLBACK.pine` | |
 | ICHIMOKU | H4 | `useHtfFilter` | `NEXUS_ICHIMOKU.pine` | disabilitata in produzione MT5 oggi — testala per completezza |

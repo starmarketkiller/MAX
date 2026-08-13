@@ -1,5 +1,34 @@
 # Ricerca configurazione batch — tutte le strategie sopravvissute alla Fase 1
 
+## AVVISO DI VALIDAZIONE 05/08
+
+I risultati "Execution Audit 31,5%" e "10 PASS" riportati sotto sono
+**SUPERATI e non devono essere usati per scegliere configurazioni**.
+
+- L'Execution Audit sommava `ALREADY_IN_POSITION` insieme alle sue
+  sottocategorie `SAME_DIR`/`OPPOSITE_DIR`, contando due volte lo stesso
+  segnale nel denominatore. Corretto in `execution_audit.py`.
+- `find_all_configs.py` selezionava timeframe e parametri sul 100% dei dati e
+  poi chiamava l'ultimo 40% "Out-of-Sample". Poiche' quel 40% aveva gia'
+  partecipato alla selezione, il gate conteneva leakage. Il protocollo ora e'
+  TRAIN 60% -> VALIDATION 20% -> TEST 20%, con TEST consultato soltanto dopo
+  il superamento della validation.
+
+I numeri storici restano nel documento come audit trail, non come evidenza
+attuale. Il run corretto del 05/08 ha prodotto questi risultati:
+
+- Execution Audit: 97 combinazioni eleggibili, perdita-opportunita' mediana
+  31,7%; 56 combinazioni sopra il 30%. I blocchi sono 67,9% stessa direzione
+  e 32,1% direzione opposta.
+- Ricerca configurazioni: 24 strategie analizzate, **0 PASS**, 1 MARGINALE
+  (`SAR`, solo 9 trade in validation), 13 FAIL e 10 SKIP per campione
+  insufficiente.
+- `SCALP_EMA` e `LIQ_SWEEP` superano la validation ma falliscono il TEST
+  finale; il TEST non e' stato usato per selezionare parametri.
+
+Artefatti versionati: `server/data_cache/execution_audit_all.json` e
+`server/data_cache/config_search_v3.json`.
+
 Eseguito su richiesta esplicita ("continua con trovare la configurazione
 per tutte le strategie"), dopo AMD_CONT e SILVER_BULLET (deep-dive
 completi a mano). Applica meccanicamente la parte automatizzabile della
@@ -372,7 +401,14 @@ promozione, nessuna bocciatura — serve più storico (stesso limite Yahoo
 H4/H1 ~1.74 anni, ancora più severo qui per il gate di sessione che
 riduce ulteriormente le occasioni) prima di poter dire qualunque cosa.
 
-## Aggiornamento 04/08 (9) — ORDER_BLOCK, OB_MIT, SH_BMS_RTO, SMS_BMS_RTO
+## Aggiornamento 04/08 (9) — STORICO SUPERATO DAL 06/08
+## ORDER_BLOCK, OB_MIT, SH_BMS_RTO, SMS_BMS_RTO
+
+> Correzione 06/08: questa sezione non rappresentava il percorso compilato
+> `NXR_Strat_OB_Mitigation`. Con NXR OFF mancava il fallback e OB_MIT era
+> muta; con NXR ON il contratto e' M15/H1, non l'alias D1 qui misurato. Anche
+> selector, timing e profilo sono stati corretti. Per l'esito corrente vedere
+> `WEB_CHALLENGER_CATALOG.md` e `ob_mit_potential_audit_v1.json`.
 ## (la riscrittura più grande di questo giro)
 
 Il pezzo di lavoro più grande rimasto identificato: 4 strategie che nel

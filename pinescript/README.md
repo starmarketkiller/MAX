@@ -64,7 +64,7 @@ a un passaggio dedicato, vedi nota sotto la tabella):
 | File | Strategia | Timeframe | Tipo |
 |---|---|---|---|
 | `NEXUS_BJORGUM.pine` | BJORGUM | H4 | Rimbalzo/rigetto sui pivot delle 30 barre precedenti |
-| `NEXUS_LIQ_SWEEP.pine` | LIQ_SWEEP | D1 | SMC/ICT (sweep di liquidità cascata Daily/Weekly/Monthly + candela delivery) |
+| `NEXUS_LIQ_SWEEP.pine` | LIQ_SWEEP | D1 | Sweep Daily/Weekly/Monthly sul current close; vecchio ritardo D1 corretto, Asia M15/EQ omessi; live disattivato dopo TEST PF0,44 |
 | `NEXUS_TURTLE_SOUP.pine` | TURTLE_SOUP | H1 | SMC/ICT (sweep del massimo/minimo giornaliero + rigetto, SL/TP geometrici 2.0R) |
 | `NEXUS_SH_BMS_RTO.pine` | SH_BMS_RTO | D1 | SMC/ICT (macchina a stati sweep→MSS→ritorno nella zona d'origine) |
 | `NEXUS_SMS_BMS_RTO.pine` | SMS_BMS_RTO | D1 | SMC/ICT (failure swing + CHoCH dal motore struttura condiviso + rigetto) |
@@ -83,10 +83,10 @@ sotto la tabella):
 
 | File | Strategia | Timeframe | Tipo |
 |---|---|---|---|
-| `NEXUS_FVG_CONT.pine` | FVG_CONT | H4 | SMC/ICT (gap 3 candele + trend H1 esterno cross-TF) |
-| `NEXUS_IFVG.pine` | IFVG | H4 | SMC/ICT (Inversion FVG: gap invalidato + CHoCH dal motore struttura) |
-| `NEXUS_FVG_MIT.pine` | FVG_MIT | D1 | SMC/ICT (retest di un FVG maturo, non appena formato, + rigetto) |
-| `NEXUS_OB_MIT.pine` | OB_MIT | D1 | SMC/ICT — **wrapper letterale di ORDER_BLOCK in MQL5** (stessa funzione, stesso SL/TP; il profilo proprio di OB_MIT nel registro non è mai applicato, vedi nota in testa al file) |
+| `NEXUS_FVG_CONT.pine` | FVG_CONT | H4 | SMC/ICT (gap 3 candele + contesto H1 fisso lower-TF + reaction OHLC; veto globale omesso) |
+| `NEXUS_IFVG.pine` | IFVG base | H4 | SMC/ICT NXR-off: shift MQL 1/2/4 corretto su current/[1]/[3], next-open e overlay ATR; NXR M15/H1+M5 escluso, live disattivato per campione TRAIN insufficiente |
+| `NEXUS_FVG_MIT.pine` | FVG_MIT base | D1 | SMC/ICT NXR-off: setup chiuso, stop-limit confinato alla zona e valido nella D1 seguente; NXR M15/H1 escluso e strategia live disattivata dopo validation fallita |
+| `NEXUS_OB_MIT.pine` | OB_MIT base | D1 | Core OB condiviso con profilo proprio SL1,5/TP4 + trailing; copre solo `InpNXR_Enable=false`, non il percorso NXR M15/H1 |
 
 `OTE_CONT` (D1) non è in questo batch: richiede una Fibonacci OTE calcolata
 cross-TF su H1 (`request.security`) più un gate BOS con scan su 10 barre H1

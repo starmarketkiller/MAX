@@ -32,7 +32,7 @@ ALIASES = {"THREE_BAR_DELIVERY_BREAK": ["CISD"]}
 # Implementazioni research che oggi riusano esplicitamente un'altra logica.
 #
 # ASSUMPTION — questa mappa e' un'ASSERZIONE SCRITTA A MANO, non un dato
-# estratto. Fase A ha verificato che 5 delle 6 righe indicano un bersaglio
+# estratto. Fase A ha verificato che le 5 righe indicano un bersaglio
 # diverso dalla funzione realmente condivisa: `LONDON_BO` usa `sig_breakout`
 # mentre `BREAKOUT_ACC` usa `sig_breakout_acc` (MM-05). La mappa NON viene
 # corretta a mano — sarebbe un'altra asserzione: il generatore emette accanto
@@ -40,7 +40,7 @@ ALIASES = {"THREE_BAR_DELIVERY_BREAK": ["CISD"]}
 # `proxy_target_shares_function`, cosi' la divergenza e' leggibile invece che
 # nascosta. La risoluzione e' una decisione del proprietario (D4).
 PROXY_MAP = {
-    "LONDON_BO": "BREAKOUT_ACC", "RANGE_FADE": "BOLLINGER",
+    "LONDON_BO": "BREAKOUT_ACC",
     "WEEKLY_EXP": "BREAKOUT_ACC", "LIQ_VOID": "FVG_CONT",
     "SH_BMS_RTO": "OB_MIT", "SMS_BMS_RTO": "OB_MIT",
 }

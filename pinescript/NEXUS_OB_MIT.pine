@@ -1,23 +1,14 @@
 //@version=6
 // =============================================================================
-// NEXUS EA — Strategia OB_MIT (wrapper di ORDER_BLOCK) — XAUUSD D1
+// NEXUS EA — Strategia OB_MIT base — XAUUSD D1
 // -----------------------------------------------------------------------------
 // Terzo motore di verifica indipendente (TradingView) per
-// NXS_Strat_OB_Mitigation_Structural (NXS_Strategies_SMC.mqh:129).
-//
-// ⚠️ NON è una strategia indipendente in MQL5: la funzione reale è un
-// wrapper letterale — chiama `NXS_Strat_OrderBlock()` (la stessa funzione di
-// ORDER_BLOCK), rietichetta `stratName` in "OB_MIT" e alza un pavimento sullo
-// score istituzionale (`if(s.score < 68) s.score = 68`). SL/TP sono GIÀ stati
-// calcolati DENTRO `NXS_Strat_OrderBlock()` — con `s.stratName == "ORDER_BLOCK"`
-// in quel momento — quindi usano il profilo di ORDER_BLOCK (slMult=1.0,
-// tpMult=3.0), NON il profilo elencato per "OB_MIT" nel registro
-// (slMult=1.5, tpMult=4.0, htf=false): quei numeri sono di fatto MORTI, mai
-// applicati, perché il wrapper non richiama `NXS_DefaultSLTP` una seconda
-// volta. Questo script è quindi identico a `NEXUS_ORDER_BLOCK.pine` — stessa
-// macchina a stati, stesso filtro HTF, stesso SL/TP — con solo nome e commenti
-// diversi. Non modificare uno senza l'altro se cambia la logica reale di
-// NXS_Strat_OrderBlock.
+// NXS_Strat_OB_Mitigation_Structural, percorso con InpNXR_Enable=false.
+// Il wrapper riusa NXS_Strat_OrderBlockCore(), poi assegna il nome OB_MIT e
+// calcola SL/TP con il SUO profilo. Il segnale base resta la stessa macchina a
+// stati, ma la gestione è SL1.5/TP4 con trailing 2.5 attivato a +0.5 ATR.
+// Con InpNXR_Enable=true il vero EA usa invece il motore multi-TF NXR
+// (zone M15/H1 + trigger M15), non riprodotto da questo Pine D1.
 //
 // Vedi NEXUS_ORDER_BLOCK.pine per il dettaglio completo della macchina a
 // stati (zona origine pre-displacement + BOS, ciclo di vita, semplificazioni
@@ -32,15 +23,17 @@ strategy("NEXUS EA - OB_MIT (XAUUSD D1)", shorttitle="NXS-OBMIT", overlay=true,
      slippage=0)
 
 // ----------------------------- Input --------------------------------------
-useHtfFilter = input.bool(true, "Filtro HTF (EMA200 stesso TF)", tooltip="Blocca i BUY quando il prezzo è sotto EMA200 e i SELL quando è sopra — gate reale del profilo di ORDER_BLOCK (ereditato, vedi nota in testa).")
+useHtfFilter = input.bool(false, "Filtro EMA200 stesso TF", tooltip="Il profilo OB_MIT non richiede questo overlay. Il gate struttura H1 interno del core MQL non è equivalente a questa EMA.")
 displMinLookback = input.int(3, "Displacement: barre indietro (min)")
 displMaxLookback = input.int(10, "Displacement: barre indietro (max)")
 displBodyMult     = input.float(1.2, "Displacement: corpo minimo × ATR")
 swingLookback     = input.int(15, "Swing/BOS: barre di riferimento")
 originLookback    = input.int(6, "Origine zona: barre indietro dal displacement")
 maxWaitBars       = input.int(20, "Zona: scadenza dopo N barre")
-slMult = input.float(1.0, "SL × ATR (profilo ORDER_BLOCK, ereditato)")
-tpMult = input.float(3.0, "TP × ATR (profilo ORDER_BLOCK, ereditato)")
+slMult = input.float(1.5, "SL × ATR (profilo OB_MIT)")
+tpMult = input.float(4.0, "TP × ATR (profilo OB_MIT)")
+trailMult = input.float(2.5, "Trailing × ATR")
+trailActivate = input.float(0.5, "Attiva trailing dopo profitto × ATR")
 atrLen = input.int(14, "ATR length")
 maxHoldBars = input.int(40, "Time-exit (barre)")
 startDate = input.time(timestamp("2019-01-01T00:00:00"), "Backtest da")
@@ -94,12 +87,12 @@ if not obBuyActive
         obBuyWait := 0
 else
     obBuyWait := obBuyWait + 1
-    invalidatedBuy = close < obBuyLo
+    invalidatedBuy = close[1] < obBuyLo
     if obBuyWait > maxWaitBars or invalidatedBuy
         obBuyActive := false
     else
         touchedBuy   = low <= obBuyHi and high >= obBuyLo
-        rejectionBuy = close > open
+        rejectionBuy = close[1] > open[1]
         if touchedBuy and rejectionBuy
             buySignal := true
             obBuyActive := false
@@ -120,12 +113,12 @@ if not obSellActive
         obSellWait := 0
 else
     obSellWait := obSellWait + 1
-    invalidatedSell = close > obSellHi
+    invalidatedSell = close[1] > obSellHi
     if obSellWait > maxWaitBars or invalidatedSell
         obSellActive := false
     else
         touchedSell   = high >= obSellLo and low <= obSellHi
-        rejectionSell = close < open
+        rejectionSell = close[1] < open[1]
         if touchedSell and rejectionSell
             sellSignal := true
             obSellActive := false
@@ -162,6 +155,11 @@ if newPosition
 if strategy.position_size != 0 and not na(entryBarIdx) and (bar_index - entryBarIdx) >= maxHoldBars
     strategy.close_all(comment="TimeExit")
 
+if strategy.position_size > 0 and close - strategy.position_avg_price >= atrVal * trailActivate
+    slLevel := math.max(slLevel, close - atrVal * trailMult)
+if strategy.position_size < 0 and strategy.position_avg_price - close >= atrVal * trailActivate
+    slLevel := math.min(slLevel, close + atrVal * trailMult)
+
 if strategy.position_size > 0
     strategy.exit("Exit Long", "Long", stop=slLevel, limit=tpLevel)
 if strategy.position_size < 0
@@ -176,7 +174,7 @@ plot(obSellActive ? obSellHi : na, "OB zona alta (sell)", color=color.new(color.
 if barstate.islast and timeframe.period != "D"
     label.new(bar_index, high, "⚠ Questa strategia è tarata su D1 — imposta il chart a Daily", style=label.style_label_down, color=color.new(color.red, 0), textcolor=color.white)
 if barstate.islast
-    label.new(bar_index, low, "ℹ OB_MIT = wrapper di ORDER_BLOCK (stessa logica, stesso SL/TP) — vedi nota in testa", style=label.style_label_up, color=color.new(color.blue, 0), textcolor=color.white, size=size.small)
+    label.new(bar_index, low, "OB_MIT base = core OB + profilo proprio; NXR ON richiede test M15/H1", style=label.style_label_up, color=color.new(color.blue, 0), textcolor=color.white, size=size.small)
 
 alertcondition(longCond, "NXS OB_MIT BUY", "NEXUS OB_MIT: retest bullish su barra chiusa (wrapper di ORDER_BLOCK)")
 alertcondition(shortCond, "NXS OB_MIT SELL", "NEXUS OB_MIT: retest bearish su barra chiusa (wrapper di ORDER_BLOCK)")

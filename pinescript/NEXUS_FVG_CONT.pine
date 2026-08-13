@@ -1,29 +1,29 @@
 //@version=6
 // =============================================================================
-// NEXUS EA — Strategia FVG_CONT (FVG 3 candele + trend H1 esterno) — XAUUSD H4
+// NEXUS EA — Strategia FVG_CONT (FVG 3 candele + contesto H1 fisso) — XAUUSD H4
 // -----------------------------------------------------------------------------
 // Terzo motore di verifica indipendente (TradingView) per NXS_Strat_FVG
 // (NXS_Strategies.mqh:404) e il profilo attuale (NXS_StrategyProfiles.mqh:
-// FVG_CONT -> slMult=1.0, tpMult=4.5, htf=true, beR=0, trailATR=0, PERIOD_H4).
+// FVG_CONT -> slMult=1.0, tpMult=4.5, htf=true, beR=0, trailATR=0, PERIOD_H4),
+// più overlay NXS_TrailATR 2.5 attivato dopo +1.0 ATR del TF H4.
 //
-// Trigger (identico a MQL5, su barra CHIUSA, offset[1]/[3] = shift[1]/[3]):
-//   BUY  : low[1] > high[3]  (gap a 3 candele)  E  trend H1 ESTERNO = rialzista
-//   SELL : high[1] < low[3]  E  trend H1 ESTERNO = ribassista
+// Trigger MQL5 su barra CHIUSA: quando Pine valuta la barra al suo close,
+// quella barra equivale allo shift 1 letto dall'EA all'apertura della barra
+// successiva. Quindi shift 1/3 MQL = current/[2] Pine:
+//   BUY  : low > high[2]  E trend H1 = rialzista E reazione bullish
+//   SELL : high < low[2] E trend H1 = ribassista E reazione bearish
 //
-// Trend H1 esterno (g_structH1 in MQL5): calcolato SEMPRE su H1, indipendente
-// dal timeframe della strategia (qui H4) — fix reale del 16/07 che sostituì
-// un proxy EMA50 locale col vero trend esterno multi-timeframe. Stesso motore
+// Contesto H1 fisso (g_structH1 in MQL5): calcolato SEMPRE su H1, indipendente
+// dal timeframe della strategia. Su FVG_CONT H4, H1 è un LOWER timeframe:
+// non va chiamato HTF/"struttura esterna". Stesso motore
 // struttura di NEXUS_IFVG.pine/NEXUS_SMS_BMS_RTO.pine (pivot fractal ala 3
 // barre, HH+HL=up/LH+LL=down con isteresi), qui letto via request.security su
 // "60" invece che sul TF del chart.
 //
-// SEMPLIFICAZIONE NOTA (omessa di proposito, stessa di NEXUS_ORDER_BLOCK.pine):
-// il gate "SMC reaction" (NXS_SMCReactionOK, InpUseSMCReactionGate) che in
-// MQL5 può cancellare il segnale se la reazione del prezzo non è di qualità
-// sufficiente NON è replicato — sistema generico condiviso con altre
-// strategie, filtro aggiuntivo rispetto al trigger base. La versione Pine
-// qui è quindi meno filtrata (più segnali) del comportamento MT5 reale
-// quando quel gate è attivo (default MQL5 non confermato in questa sessione).
+// Gate SMC reaction: la condizione OHLC obbligatoria (colore direzionale o pin
+// wick) è replicata. Resta omesso soltanto il veto di g_reaction quando una
+// diversa zona globale attiva segnala la direzione opposta; quel veto dipende
+// dallo stato condiviso di swing/OB/FVG e dal BID live.
 //
 // Filtro HTF: attivo (EMA200 stesso TF H4, gate generico di profilo,
 // indipendente dal trend H1 sopra — quello è nel TRIGGER, questo è un gate
@@ -40,9 +40,12 @@ strategy("NEXUS EA - FVG_CONT (XAUUSD H4)", shorttitle="NXS-FVGCONT", overlay=tr
 // ----------------------------- Input --------------------------------------
 swingWing = input.int(3, "Struttura H1: ala del pivot (barre per lato)")
 useHtfFilter = input.bool(true, "Filtro HTF (EMA200 stesso TF)")
+useReactionGate = input.bool(true, "Gate reazione OHLC")
 atrLen = input.int(14, "ATR length")
 slMult = input.float(1.0, "SL (x ATR)")
 tpMult = input.float(4.5, "TP (x ATR)")
+trailMult = input.float(2.5, "Trailing (x ATR)")
+trailActivate = input.float(1.0, "Attiva trailing dopo profitto (x ATR)")
 maxHoldBars = input.int(40, "Time-exit (barre)")
 startDate = input.time(timestamp("2019-01-01T00:00:00"), "Backtest da")
 endDate   = input.time(timestamp("2026-12-31T00:00:00"), "Backtest a")
@@ -81,14 +84,25 @@ f_h1_trend() =>
 structH1Trend = request.security(syminfo.tickerid, "60", f_h1_trend(), lookahead=barmerge.lookahead_off)
 
 // ----------------------------- Gap 3 candele ---------------------------------
-h3 = high[3]
-l3 = low[3]
-h1v = high[1]
-l1v = low[1]
+h3 = high[2]
+l3 = low[2]
+h1v = high
+l1v = low
+
+// Parte OHLC di NXS_SMCReactionOK/NXS_HasPriceReaction. Il veto globale
+// g_reaction (zone/swing/BID condivisi) resta fuori da questo Pine.
+f_directional_reaction(dirSign) =>
+    body = math.abs(close - open)
+    candleRange = math.max(high - low, syminfo.mintick)
+    upperWick = high - math.max(open, close)
+    lowerWick = math.min(open, close) - low
+    bullPin = lowerWick > body * 1.5 and lowerWick > candleRange * 0.5
+    bearPin = upperWick > body * 1.5 and upperWick > candleRange * 0.5
+    dirSign > 0 ? (bullPin or close > open) : (bearPin or close < open)
 
 // ----------------------------- Trigger --------------------------------------
-rawLong  = l1v > h3 and structH1Trend == 1
-rawShort = h1v < l3 and structH1Trend == -1
+rawLong  = l1v > h3 and structH1Trend == 1 and (not useReactionGate or f_directional_reaction(1))
+rawShort = h1v < l3 and structH1Trend == -1 and (not useReactionGate or f_directional_reaction(-1))
 
 htfBlocksBuy  = useHtfFilter and close < ema200
 htfBlocksSell = useHtfFilter and close > ema200
@@ -120,6 +134,11 @@ if newPosition
 
 if strategy.position_size != 0 and not na(entryBarIdx) and (bar_index - entryBarIdx) >= maxHoldBars
     strategy.close_all(comment="TimeExit")
+
+if strategy.position_size > 0 and close - strategy.position_avg_price >= atrVal * trailActivate
+    slLevel := math.max(slLevel, close - atrVal * trailMult)
+if strategy.position_size < 0 and strategy.position_avg_price - close >= atrVal * trailActivate
+    slLevel := math.min(slLevel, close + atrVal * trailMult)
 
 if strategy.position_size > 0
     strategy.exit("Exit Long", "Long", stop=slLevel, limit=tpLevel)

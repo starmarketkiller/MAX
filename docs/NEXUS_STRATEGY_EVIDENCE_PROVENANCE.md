@@ -8,8 +8,8 @@
 | Round corrente | `sweep37-baseline-e6ce816` |
 | Strategie live | 37 |
 | Misurate sul round corrente | **8** |
-| Con dato surrogato (altro round) | **1** |
-| Mai misurate | **28** |
+| Con dato surrogato (altro round) | **3** |
+| Mai misurate | **26** |
 
 ## I tre stati
 
@@ -44,8 +44,40 @@ edge, e non sono il P&L di portafoglio.
 
 ---
 
-## Dato surrogato — 1 strategia
+## Dato surrogato — 3 strategia
 
+```text
+strategy:             FVG_MIT
+historical_status:    SURROGATE
+source_round:         research-staged-2026-08-06
+current_isolated_run: MISSING
+run_id:               fvg_mit_potential_audit_v1
+trades:               12   PF 0.75   exp -0.249R
+```
+
+Nota registrata nel knowledge base:
+
+> base open-only TRAIN 18 trade PF0.82; stateful CE TRAIN 35 PF2.26, VALIDATION 12 PF0.75 Exp-0.249; TEST non aperto
+
+`FVG_MIT` va **programmata per una nuova passata isolata**. I numeri
+restano leggibili ma non descrivono il codice della baseline corrente, e non
+vanno usati per giudicarla.
+```text
+strategy:             IFVG
+historical_status:    SURROGATE
+source_round:         research-staged-2026-08-06
+current_isolated_run: MISSING
+run_id:               ifvg_potential_audit_v1
+trades:               1   PF None   exp 1.28R
+```
+
+Nota registrata nel knowledge base:
+
+> base TRAIN 1 trade; 319 gap completi -> 16 invalidazioni -> 1 dopo CHoCH. Stateful numerose: 45-59 trade ma PF0.84-0.99; positive solo 3-9 trade. Holdout non aperti
+
+`IFVG` va **programmata per una nuova passata isolata**. I numeri
+restano leggibili ma non descrivono il codice della baseline corrente, e non
+vanno usati per giudicarla.
 ```text
 strategy:             SAR
 historical_status:    SURROGATE
@@ -65,7 +97,7 @@ vanno usati per giudicarla.
 
 ---
 
-## Mai misurate — 28 strategie
+## Mai misurate — 26 strategie
 
 Tutte girano. Nessuna ha una passata isolata.
 
@@ -77,20 +109,18 @@ Tutte girano. Nessuna ha una passata isolata.
 | `DISP_REBAL` | 35 | H4 | `sig_disp_rebal` | — | 1 | 2 |
 | `ELLIOTT` | 36 | — | `—` | — | 1 | 0 |
 | `EMA_PULLBACK` | 11 | H4 | `sig_ema_pullback` | — | 1 | 2 |
-| `FVG_MIT` | 19 | D1 | `sig_fvg_mit` | — | 1 | 2 |
 | `ICHIMOKU` | 13 | H4 | `sig_ichimoku` | — | 1 | 2 |
-| `IFVG` | 18 | H4 | `sig_ifvg` | — | 2 | 2 |
 | `JUDAS_SWING` | 29 | — | `sig_judas_swing` | — | 1 | 0 |
 | `LDN_REVERSAL` | 30 | — | `sig_ldn_reversal` | — | 1 | 1 |
 | `LIQ_VOID` | 34 | H4 | `sig_fvg_cont` | — | 1 | 2 |
-| `LONDON_BO` | 10 | D1 | `sig_london_bo` | — | 1 | 2 |
+| `LONDON_BO` | 10 | H1 | `sig_london_bo` | — | 1 | 2 |
 | `MALAYSIAN_SNR` | 26 | D1 | `sig_malaysian_snr` | — | 3 | 2 |
 | `NY_REVERSAL` | 31 | — | `sig_ny_reversal` | — | 1 | 2 |
-| `OB_MIT` | 20 | D1 | `sig_ob_mit_ext` | — | 2 | 2 |
-| `ORDER_BLOCK` | 15 | D1 | `sig_order_block_ext` | — | 1 | 2 |
+| `OB_MIT` | 20 | D1 | `sig_ob_mit` | — | 2 | 2 |
+| `ORDER_BLOCK` | 15 | D1 | `sig_order_block` | — | 1 | 2 |
 | `OTE_CONT` | 25 | D1 | `sig_ote_cont` | — | 2 | 2 |
 | `PO3` | 33 | — | `sig_po3` | — | 1 | 0 |
-| `RANGE_FADE` | 37 | D1 | `sig_bollinger` | BOLLINGER | 3 | 2 |
+| `RANGE_FADE` | 37 | D1 | `sig_range_fade` | — | 3 | 2 |
 | `RSI_DIV` | 14 | H1 | `sig_rsi_div` | — | 1 | 0 |
 | `SH_BMS_RTO` | 21 | D1 | `sig_sh_bms_rto` | — | 1 | 2 |
 | `SILVER_BULLET` | 23 | — | `sig_silver_bullet` | — | 1 | 2 |
@@ -104,7 +134,7 @@ Tutte girano. Nessuna ha una passata isolata.
 
 ## Cosa serve per chiudere questa pagina
 
-29 passate isolate: le 28 mai eseguite piu' quella
+29 passate isolate: le 26 mai eseguite piu' quella
 surrogata, sulla baseline corrente. Finche' mancano, ogni affermazione sul
 portafoglio riguarda 8 strategie su 37 ed e' estesa alle altre
 per analogia — che non e' evidenza.

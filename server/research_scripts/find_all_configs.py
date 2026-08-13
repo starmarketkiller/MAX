@@ -14,6 +14,8 @@ baseline gia' negativa).
 
 Esegui dalla root del repo: python3 server/research_scripts/find_all_configs.py
 """
+import json
+import os
 import sys
 import time
 sys.path.insert(0, "server")
@@ -22,6 +24,47 @@ import backtest as bt
 MIN_TRADES = 15
 COSTS = bt.COST_PRESETS["retail_standard"]
 STRESS = bt.COST_PRESETS["stress"]
+
+# La scelta di timeframe/parametri deve vedere solo TRAIN. VALIDATION decide
+# se la configurazione puo' accedere al TEST; TEST non partecipa mai alla
+# selezione. Il vecchio flusso sceglieva sul 100% e poi chiamava l'ultimo 40%
+# "OOS": quel 40% era gia' stato osservato e non era un vero holdout.
+TRAIN_RANGE = (0.0, 0.6)
+VALIDATION_RANGE = (0.6, 0.8)
+TEST_RANGE = (0.8, 1.0)
+OUT_PATH = "server/data_cache/config_search_v3.json"
+
+
+def _write_artifact(results):
+    os.makedirs(os.path.dirname(OUT_PATH), exist_ok=True)
+    artifact = {
+        "schema_version": 3,
+        "protocol": {
+            "train_range": TRAIN_RANGE,
+            "validation_range": VALIDATION_RANGE,
+            "test_range": TEST_RANGE,
+            "min_train_trades": MIN_BASELINE_TRADES,
+            "min_holdout_trades": MIN_OOS_TRADES,
+            "max_declared_params": MAX_DECLARED_PARAMS,
+        },
+        "results": results,
+    }
+    tmp_path = OUT_PATH + ".tmp"
+    with open(tmp_path, "w", encoding="utf-8") as f:
+        json.dump(artifact, f, indent=2, sort_keys=True)
+    os.replace(tmp_path, OUT_PATH)
+
+
+def _load_checkpoint():
+    if not os.path.exists(OUT_PATH):
+        return {}
+    try:
+        artifact = json.load(open(OUT_PATH, encoding="utf-8"))
+        if artifact.get("schema_version") != 3:
+            return {}
+        return artifact.get("results", {})
+    except (OSError, ValueError, TypeError):
+        return {}
 
 # 04/08 (11) - lista ricostruita da zero dopo il giro di fedelta' completo
 # della sessione (tutte le 39 strategie testate su 6 TF con parametri di
@@ -53,8 +96,10 @@ MAX_DECLARED_PARAMS = 2    # come fatto a mano su AMD_CONT/SILVER_BULLET: al
 
 
 def process(strategy, tf):
-    common = dict(symbol="XAUUSD", strategy=strategy, timeframe=tf, **COSTS)
-    baseline = bt.run_backtest(**common, atr_sl=1.5, atr_tp=3.0)
+    common = dict(symbol="XAUUSD", strategy=strategy, timeframe=tf,
+                  require_real_data=True, **COSTS)
+    baseline = bt.run_backtest(**common, atr_sl=1.5, atr_tp=3.0,
+                               bar_range=TRAIN_RANGE)
     if baseline["profit_factor"] is None or baseline["trades"] < MIN_BASELINE_TRADES:
         return {"strategy": strategy, "tf": tf, "verdict": "SKIP",
                 "reason": f"baseline sotto {MIN_BASELINE_TRADES} trade ({baseline['trades']})"}
@@ -65,7 +110,8 @@ def process(strategy, tf):
     # Fase 3: toggle uno alla volta (al massimo UNO entra nella combinazione)
     toggle_wins = []
     for name, kw in [("htf_filter", {"htf_filter": True}), ("confirm_bars", {"confirm_bars": 1})]:
-        r = bt.run_backtest(**common, atr_sl=1.5, atr_tp=3.0, **kw)
+        r = bt.run_backtest(**common, atr_sl=1.5, atr_tp=3.0,
+                            bar_range=TRAIN_RANGE, **kw)
         if r["profit_factor"] is not None and r["trades"] >= MIN_BASELINE_TRADES and r["profit_factor"] > base_pf:
             toggle_wins.append((name, kw, r["profit_factor"]))
     if toggle_wins:
@@ -84,15 +130,18 @@ def process(strategy, tf):
     # nella combinazione finale, non tutti insieme.
     mgmt_candidates = []
     for v in (1.0, 2.0, 2.5, 3.0):
-        r = bt.run_backtest(**base_kw, atr_sl=v, atr_tp=3.0)
+        r = bt.run_backtest(**base_kw, atr_sl=v, atr_tp=3.0,
+                            bar_range=TRAIN_RANGE)
         if r["profit_factor"] and r["trades"] >= MIN_BASELINE_TRADES and r["profit_factor"] > base_pf:
             mgmt_candidates.append(("atr_sl", v, r["profit_factor"]))
     for v in (2.0, 4.0, 5.0):
-        r = bt.run_backtest(**base_kw, atr_sl=1.5, atr_tp=v)
+        r = bt.run_backtest(**base_kw, atr_sl=1.5, atr_tp=v,
+                            bar_range=TRAIN_RANGE)
         if r["profit_factor"] and r["trades"] >= MIN_BASELINE_TRADES and r["profit_factor"] > base_pf:
             mgmt_candidates.append(("atr_tp", v, r["profit_factor"]))
     for v in (1.0, 1.5, 2.0):
-        r = bt.run_backtest(**base_kw, atr_sl=1.5, atr_tp=3.0, breakeven_r=v)
+        r = bt.run_backtest(**base_kw, atr_sl=1.5, atr_tp=3.0,
+                            breakeven_r=v, bar_range=TRAIN_RANGE)
         if r["profit_factor"] and r["trades"] >= MIN_BASELINE_TRADES and r["profit_factor"] > base_pf:
             mgmt_candidates.append(("breakeven_r", v, r["profit_factor"]))
     # 04/08 (12) - piramidazione sul profitto (richiesta esplicita
@@ -104,11 +153,13 @@ def process(strategy, tf):
     # bisogno di escluderla a mano.
     for v in (1, 2):
         r = bt.run_backtest(**base_kw, atr_sl=1.5, atr_tp=3.0,
-                             pyramid_max_legs=v, pyramid_r=1.0, pyramid_risk_mult=1.0)
+                             pyramid_max_legs=v, pyramid_r=1.0, pyramid_risk_mult=1.0,
+                             bar_range=TRAIN_RANGE)
         if r["profit_factor"] and r["trades"] >= MIN_BASELINE_TRADES and r["profit_factor"] > base_pf:
             mgmt_candidates.append(("pyramid_max_legs", v, r["profit_factor"]))
     for v in (2.0, 2.5):
-        r = bt.run_backtest(**base_kw, atr_sl=1.5, atr_tp=3.0, trailing_atr=v)
+        r = bt.run_backtest(**base_kw, atr_sl=1.5, atr_tp=3.0,
+                            trailing_atr=v, bar_range=TRAIN_RANGE)
         if r["profit_factor"] and r["trades"] >= MIN_BASELINE_TRADES and r["profit_factor"] > base_pf:
             mgmt_candidates.append(("trailing_atr", v, r["profit_factor"]))
     # 04/08 (19) - flip (richiesta esplicita: "correggiamo tutto quello
@@ -116,7 +167,8 @@ def process(strategy, tf):
     # le strategie da inversione (TURTLE_SOUP/LIQ_SWEEP), danneggia
     # quelle da trend (TSI/ADX_RSI/SCALP_EMA) - stessa disciplina delle
     # altre leve, entra SOLO se batte la baseline, non attivato a priori.
-    r = bt.run_backtest(**base_kw, atr_sl=1.5, atr_tp=3.0, allow_flip=True)
+    r = bt.run_backtest(**base_kw, atr_sl=1.5, atr_tp=3.0,
+                        allow_flip=True, bar_range=TRAIN_RANGE)
     if r["profit_factor"] and r["trades"] >= MIN_BASELINE_TRADES and r["profit_factor"] > base_pf:
         mgmt_candidates.append(("allow_flip", True, r["profit_factor"]))
 
@@ -140,52 +192,81 @@ def process(strategy, tf):
     if "atr_tp" not in final_kw:
         final_kw["atr_tp"] = 3.0
 
-    combo = bt.run_backtest(**final_kw)
+    combo = bt.run_backtest(**final_kw, bar_range=TRAIN_RANGE)
     if combo["profit_factor"] is None or combo["trades"] < MIN_BASELINE_TRADES:
         return {"strategy": strategy, "tf": tf, "baseline_pf": base_pf, "verdict": "FAIL",
                 "reason": "combinazione sotto soglia trade", "declared": declared}
 
-    # Fase 4: ri-validazione OOS della combinazione (stesso rigore, sempre)
-    oos_kw = {k: v for k, v in final_kw.items() if k not in ("spread_price", "commission_r", "slippage_price")}
-    is_r = bt.run_backtest(**oos_kw, bar_range=(0.0, 0.6), **COSTS)
-    oos_r = bt.run_backtest(**oos_kw, bar_range=(0.6, 1.0), **COSTS)
-    oos_stress = bt.run_backtest(**oos_kw, bar_range=(0.6, 1.0), **STRESS)
+    # Fase 4 corretta: VALIDATION e TEST sono finestre distinte. La scelta
+    # sopra usa esclusivamente TRAIN; il TEST viene consultato una sola volta
+    # e soltanto dopo il superamento della validation.
+    holdout_kw = {k: v for k, v in final_kw.items()
+                  if k not in ("spread_price", "commission_r", "slippage_price")}
+    validation = None
+    test = None
+    test_stress = None
 
     verdict, reason = "FAIL", ""
-    if oos_r["profit_factor"] is None or oos_r["trades"] < MIN_OOS_TRADES or is_r["trades"] < MIN_OOS_TRADES:
-        reason = f"campione OOS troppo piccolo (in={is_r['trades']}, out={oos_r['trades']}, soglia={MIN_OOS_TRADES})"
-        verdict = "MARGINALE"
-    elif oos_r["profit_factor"] < 1.0:
-        reason = "PF crolla sotto 1.0 fuori campione"
-        verdict = "FAIL"
-    elif oos_r["profit_factor"] > 3.0:
-        reason = "PF OOS sopra 3.0 - troppo bello per fidarsi senza revisione manuale, anche a campione sufficiente"
-        verdict = "MARGINALE"
-    elif is_r["profit_factor"] and oos_r["profit_factor"] < is_r["profit_factor"] * 0.6:
-        reason = "degrado OOS >40% relativo, sospetto overfitting"
-        verdict = "MARGINALE"
+    if combo["profit_factor"] < 1.0:
+        reason = "PF train sotto 1.0: configurazione non profittevole in sviluppo"
     else:
-        reason = "regge OOS"
-        verdict = "PASS"
+        validation = bt.run_backtest(**holdout_kw, bar_range=VALIDATION_RANGE, **COSTS)
+        if validation["profit_factor"] is None or validation["trades"] < MIN_OOS_TRADES:
+            verdict = "MARGINALE"
+            reason = ("campione validation troppo piccolo "
+                      f"({validation['trades']}, soglia={MIN_OOS_TRADES})")
+        elif validation["profit_factor"] < 1.0:
+            reason = "PF crolla sotto 1.0 in validation"
+        elif validation["profit_factor"] > 3.0:
+            verdict = "MARGINALE"
+            reason = "PF validation sopra 3.0 - campione instabile"
+        elif validation["profit_factor"] < combo["profit_factor"] * 0.6:
+            verdict = "MARGINALE"
+            reason = "degrado validation >40% relativo, sospetto overfitting"
+        else:
+            test = bt.run_backtest(**holdout_kw, bar_range=TEST_RANGE, **COSTS)
+            test_stress = bt.run_backtest(**holdout_kw, bar_range=TEST_RANGE, **STRESS)
+            if test["profit_factor"] is None or test["trades"] < MIN_OOS_TRADES:
+                verdict = "MARGINALE"
+                reason = f"campione test troppo piccolo ({test['trades']}, soglia={MIN_OOS_TRADES})"
+            elif test["profit_factor"] < 1.0:
+                reason = "PF crolla sotto 1.0 nel test holdout"
+            elif test["profit_factor"] > 3.0:
+                verdict = "MARGINALE"
+                reason = "PF test sopra 3.0 - campione instabile"
+            else:
+                verdict = "PASS"
+                reason = "regge train, validation e test holdout"
 
     return {
         "strategy": strategy, "tf": tf, "baseline_pf": base_pf, "combo_pf": combo["profit_factor"],
         "combo_trades": combo["trades"], "declared": declared,
-        "is_pf": is_r["profit_factor"], "is_trades": is_r["trades"],
-        "oos_pf": oos_r["profit_factor"], "oos_trades": oos_r["trades"],
-        "oos_stress_pf": oos_stress["profit_factor"],
+        "train_pf": combo["profit_factor"], "train_trades": combo["trades"],
+        "validation_pf": validation["profit_factor"] if validation else None,
+        "validation_trades": validation["trades"] if validation else 0,
+        "test_pf": test["profit_factor"] if test else None,
+        "test_trades": test["trades"] if test else 0,
+        "test_stress_pf": test_stress["profit_factor"] if test_stress else None,
         "verdict": verdict, "reason": reason,
     }
 
 
 def main():
     t0 = time.time()
+    checkpoint = _load_checkpoint()
     results = []
     for i, (strat, tf) in enumerate(sorted(CANDIDATES.items()), 1):
-        try:
-            res = process(strat, tf)
-        except Exception as e:
-            res = {"strategy": strat, "tf": tf, "verdict": "ERRORE", "reason": str(e)[:100]}
+        if strat in checkpoint and checkpoint[strat].get("tf") == tf:
+            res = checkpoint[strat]
+            print(f"[{i}/{len(CANDIDATES)}] {strat} -> checkpoint", flush=True)
+        else:
+            try:
+                res = process(strat, tf)
+            except Exception as e:
+                res = {"strategy": strat, "tf": tf, "verdict": "ERRORE", "reason": str(e)[:100]}
+            if res.get("verdict") != "ERRORE":
+                checkpoint[strat] = res
+                _write_artifact(checkpoint)
         results.append(res)
         print(f"[{i}/{len(CANDIDATES)}] {strat} -> {res['verdict']} ({time.time()-t0:.1f}s)", flush=True)
 
@@ -201,8 +282,10 @@ def main():
             decl = ", ".join(f"{k}={v}" for k, v in r.get('declared', {}).items()) or "(nessuna, baseline vince)"
             print(f"  Config dichiarata: {decl}")
             print(f"  Combo: PF {r['combo_pf']} / {r['combo_trades']} trade")
-            print(f"  OOS: in-sample PF {r['is_pf']} ({r['is_trades']}tr) -> out-of-sample PF {r['oos_pf']} "
-                  f"({r['oos_trades']}tr), stress PF {r['oos_stress_pf']}")
+            print(f"  Train PF {r['train_pf']} ({r['train_trades']}tr) -> "
+                  f"validation PF {r['validation_pf']} ({r['validation_trades']}tr) -> "
+                  f"test PF {r['test_pf']} ({r['test_trades']}tr), "
+                  f"test stress PF {r['test_stress_pf']}")
     print("=" * 130)
     print(f"Tempo totale: {time.time()-t0:.1f}s")
 

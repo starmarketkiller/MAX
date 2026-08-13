@@ -113,12 +113,15 @@ if not obBuyActive
         obBuyWait := 0
 else
     obBuyWait := obBuyWait + 1
-    invalidatedBuy = close < obBuyLo
+    // Il live MQL controlla invalidazione/rejection sulla barra chiusa [1]
+    // e il tocco sul BID della barra corrente. high/low correnti sono il
+    // proxy storico causale del possibile tocco intrabar.
+    invalidatedBuy = close[1] < obBuyLo
     if obBuyWait > maxWaitBars or invalidatedBuy
         obBuyActive := false
     else
         touchedBuy   = low <= obBuyHi and high >= obBuyLo
-        rejectionBuy = close > open
+        rejectionBuy = close[1] > open[1]
         if touchedBuy and rejectionBuy
             buySignal := true
             obBuyActive := false
@@ -139,12 +142,12 @@ if not obSellActive
         obSellWait := 0
 else
     obSellWait := obSellWait + 1
-    invalidatedSell = close > obSellHi
+    invalidatedSell = close[1] > obSellHi
     if obSellWait > maxWaitBars or invalidatedSell
         obSellActive := false
     else
         touchedSell   = high >= obSellLo and low <= obSellHi
-        rejectionSell = close < open
+        rejectionSell = close[1] < open[1]
         if touchedSell and rejectionSell
             sellSignal := true
             obSellActive := false

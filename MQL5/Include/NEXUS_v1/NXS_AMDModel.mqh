@@ -48,7 +48,11 @@ SNXSAMD NXS_GetAMD(){
    double hi = -DBL_MAX, lo = DBL_MAX;
    for(int i = 1; i < barsBack; i++){
       datetime t = iTime(g_sym, InpTFEntry, i);
-      if(t < asianStart || t > asianEnd) continue;
+      // Le finestre di NXS_GetSession sono half-open: ASIAN [00,07),
+      // LONDON [07,12). Il confronto precedente includeva anche la barra
+      // M15 delle 07:00 nel range asiatico, contaminandolo con i primi 15
+      // minuti di Londra e divergendo dal motore research.
+      if(t < asianStart || t >= asianEnd) continue;
       hi = MathMax(hi, iHigh(g_sym, InpTFEntry, i));
       lo = MathMin(lo, iLow (g_sym, InpTFEntry, i));
    }

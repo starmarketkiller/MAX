@@ -1,56 +1,60 @@
 ---
 type: note
 domain: trading
-status: active
-tags: [trading, nexus-ea, strategia]
+status: research
+tags: [trading, nexus-ea, strategia, source-audit]
 strategia: MALAYSIAN_SNR
 created: 2026-07-12
-updated: 2026-07-15
+updated: 2026-08-13
 ---
 
 # Strategia: MALAYSIAN_SNR
 
-## Tipo
-SMC / pattern strutturale
+## Tesi
 
-## Trigger meccanico
-Support/resistance con storyline (fresh/flipped). Attiva ma non ancora validata a fondo su MT5.
+La linea close->open all'origine dell'impulso e' una POI credibile e coincide
+con le reazioni mostrate nei manuali e negli esempi dell'utente. Non e' pero'
+un segnale autonomo: il setup completo richiede storyline HTF e conferma
+strutturale H1/M15.
 
-## Configurazione attuale (v2.5.0)
-- **Timeframe**: vedi NXS_StrategyProfiles.mqh
-- **SL**: vedi NXS_StrategyProfiles.mqh× ATR · **TP**: vedi NXS_StrategyProfiles.mqh× ATR
-- **Filtro HTF**: vedi NXS_StrategyProfiles.mqh
-- **Trailing**: vedi NXS_StrategyProfiles.mqh
-- **Rischio per trade**: 0.4%
-- **Abilitata nell'EA**: Sì
+## Stato attuale
 
-## Risultati (build v2.4.8, stessa config di quella sopra)
-- **3 mesi**: 6 setup, 1W/0L/1BE, WR 100.0%, expR +0.164, **PF 99.00**
-- **3 anni**: 0 trade eseguiti in questo build.
+- **Abilitata nell'EA**: no, disattivata il 13/08/2026.
+- **Motivo**: il legacy D1/H4, il proxy del sito e il Pine implementano tre
+  contratti diversi; nessuno replica il metodo fonte completo.
+- **Rischio reale**: non autorizzato; il 5% resta chiuso.
+- **Prossimo gate**: almeno tre anni di M15 XAUUSD con resampling causale su
+  H1/H4/D1/W1 e conferma broker/MT5.
 
-## Risultati (backtest 10y segmentato v2.5.0, 5 anni affidabili 2019-2023)
-Ora esegue davvero (era a 0 trade in v2.4.8): 10 trade totali in 5 anni. R per
-anno: 2019 +0.3 · 2020 +0.4 · 2021 -0.4 · 2022 +0.1 · 2023 0.0. **Somma +0.4R —
-1 anno su 5 negativo**. Ancora troppo pochi trade per giudicare, ma il segnale
-è leggermente positivo.
+## Audit fonte 13/08/2026
 
-## ⚠️ Trigger attuale molto più semplice della fonte reale (15/07)
-Questa strategia prende il nome dal manuale "MSNR x SMC x ICT" (Yanu
-Emmanuel), fornito dall'utente — vedi
-[[NEXUS EA - Fonte MSNR SMC ICT (Yanu Emmanuel)]]. Il trigger attuale
-("Support/resistance con storyline (fresh/flipped)") cattura solo una
-frazione minima della metodologia reale: manca l'identificazione SNR
-close-to-open (non high/low), la regola di conferma a 2 timeframe, il
-"marriage concept" trendline+SNR, il filtro sessione Londra/NY. Primo setup
-buy/sell ricostruito dalla fonte: [[NEXUS EA - Setup Buy-Sell — Framework]].
+TRAIN H4 05/11/2024-19/11/2025, rischio 1%, fill next-open e costi retail:
 
-## Stato
-🔬 Campione troppo piccolo (dato insufficiente) — ma non più "nessun trade":
-ora esegue, va solo lasciata accumulare più campione. **Candidata prioritaria
-per il refactor guidato dalla fonte** (Tier 1), non solo per attesa dati.
+| Variante | Trade | PF | Expectancy |
+|---|---:|---:|---:|
+| Proxy sito, estremi 20 chiusure | 105 | 0,99 | +0,003R |
+| A/V close-open, primo wick | 89 | 0,78 | -0,160R |
+| A/V close-open, wick 1-3 | 112 | 0,67 | -0,254R |
+| GAP impulso >=1 ATR, primo wick | 16 | 0,38 | -0,561R |
+| GAP impulso + storyline proxy | 10 | 0,19 | -0,811R |
+| GAP impulso + engulfing | 6 | 0,79 | -0,158R |
+| GAP flip + primo wick | 7 | 0,28 | -0,694R |
 
-## Note
+Nessuna variante fonte ha superato il TRAIN; VALIDATION e TEST non sono stati
+aperti. Il risultato non prova che il setup MTF sia debole: prova che la linea
+HTF senza la conferma LTF non basta.
 
+## Contratto corretto da costruire
+
+`Weekly/Daily storyline -> Daily/H4 close-open impulse POI -> H1/M15
+sweep/rejection -> break of structure -> pullback/QML -> entry next-open`
+
+SL oltre sweep/POI, target sulla liquidita' opposta; profili 2R/3R/5R scelti
+solo sul TRAIN. Primo retest e retest fino al terzo restano challenger separati
+per il conflitto tra le fonti.
 
 ## Collegamenti
-[[MOC - Trading]] · [[MOC - Strategie]] · [[NEXUS EA - Screening Strategie (sito 10y)]] · [[NEXUS EA - Lezione Overfitting 3Y]] · [[NEXUS EA - Backtest 10Y Segmentato - Analisi]] · [[NEXUS EA - Fonte MSNR SMC ICT (Yanu Emmanuel)]] · [[NEXUS EA - Setup Buy-Sell — Framework]]
+
+[[NEXUS EA - Fonte MSNR SMC ICT (Yanu Emmanuel)]] ·
+[[NEXUS EA - Setup Buy-Sell — Framework]] ·
+`docs/testing/MALAYSIAN_SNR_SOURCE_CONTRACT_13-08.md`

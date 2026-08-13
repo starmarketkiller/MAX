@@ -118,9 +118,7 @@ def test_collisions_are_declared_for_every_shared_research_function(live):
     # 3 stadi IDLE->SWEPT->WAITING_RETURN su piu' barre; NXS_Strat_SMS_BMS_RTO:
     # controllo composito sulla stessa barra, failure swing+CHoCH+rejection)
     # - implementate separatamente (sig_sh_bms_rto/sig_sms_bms_rto).
-    assert shared == {
-        "sig_bollinger": ["BOLLINGER", "RANGE_FADE"],
-    }
+    assert shared == {}
     for r in live:
         assert bool(r["implementation_collision"]) == bool(r["research_shared_with"])
 
@@ -134,9 +132,7 @@ def test_collision_group_counts_as_one_signal_generator(live):
             continue
         key = "+".join(sorted([r["strategy_id"]] + coll["partners"]))
         groups.setdefault(key, []).append(coll["counts_as_independent_signal_generator"])
-    assert len(groups) == 1   # 04/08 (2): SH_BMS_RTO/SMS_BMS_RTO non e' piu' una collisione, vedi sopra
-    for key, flags in groups.items():
-        assert sum(1 for f in flags if f) == 1, key
+    assert len(groups) == 0   # tutti i vecchi proxy condivisi hanno ora core distinti
     # gli id NON vengono fusi: restano tutti e 37
     assert len(live) == 37
 
@@ -152,7 +148,7 @@ def test_collisions_stay_unresolved_until_the_owner_classifies_them(live):
 
 
 def test_declared_proxy_targets_are_marked_when_they_do_not_match(live):
-    """MM-05: 5 proxy su 6 puntano a una funzione diversa. Reso leggibile."""
+    """MM-05: i 5 proxy rimasti puntano a una funzione diversa."""
     mismatched = sorted(r["strategy_id"] for r in live
                         if r["proxy_for"] and not r["proxy_target_shares_function"])
     assert mismatched == ["LIQ_VOID", "LONDON_BO", "SH_BMS_RTO",
@@ -161,12 +157,12 @@ def test_declared_proxy_targets_are_marked_when_they_do_not_match(live):
 
 # ------------------------------------------------- MM-06 provenienza --------
 def test_evidence_status_split(reg, live):
-    """8 misurate sul round corrente, 1 surrogata, 28 mai misurate."""
+    """8 misurate sul round corrente, 3 surrogate, 26 mai misurate."""
     counts = {}
     for r in live:
         counts[r["evidence"]["historical_status"]] = counts.get(
             r["evidence"]["historical_status"], 0) + 1
-    assert counts == {"MEASURED": 8, "SURROGATE": 1, "UNKNOWN": 28}
+    assert counts == {"MEASURED": 8, "SURROGATE": 3, "UNKNOWN": 26}
     assert reg["counts"]["evidence_measured"] == 8
 
 
