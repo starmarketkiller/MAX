@@ -172,8 +172,14 @@ class Orchestrator:
             return self.queue.get(task_id)
 
         # FAIL -> classificazione (TOOLING/ENVIRONMENT tipicamente, per un'azione
-        # deterministica un "fallimento di logica del modello" non si applica)
-        classification = retry_escalation.classify_failure(result["errors"])
+        # deterministica un "fallimento di logica del modello" non si applica).
+        # NEXUS TASK #0010: un'azione TIER0 con code_risk=HIGH (es. il Free Coding
+        # Worker) che fallisce DEVE classificarsi COMPLEX_CODE_CHANGE -> TIER4_CODEX,
+        # non finire in LOCAL_MODEL_CAPABILITY (che richiederebbe un LocalTaskHandler
+        # mai registrato per un'azione TIER0, dead-end a MANUAL_REVIEW).
+        classification = retry_escalation.classify_failure(
+            result["errors"],
+            requires_multi_file_refactor=(record["manifest"].get("code_risk") == "HIGH"))
         self.ledger.append("TASK_FAILED", task_id, {"action": action, "errors": result["errors"],
                           "classification": classification})
         target = retry_escalation.decide_escalation_target(classification, record["manifest"])

@@ -283,6 +283,10 @@ class JarvisService:
                          "conversation_id": message["conversation_id"]}
         if programming_plan:
             action_params["execution_plan"] = programming_plan
+            # NEXUS TASK #0010 - il Free Coding Worker (TIER0) riceve solo
+            # action_params (nessun accesso diretto al manifest), gli serve
+            # il task_id per la workspace isolata/le metriche.
+            action_params["task_id"] = task_id
         self.orchestrator.submit(manifest, dependencies=manifest["dependencies"], action=action,
                                  action_params=action_params)
         if programming_plan and programming_plan["approval_required"] == "EXPLICIT_USER_APPROVAL":

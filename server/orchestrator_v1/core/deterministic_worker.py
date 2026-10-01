@@ -23,6 +23,15 @@ ROOT = os.path.abspath(os.path.join(ORCH_DIR, "..", ".."))
 sys.path.insert(0, ORCH_DIR)
 from nxs_schema_validator import validate  # noqa: E402
 
+# NEXUS TASK #0010 - Free Coding Worker V1: implementa DETERMINISTIC->LOCAL->
+# FREE_ONLINE internamente (mai una shell generica, mai push/deploy/secrets -
+# vedi server/free_coding_worker_v1/). Registrato qui e non altrove perche'
+# 'conversational_programming' deve instradare a TIER0 (§1 della routing
+# policy), bypassando il capability match su required_capabilities - il
+# worker stesso decide quale tier non-premium tentare, non il Router.
+sys.path.insert(0, os.path.join(ROOT, "server", "free_coding_worker_v1"))
+from worker import free_coding_worker  # noqa: E402
+
 
 def _base_result():
     return {"success": False, "output": None, "errors": [], "files_read": [],
@@ -383,6 +392,7 @@ ACTIONS = {
     "join_breakout_acc_path_anatomy_outcome_conditional_excursion":
         join_breakout_acc_path_anatomy_outcome_conditional_excursion,
     "apply_approved_backfill": apply_approved_backfill,
+    "conversational_programming": free_coding_worker,
 }
 
 
