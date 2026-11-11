@@ -19,6 +19,7 @@ LocalBridge/cloudflared.exe
 LocalBridge/*.log
 LocalBridge/*.log.err
 LocalBridge/current_gateway_url.txt
+LocalBridge/jv01_chat_diag.jsonl
 scripts/run_sweep37.ps1
 scripts/*credentials*
 scripts/*.local.ps1

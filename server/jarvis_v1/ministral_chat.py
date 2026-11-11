@@ -14,6 +14,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import re
 import socket
 import ssl
 import threading
@@ -92,6 +93,23 @@ def _network_error(exc):
     return "GATEWAY_CONNECT_ERROR"
 
 
+_GATEWAY_ERROR_CODE = re.compile(r"^[A-Z][A-Z0-9_]{2,63}$")
+
+
+def gateway_error_code(payload):
+    """Stable gateway code only. Drops any free-form suffix so a timeout
+    message cannot carry prompt text or other request content into logs."""
+    if not isinstance(payload, dict):
+        return None
+    raw = payload.get("error")
+    if not isinstance(raw, str):
+        return None
+    head = raw.split(":", 1)[0].strip()
+    if _GATEWAY_ERROR_CODE.fullmatch(head):
+        return head
+    return None
+
+
 def _call_gateway(text, history, *, timeout, opener=urllib.request.urlopen):
     gateway_url, token, _ = _configuration()
     if not gateway_url or not token:
@@ -116,15 +134,15 @@ def _call_gateway(text, history, *, timeout, opener=urllib.request.urlopen):
         code = "GATEWAY_HTTP_401" if exc.code == 401 else (
             "GATEWAY_HTTP_403" if exc.code == 403 else (
             "GATEWAY_HTTP_4XX" if 400 <= exc.code < 500 else "GATEWAY_HTTP_5XX"))
-        return {"ok": False, "error": code, "http_status": exc.code,
-                "exception_class": type(exc).__name__}
+        return {"ok": False, "error": code, "gateway_error": gateway_error_code(detail),
+                "http_status": exc.code, "exception_class": type(exc).__name__}
     except (urllib.error.URLError, TimeoutError, OSError, ssl.SSLError) as exc:
         return {"ok": False, "error": _network_error(exc),
                 "exception_class": type(exc).__name__}
     if not payload.get("ok"):
         upstream = str(payload.get("error") or "")
         code = "MODEL_CALL_FAILED" if "MODEL_CALL_FAILED" in upstream else "GATEWAY_REJECTED"
-        return {"ok": False, "error": code,
+        return {"ok": False, "error": code, "gateway_error": gateway_error_code(payload),
                 "http_status": getattr(resp, "status", None)}
     output = payload.get("output") or {}
     reply = output.get("reply")

@@ -1,0 +1,68 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "JARVIS_STATUS_EXPORT_V1",
+  "title": "JARVIS_STATUS_EXPORT_V1",
+  "description": "Read-only status snapshot for a future Control Center. No prompt text, no reply text, no credentials, no mission payloads.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "generated_at", "source", "gateway", "model", "requests", "missions"],
+  "properties": {
+    "schema": {"const": "JARVIS_STATUS_EXPORT_V1"},
+    "generated_at": {"type": "string", "minLength": 20},
+    "source": {"type": "string", "minLength": 1},
+    "gateway": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["reachable", "bind", "chat_auth_required", "ollama_reachable"],
+      "properties": {
+        "reachable": {"type": "boolean"},
+        "bind": {"type": "string"},
+        "chat_auth_required": {"type": "boolean"},
+        "ollama_reachable": {"type": "boolean"}
+      }
+    },
+    "model": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "available", "resident"],
+      "properties": {
+        "name": {"type": "string"},
+        "available": {"type": "boolean"},
+        "resident": {"type": "boolean"},
+        "processor": {"type": "string"},
+        "size_vram_bytes": {"type": ["integer", "null"], "minimum": 0}
+      }
+    },
+    "requests": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["last_ok", "last_error", "last_latency_ms", "timeout_seconds"],
+      "properties": {
+        "last_ok": {"type": "boolean"},
+        "last_error": {"type": ["string", "null"]},
+        "last_latency_ms": {"type": ["number", "null"], "minimum": 0},
+        "timeout_seconds": {"type": "number", "minimum": 0}
+      }
+    },
+    "missions": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["read", "authorized"],
+      "properties": {
+        "read": {"type": "boolean"},
+        "authorized": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["id", "state"],
+            "properties": {
+              "id": {"type": "string"},
+              "state": {"type": "string"}
+            }
+          }
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,175 @@
+{
+  "measured_at": "2026-11-11T22:11:21+0100",
+  "ollama_version": "0.40.13",
+  "gpu": [
+    "Intel(R) HD Graphics 620"
+  ],
+  "gateway_health_before": 200,
+  "resident_before": [],
+  "unloaded": true,
+  "resident_after_unload": [],
+  "cold": {
+    "ok": false,
+    "latency_ms": 60109.0,
+    "wall_ms": 60379.87,
+    "error": "GATEWAY_HTTP_5XX",
+    "gateway_error": "MODEL_CALL_FAILED",
+    "reply_chars": 0,
+    "mentions_locale": false
+  },
+  "resident_after_cold": [],
+  "warm": [
+    {
+      "ok": true,
+      "latency_ms": 4766.0,
+      "wall_ms": 4765.12,
+      "error": null,
+      "gateway_error": null,
+      "reply_chars": 10,
+      "mentions_locale": true
+    },
+    {
+      "ok": true,
+      "latency_ms": 2063.0,
+      "wall_ms": 2063.03,
+      "error": null,
+      "gateway_error": null,
+      "reply_chars": 7,
+      "mentions_locale": true
+    },
+    {
+      "ok": true,
+      "latency_ms": 1437.0,
+      "wall_ms": 1451.23,
+      "error": null,
+      "gateway_error": null,
+      "reply_chars": 10,
+      "mentions_locale": true
+    }
+  ],
+  "memory_during_warm": {
+    "samples": 1,
+    "max_working_set_bytes": 4004999168,
+    "process_names": [
+      "llama-server",
+      "ollama"
+    ]
+  },
+  "ttft_ctx_8192": {
+    "ok": true,
+    "num_ctx": 8192,
+    "ttft_ms": 1755.8,
+    "total_ms": 4131.77,
+    "eval_count": 8
+  },
+  "ttft_ctx_2048": {
+    "ok": true,
+    "num_ctx": 2048,
+    "ttft_ms": 57791.08,
+    "total_ms": 60437.12,
+    "eval_count": 8
+  },
+  "client_timeout": {
+    "ok": false,
+    "latency_ms": 1016.0,
+    "wall_ms": 1016.07,
+    "error": "GATEWAY_TIMEOUT",
+    "gateway_error": null,
+    "reply_chars": 0,
+    "mentions_locale": false
+  },
+  "auth_local": {
+    "health": 200,
+    "chat_no_token": 401,
+    "interpret_no_token": 401,
+    "wrong_token": 401,
+    "unknown_post": 404,
+    "ollama_version_direct": 200
+  },
+  "tunnel": {
+    "process_present": true,
+    "url_file_present": true,
+    "url_usable": true,
+    "health": 200,
+    "chat_no_token": 401,
+    "interpret_no_token": 401,
+    "wrong_token": 401,
+    "ollama_tags": 404,
+    "admin": 404
+  },
+  "restart": {
+    "stopped": false,
+    "pids_stopped": 0,
+    "up_after": true
+  },
+  "health_after_restart": 200,
+  "chat_after_restart": {
+    "ok": true,
+    "latency_ms": 2235.0,
+    "wall_ms": 2299.85,
+    "error": null,
+    "gateway_error": null,
+    "reply_chars": 11,
+    "mentions_locale": true
+  },
+  "rate_limit": {
+    "requests_until_429": 30,
+    "saw_429": true,
+    "recovered_status": 400
+  },
+  "diag_lines": 9,
+  "diag_contains_prompt": false,
+  "diag_contains_token_env_name": false,
+  "restart_retest": {
+    "pids_stopped": 1,
+    "ollama_down": true,
+    "health_while_down": 200,
+    "chat_while_down": {
+      "ok": false,
+      "error": "GATEWAY_HTTP_5XX",
+      "gateway_error": "MODEL_CALL_FAILED",
+      "latency_ms": 2063.0,
+      "reply_chars": 0
+    },
+    "ollama_up_after": true,
+    "health_after": 200,
+    "chat_after": {
+      "ok": true,
+      "error": null,
+      "gateway_error": null,
+      "latency_ms": 55453.0,
+      "reply_chars": 7,
+      "mentions_locale": true
+    },
+    "resident_after": [
+      {
+        "name": "ministral-3:3b",
+        "size_vram": 0,
+        "size": 3271347404
+      }
+    ]
+  },
+  "cli_entry": {
+    "exit_code": 0,
+    "stdout_bytes": 8,
+    "stderr_bytes": 0,
+    "stdout_contains_prompt": false,
+    "diag_contains_prompt": false,
+    "diag": {
+      "ts": "2026-11-11T22:20:33+01:00",
+      "latency_ms": 53015.0,
+      "path": "gateway",
+      "ok": true,
+      "error": null,
+      "gateway_error": null,
+      "http_status": null,
+      "prompt_chars": 22,
+      "reply_chars": 7
+    }
+  },
+  "health_while_down_body": {
+    "http": 200,
+    "ok": true,
+    "ollama_reachable": false
+  }
+}
