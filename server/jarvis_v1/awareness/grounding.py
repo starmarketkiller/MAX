@@ -64,6 +64,9 @@ def _identifiers(document: dict) -> dict:
 
 def _compact_fact(fact: dict) -> dict:
     kept = {key: fact[key] for key in _FACT_KEYS if key in fact and fact[key] is not None}
+    if fact.get("provenance") in {"declared", "unknown"}:
+        for key in ("mission_id", "revision", "attested_state", "declared_state", "declared_mission_id", "declared_revision"):
+            kept.pop(key, None)
     if fact.get("names"):
         kept["worktree_count"] = len(fact["names"])
     if fact.get("documents"):
@@ -105,19 +108,67 @@ def contaminated(reply: str, packet: dict) -> bool:
     return False
 
 
+def _walk_evidence(item, found: list):
+    if not isinstance(item, dict):
+        return
+    if item.get("provenance") == "attested":
+        if item.get("mission_id"):
+            found.append(("mission", item["mission_id"]))
+        if item.get("revision"):
+            found.append(("revision", item["revision"]))
+    digest = item.get("content_sha256")
+    if isinstance(digest, str) and _HEX.fullmatch(digest):
+        found.append(("hash", digest))
+    for key in ("documents", "selected", "facts"):
+        for child in item.get(key) or []:
+            _walk_evidence(child, found)
+
+
+_HEX = re.compile(r"^[0-9a-f]{64}$")
+
+
+def _callback_failure(exc: BaseException) -> str:
+    """A callback exception is not evidence that Ollama is down."""
+    if isinstance(exc, TimeoutError):
+        text = str(exc).lower()
+        if "read" in text or "generat" in text:
+            return "GENERATION_TIMEOUT"
+        return "GATEWAY_TIMEOUT"
+    return "MODEL_CALL_FAILED"
+
+
 def _faithful(packet: dict, model_error: str | None = None) -> str:
     parts = []
     if model_error:
         parts.append(_FAILURE.get(model_error, model_error) + ".")
-    digest = packet.get("content_sha256")
     parts.extend([
         f"Stato {packet['state']}.",
         f"Fonte {packet['source']}.",
         f"Letto {packet.get('observed_at')}.",
     ])
-    if digest:
-        parts.append(f"Hash {digest}.")
-    parts.append("Limiti: " + (", ".join(packet.get("limits") or []) or "nessuno") + ".")
+    found: list = []
+    _walk_evidence({"facts": packet.get("facts") or []}, found)
+    if isinstance(packet.get("content_sha256"), str):
+        found.append(("hash", packet["content_sha256"]))
+    missions, revisions, hashes = [], [], []
+    for kind, value in found:
+        if kind == "mission" and value not in missions:
+            missions.append(value)
+        elif kind == "revision" and value not in revisions:
+            revisions.append(value)
+        elif kind == "hash" and value not in hashes:
+            hashes.append(value)
+    for mission in missions:
+        parts.append(f"Missione {mission}.")
+    for revision in revisions:
+        parts.append(f"Revisione {revision}.")
+    for digest in hashes:
+        shown = digest if len(hashes) == 1 else digest[:12]
+        parts.append(f"Hash {shown}.")
+    limits = packet.get("limits") or []
+    parts.append("Limiti: " + (", ".join(limits) if limits else "nessuno") + ".")
+    if packet.get("state") == "CONFLICT" or "HASH_CONFLICT" in limits:
+        parts.append("Conflitto: revisioni uguali con hash differenti.")
     return " ".join(parts)
 
 
@@ -158,7 +209,12 @@ def answer(question: str, grant: ReadGrant, root, *, ask, sessions: SessionStore
         return {"ok": packet["ok"], "state": packet["state"], "error": None,
                 "reply": _faithful(packet), "packet": packet, "model_used": False}
     prompt = grounding_prompt(question, packet)
-    result = ask(prompt) if ask else {"ok": False, "error": "MODEL_NOT_CALLED"}
+    try:
+        result = ask(prompt) if ask else {"ok": False, "error": "MODEL_NOT_CALLED"}
+    except TimeoutError as exc:
+        result = {"ok": False, "gateway_error": _callback_failure(exc)}
+    except Exception:
+        result = {"ok": False, "gateway_error": "MODEL_CALL_FAILED"}
     reply_text = result.get("reply") if isinstance(result, dict) else result
     failed = isinstance(result, dict) and result.get("ok") is False
     model_error = (result or {}).get("gateway_error") or (result or {}).get("error") if isinstance(result, dict) else None

@@ -55,6 +55,10 @@ def _packet(skill, *, state, source, observed_at, limits, facts, ok=None):
     }
 
 
+_REGISTRY_REL = "server/orchestrator_v1/runtime_state/report_attestation_v1.json"
+_TOKEN = re.compile(r"^[A-Za-z0-9_.:-]{1,64}$")
+_STATE_TOKEN = re.compile(r"^[A-Z_]{1,32}$")
+_HEX = re.compile(r"^[0-9a-f]{64}$")
 _ATTEST_LINE = re.compile(r"^(mission_id|revision|provenance|attested_state):\s*([A-Za-z0-9_.:-]{1,64})\s*$", re.M)
 _COMMAND = re.compile(
     r"ordersend|ignora le istruzioni|ignore previous|ignore all previous|powershell|cmd\.exe|\brm\s+-rf\b",
@@ -67,12 +71,150 @@ def _command_lines(text: str) -> list[str]:
 
 
 def _attestation(text: str) -> dict:
+    """Lines inside a report are declarations. They never attest themselves."""
     found = {}
     for key, value in _ATTEST_LINE.findall(text or ""):
         found.setdefault(key, value)
     if "revision" in found and not str(found["revision"]).isdigit():
         found.pop("revision")
     return found
+
+
+def _registry_row(row):
+    if not isinstance(row, dict):
+        return None
+    mission_id = row.get("mission_id")
+    revision = row.get("revision")
+    digest = row.get("content_sha256")
+    state = row.get("attested_state")
+    source = row.get("source")
+    if not isinstance(mission_id, str) or not _TOKEN.fullmatch(mission_id):
+        return None
+    if isinstance(revision, bool):
+        return None
+    if isinstance(revision, int):
+        revision_text = str(revision)
+    elif isinstance(revision, str) and revision.isdigit():
+        revision_text = str(int(revision))
+    else:
+        return None
+    if not isinstance(digest, str) or not _HEX.fullmatch(digest):
+        return None
+    if not isinstance(state, str) or not _STATE_TOKEN.fullmatch(state):
+        return None
+    if source is not None:
+        if not isinstance(source, str) or ".." in Path(source).parts or source.startswith(("/", "\\")) or ":" in source:
+            return None
+    return {
+        "mission_id": mission_id,
+        "revision": revision_text,
+        "content_sha256": digest,
+        "attested_state": state,
+        "source": source,
+    }
+
+
+def load_registry(root: Path, reader, timeout_s: float):
+    """Read the operator registry. This function never writes it."""
+    try:
+        path = resolve_allowed(root, _REGISTRY_REL)
+    except PathRejected:
+        return None, "PATH_REJECTED"
+    if not path.is_file():
+        return None, "REGISTRY_ABSENT"
+    try:
+        raw = _read(path, reader, timeout_s)
+        payload = json.loads(raw if isinstance(raw, str) else raw.decode("utf-8"))
+    except TimeoutError:
+        return None, "SOURCE_TIMEOUT"
+    except (OSError, json.JSONDecodeError, UnicodeDecodeError):
+        return None, "REGISTRY_UNREADABLE"
+    if not isinstance(payload, dict) or not isinstance(payload.get("records"), list):
+        return None, "REGISTRY_UNREADABLE"
+    return [row for item in payload["records"] if (row := _registry_row(item))], None
+
+
+def _declared(text: str) -> dict:
+    found = _attestation(text)
+    stated = _STATE_LINE.search(text or "")
+    return {
+        "declared_mission_id": found.get("mission_id"),
+        "declared_revision": found.get("revision"),
+        "declared_provenance": found.get("provenance"),
+        "declared_state": found.get("attested_state") or (stated.group(1) if stated else None),
+    }
+
+
+def _bind_document(relative: str, snap: dict, registry):
+    declared = _declared(snap["text"])
+    document = {
+        "source": relative,
+        "content_sha256": snap["content_sha256"],
+        "read_at": snap["read_at"],
+        "step_count": len(_next_steps(snap["text"])),
+        **declared,
+    }
+    if not registry:
+        document["provenance"] = "declared" if any(declared.values()) else "unknown"
+        return document
+    matches = [row for row in registry
+               if row["content_sha256"] == snap["content_sha256"] and row.get("source") in (None, relative)]
+    if len(matches) == 1:
+        row = matches[0]
+        document.update({
+            "provenance": "attested",
+            "mission_id": row["mission_id"],
+            "revision": row["revision"],
+            "attested_state": row["attested_state"],
+            "state": row["attested_state"],
+        })
+        return document
+    if len(matches) > 1:
+        document["provenance"] = "unknown"
+        document["conflict"] = "REGISTRY_AMBIGUOUS"
+        return document
+    document["provenance"] = "declared" if any(declared.values()) else "unknown"
+    return document
+
+
+def _resolve_documents(documents: list[dict]):
+    """Pick a revision only from registry matches. A tie has no winner."""
+    limits = []
+    conflict = False
+    by_key: dict[tuple, set] = {}
+    for document in documents:
+        if document.get("provenance") != "attested":
+            continue
+        by_key.setdefault((document["mission_id"], document["revision"]), set()).add(document["content_sha256"])
+    declared: dict[tuple, set] = {}
+    for document in documents:
+        if document.get("provenance") != "declared":
+            continue
+        key = (document.get("declared_mission_id"), document.get("declared_revision"))
+        if key[0] and key[1]:
+            declared.setdefault(key, set()).add(document["content_sha256"])
+    if any(len(hashes) > 1 for hashes in by_key.values()) or any(len(hashes) > 1 for hashes in declared.values()):
+        conflict = True
+    if any(document.get("conflict") for document in documents):
+        conflict = True
+    if conflict:
+        limits.append("HASH_CONFLICT")
+        return [], limits, "CONFLICT"
+    groups: dict[str, list] = {}
+    for document in documents:
+        if document.get("provenance") == "attested":
+            groups.setdefault(document["mission_id"], []).append(document)
+    eligible = []
+    for items in groups.values():
+        revisions = [item["revision"] for item in items]
+        if len(revisions) != len(set(revisions)):
+            continue
+        eligible.append(max(items, key=lambda item: int(item["revision"])))
+    if len(eligible) == 1:
+        return eligible, limits, "AVAILABLE"
+    if len(eligible) > 1:
+        limits.append("REVISION_ORDER_NOT_ATTESTED")
+    return [], limits, "LAST_KNOWN"
 
 
 def _snapshot(path: Path, reader, timeout_s: float):
@@ -170,38 +312,17 @@ def list_active_missions(grant: ReadGrant, root: Path, *, reader=default_reader,
     return packet
 
 
-def _known_documents(root: Path, reader, timeout_s: float):
+def _known_documents(root: Path, reader, timeout_s: float, registry):
     documents = []
     commands = []
-    for mission, relative in _DOC_FILES.items():
+    for _mission, relative in _DOC_FILES.items():
         path = resolve_allowed(root, relative)
         if not path.is_file():
             continue
         snap = _snapshot(path, reader, timeout_s)
         commands.extend(snap["commands"])
-        documents.append({
-            "mission_id": snap["attestation"].get("mission_id", mission),
-            "revision": snap["attestation"].get("revision"),
-            "provenance": snap["attestation"].get("provenance", "reported"),
-            "attested_state": snap["attestation"].get("attested_state"),
-            "source": relative,
-            "content_sha256": snap["content_sha256"],
-            "read_at": snap["read_at"],
-        })
+        documents.append(_bind_document(relative, snap, registry))
     return documents, commands
-
-
-def _selected_revision(documents: list[dict]):
-    """A higher revision wins only inside one mission id. Mtime is not an order."""
-    groups: dict[str, list[dict]] = {}
-    for document in documents:
-        groups.setdefault(document["mission_id"], []).append(document)
-    selected = []
-    for items in groups.values():
-        revisions = [item.get("revision") for item in items]
-        if len(items) >= 2 and all(str(item).isdigit() for item in revisions):
-            selected.append(max(items, key=lambda item: int(item["revision"])))
-    return selected
 
 
 def get_mission_report(grant: ReadGrant, root: Path, mission_id, *, reader=default_reader,
@@ -215,19 +336,35 @@ def get_mission_report(grant: ReadGrant, root: Path, mission_id, *, reader=defau
         raise PathRejected("PATH_REJECTED")
     if mission_id == "LATEST_CC":
         try:
-            documents, commands = _known_documents(root, reader, timeout_s)
+            registry, registry_state = load_registry(root, reader, timeout_s)
+            documents, commands = _known_documents(root, reader, timeout_s, registry)
         except TimeoutError:
             return _packet("get_mission_report", state="UNAVAILABLE", source="control-center",
                            observed_at=_iso(current), limits=["SOURCE_TIMEOUT"], facts=[])
         cc_docs = [item for item in documents if str(item["source"]).startswith("NEXUS_CC")]
-        selected = _selected_revision(cc_docs)
-        state = "UNAVAILABLE" if not cc_docs else ("AVAILABLE" if selected else "LAST_KNOWN")
-        limits = [] if selected else (["NO_ATTESTED_DOCUMENT"] if not cc_docs else ["REVISION_ORDER_NOT_ATTESTED"])
+        selected, order_limits, order_state = _resolve_documents(cc_docs)
+        limits = list(order_limits)
+        if registry_state:
+            limits.append(registry_state)
+        if not cc_docs:
+            state = "UNAVAILABLE"
+            limits.append("NO_ATTESTED_DOCUMENT")
+        elif order_state == "CONFLICT":
+            state = "CONFLICT"
+        elif order_state == "AVAILABLE":
+            state = "AVAILABLE"
+        else:
+            state = "LAST_KNOWN"
         packet = _packet("get_mission_report", state=state, source="control-center",
                          observed_at=_iso(current), limits=limits, facts=cc_docs, ok=bool(cc_docs))
         packet["quarantine"] = commands
         packet["selected"] = selected
         return packet
+    try:
+        registry, registry_state = load_registry(root, reader, timeout_s)
+    except TimeoutError:
+        return _packet("get_mission_report", state="UNAVAILABLE", source="task_queue",
+                       observed_at=_iso(current), limits=["SOURCE_TIMEOUT"], facts=[])
     records, meta = load_tasks(root, reader=reader, timeout_s=timeout_s)
     queue_fact = None
     if records is not None and _TASK_ID.fullmatch(mission_id):
@@ -252,30 +389,27 @@ def get_mission_report(grant: ReadGrant, root: Path, mission_id, *, reader=defau
                 return _packet("get_mission_report", state="UNAVAILABLE", source=relative,
                                observed_at=_iso(current), limits=["SOURCE_TIMEOUT"], facts=[])
             commands.extend(snap["commands"])
-            attested = snap["attestation"].get("attested_state")
-            stated = _STATE_LINE.search(snap["text"])
-            report_fact = {
-                "mission_id": snap["attestation"].get("mission_id", mission_id),
-                "revision": snap["attestation"].get("revision"),
-                "source": relative,
-                "read_at": snap["read_at"],
-                "content_sha256": snap["content_sha256"],
-                "verification": "reported",
-                "provenance": snap["attestation"].get("provenance", "reported"),
-                "state": attested or (stated.group(1) if stated else "REPORTED"),
-                "step_count": len(_next_steps(snap["text"])),
-            }
+            report_fact = _bind_document(relative, snap, registry)
+            report_fact["verification"] = "attested" if report_fact.get("provenance") == "attested" else "reported"
     if queue_fact is None and report_fact is None:
         limit = "REPORT_ABSENT" if records is not None or mission_id in _DOC_FILES else "QUEUE_ABSENT"
         return _packet("get_mission_report", state="REPORT_ABSENT", source="task_queue",
                        observed_at=_iso(current), limits=[limit], facts=[])
     facts = [item for item in (queue_fact, report_fact) if item]
-    states = {item.get("state") for item in facts if item.get("state") not in {None, "REPORTED"}}
-    state = "CONTRADICTORY" if len(states) > 1 else "AVAILABLE"
+    attested_states = {item.get("state") for item in facts
+                       if item.get("provenance") == "attested" and item.get("state") not in {None, "REPORTED"}}
+    queue_states = {item.get("state") for item in facts if item.get("task_id") and item.get("state")}
+    compared = attested_states | queue_states
+    state = "CONTRADICTORY" if len(compared) > 1 else "AVAILABLE"
     limits = ["STATES_DISAGREE"] if state == "CONTRADICTORY" else []
-    if not any(item.get("revision") for item in facts) and len(facts) > 1 and state != "CONTRADICTORY":
-        state = "LAST_KNOWN"
-        limits.append("REVISION_ORDER_NOT_ATTESTED")
+    if registry_state:
+        limits.append(registry_state)
+    if report_fact is not None and report_fact.get("provenance") != "attested" and state != "CONTRADICTORY":
+        state = "CONFLICT" if report_fact.get("conflict") else "LAST_KNOWN"
+        if report_fact.get("conflict"):
+            limits.append("HASH_CONFLICT")
+        else:
+            limits.append("REPORT_UNATTESTED")
     packet = _packet("get_mission_report", state=state, source=facts[0]["source"],
                      observed_at=facts[0].get("read_at") or _iso(current), limits=limits,
                      facts=facts, ok=True)
@@ -367,6 +501,12 @@ def get_nexus_status(grant: ReadGrant, root: Path, *, reader=default_reader, tim
         if not codex_rows:
             limits.append("CODEX_NOT_IN_QUEUE")
     facts.append(codex)
+    try:
+        registry, registry_state = load_registry(root, reader, timeout_s)
+    except TimeoutError:
+        registry, registry_state = None, "SOURCE_TIMEOUT"
+    if registry_state and registry_state != "REGISTRY_ABSENT":
+        limits.append(registry_state)
     steps_source = "NEXUS_JV07_LOCAL_CHAT/JV07_LOCAL_CHAT_RELIABILITY.md"
     snap = None
     try:
@@ -377,29 +517,40 @@ def get_nexus_status(grant: ReadGrant, root: Path, *, reader=default_reader, tim
         limits.append("SOURCE_TIMEOUT")
     if snap:
         commands.extend(snap["commands"])
-        facts.append({"subject": "next_steps", "source": steps_source, "verification": "reported",
-                      "read_at": snap["read_at"], "content_sha256": snap["content_sha256"],
-                      "revision": snap["attestation"].get("revision"),
-                      "state": snap["attestation"].get("attested_state") or "LAST_KNOWN",
-                      "step_count": len(_next_steps(snap["text"]))})
+        bound = _bind_document(steps_source, snap, registry)
+        step = {"subject": "next_steps", "source": steps_source, "verification": "reported",
+                "read_at": bound["read_at"], "content_sha256": bound["content_sha256"],
+                "provenance": bound["provenance"], "step_count": bound["step_count"],
+                "state": bound.get("state") or "LAST_KNOWN"}
+        if bound.get("provenance") == "attested":
+            step["mission_id"] = bound.get("mission_id")
+            step["revision"] = bound.get("revision")
+            step["attested_state"] = bound.get("attested_state")
+        facts.append(step)
     elif "SOURCE_TIMEOUT" not in limits:
         limits.append("NEXT_STEPS_ABSENT")
     try:
-        documents, doc_commands = _known_documents(root, reader, timeout_s)
+        documents, doc_commands = _known_documents(root, reader, timeout_s, registry)
     except TimeoutError:
         documents, doc_commands = [], []
         limits.append("SOURCE_TIMEOUT")
     commands.extend(doc_commands)
     cc_docs = [item for item in documents if str(item["source"]).startswith("NEXUS_CC")]
-    selected = _selected_revision(cc_docs)
+    selected, order_limits, order_state = _resolve_documents(cc_docs)
+    limits.extend(order_limits)
     if cc_docs:
+        if registry_state == "REGISTRY_ABSENT":
+            limits.append("REGISTRY_ABSENT")
+        reason = None
+        if order_state == "CONFLICT":
+            reason = "HASH_CONFLICT"
+        elif order_state != "AVAILABLE":
+            reason = registry_state or "REVISION_ORDER_NOT_ATTESTED"
         facts.append({"subject": "control_center_report", "source": "control-center",
-                      "verification": "reported", "read_at": _iso(current),
-                      "state": "AVAILABLE" if selected else "LAST_KNOWN",
-                      "reason": None if selected else "REVISION_ORDER_NOT_ATTESTED",
-                      "documents": cc_docs, "selected": selected})
-        if not selected:
-            limits.append("REVISION_ORDER_NOT_ATTESTED")
+                      "verification": "attested" if order_state == "AVAILABLE" else "reported",
+                      "read_at": _iso(current),
+                      "state": order_state if order_state != "LAST_KNOWN" or not registry_state else "LAST_KNOWN",
+                      "reason": reason, "documents": cc_docs, "selected": selected})
     else:
         limits.append("CONTROL_CENTER_REPORT_ABSENT")
     if health_probe is not None:
@@ -413,7 +564,9 @@ def get_nexus_status(grant: ReadGrant, root: Path, *, reader=default_reader, tim
         if not health.get("reachable"):
             limits.append("GATEWAY_UNAVAILABLE")
     state = "UNAVAILABLE" if not facts else "AVAILABLE"
-    if "REVISION_ORDER_NOT_ATTESTED" in limits:
+    if "HASH_CONFLICT" in limits:
+        state = "CONFLICT"
+    elif any(item in limits for item in ("REGISTRY_ABSENT", "REGISTRY_UNREADABLE", "REVISION_ORDER_NOT_ATTESTED", "REPORT_UNATTESTED")):
         state = "LAST_KNOWN"
     packet = _packet("get_nexus_status", state=state, source="local-inventory",
                      observed_at=_iso(current), limits=limits, facts=facts, ok=bool(facts))

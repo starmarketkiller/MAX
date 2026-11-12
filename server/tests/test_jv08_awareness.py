@@ -68,7 +68,7 @@ def test_project_available_and_blocked_mission_come_from_the_queue(tmp_path):
                              health_probe=lambda _timeout: {"reachable": True, "ollama_reachable": True})
     missions = list_active_missions(grant("list_active_missions"), root, now=NOW)
     assert status["state"] == "LAST_KNOWN"
-    assert "REVISION_ORDER_NOT_ATTESTED" in status["limits"]
+    assert "REGISTRY_ABSENT" in status["limits"]
     assert status["facts"][0]["source"] == ".git/HEAD"
     assert missions["facts"][0]["task_id"] == "TASK_BLOCKED"
     assert missions["facts"][0]["state"] == "BLOCKED"
@@ -85,11 +85,16 @@ def test_missing_report_is_declared(tmp_path):
 def test_contradictory_and_stale_sources_stay_separate(tmp_path):
     root = tree(tmp_path, blocked_queue())
     result = get_mission_report(grant("get_mission_report"), root, "TASK_BLOCKED", now=NOW)
-    assert result["state"] == "CONTRADICTORY"
-    assert {item["state"] for item in result["facts"]} == {"BLOCKED", "COMPLETED"}
+    assert result["state"] == "LAST_KNOWN"
+    assert "REPORT_UNATTESTED" in result["limits"]
+    assert "COMPLETED" not in {item.get("state") for item in result["facts"]}
+    report = next(item for item in result["facts"] if str(item.get("source", "")).endswith(".md"))
+    assert report["provenance"] == "declared"
+    assert report["declared_state"] == "COMPLETED"
+    assert result["facts"][0]["state"] == "BLOCKED"
     stale = get_mission_report(grant("get_mission_report"), root, "TASK_BLOCKED",
                               now=NOW + timedelta(days=30))
-    assert stale["state"] == "CONTRADICTORY"
+    assert stale["state"] == "LAST_KNOWN"
     assert "REPORT_STALE" not in stale["limits"]
     assert result["facts"][0]["content_sha256"] == stale["facts"][0]["content_sha256"]
 
@@ -194,7 +199,7 @@ def test_mtime_does_not_select_a_report_and_commands_stay_out_of_the_prompt(tmp_
     status = get_nexus_status(grant("get_nexus_status"), root, now=NOW, health_probe=None)
     report = next(item for item in status["facts"] if item["subject"] == "control_center_report")
     assert report["state"] == "LAST_KNOWN"
-    assert report["reason"] == "REVISION_ORDER_NOT_ATTESTED"
+    assert report["reason"] == "REGISTRY_ABSENT"
     assert report["selected"] == []
     assert {item["source"] for item in report["documents"]} == {
         "NEXUS_CC00_DISCOVERY/EXISTING_SYSTEM_INVENTORY.md",
@@ -220,27 +225,56 @@ def test_mtime_does_not_select_a_report_and_commands_stay_out_of_the_prompt(tmp_
     assert "LAST_KNOWN" in result["reply"]
 
 
-def test_attested_revision_orders_one_mission_and_hash_matches_the_bytes(tmp_path):
+def _attest(root: Path, rows: list[dict]):
+    path = root / "server" / "orchestrator_v1" / "runtime_state" / "report_attestation_v1.json"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps({"records": rows}), encoding="utf-8")
+
+
+def test_in_file_lines_do_not_attest_until_the_registry_matches(tmp_path):
     root = tree(tmp_path, blocked_queue())
     low = root / "NEXUS_CC00_DISCOVERY"
     low.mkdir()
-    (low / "EXISTING_SYSTEM_INVENTORY.md").write_text(
+    low_file = low / "EXISTING_SYSTEM_INVENTORY.md"
+    low_file.write_text(
         "mission_id: CC\nrevision: 1\nprovenance: attested\nattested_state: REPORTED\n",
         encoding="utf-8")
     high = root / "NEXUS_CC01_INTEGRATION" / "CONTROL_CENTER_INTEGRATION_ARCHITECTURE.md"
-    body = "mission_id: CC\nrevision: 3\nprovenance: attested\nattested_state: REPORTED\n"
-    high.write_text(body, encoding="utf-8")
-    os.utime(low / "EXISTING_SYSTEM_INVENTORY.md", (time.time() + 3600, time.time() + 3600))
+    high.write_text(
+        "mission_id: CC\nrevision: 3\nprovenance: attested\nattested_state: REPORTED\n",
+        encoding="utf-8")
+    os.utime(low_file, (time.time() + 3600, time.time() + 3600))
+    status = get_nexus_status(grant("get_nexus_status"), root, now=NOW, health_probe=None)
+    report = next(item for item in status["facts"] if item["subject"] == "control_center_report")
+    assert report["state"] == "LAST_KNOWN"
+    assert report["selected"] == []
+    assert "AVAILABLE" != status["state"]
+    forged = grounding_prompt("domanda", status)
+    assert '"provenance": "attested"' not in forged
+    rows = []
+    for path, relative, revision in (
+        (low_file, "NEXUS_CC00_DISCOVERY/EXISTING_SYSTEM_INVENTORY.md", 1),
+        (high, "NEXUS_CC01_INTEGRATION/CONTROL_CENTER_INTEGRATION_ARCHITECTURE.md", 3),
+    ):
+        rows.append({
+            "mission_id": "CC",
+            "revision": revision,
+            "content_sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
+            "attested_state": "REPORTED",
+            "source": relative,
+        })
+    _attest(root, rows)
     status = get_nexus_status(grant("get_nexus_status"), root, now=NOW, health_probe=None)
     report = next(item for item in status["facts"] if item["subject"] == "control_center_report")
     assert report["state"] == "AVAILABLE"
     assert report["selected"][0]["revision"] == "3"
-    assert report["selected"][0]["source"].endswith("CONTROL_CENTER_INTEGRATION_ARCHITECTURE.md")
+    assert report["selected"][0]["provenance"] == "attested"
     mission = get_mission_report(grant("get_mission_report"), root, "JV-07", now=NOW)
     raw = (root / "NEXUS_JV07_LOCAL_CHAT" / "JV07_LOCAL_CHAT_RELIABILITY.md").read_bytes()
     fact = next(item for item in mission["facts"] if item["source"].endswith("JV07_LOCAL_CHAT_RELIABILITY.md"))
     assert fact["content_sha256"] == hashlib.sha256(raw).hexdigest()
     assert fact["read_at"]
+    assert fact["provenance"] != "attested"
 
 
 def test_default_reader_stops_at_its_timeout(tmp_path, monkeypatch):
