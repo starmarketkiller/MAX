@@ -1,0 +1,29 @@
+{
+  "status_state": "AVAILABLE",
+  "status_limits": [
+    "QUEUE_ABSENT"
+  ],
+  "subjects": [
+    "repository",
+    "worktrees",
+    "missions",
+    "codex",
+    "next_steps",
+    "control_center_report",
+    "local_gateway"
+  ],
+  "worktree_count": 11,
+  "missions_state": "UNAVAILABLE",
+  "missions_limits": [
+    "QUEUE_ABSENT"
+  ],
+  "latest_cc": "NEXUS_CC01_INTEGRATION/CONTROL_CENTER_INTEGRATION_ARCHITECTURE.md",
+  "latest_cc_state": "AVAILABLE",
+  "missing_report": "REPORT_ABSENT",
+  "export_capabilities": [],
+  "export_missions": {
+    "read": false,
+    "authorized": []
+  },
+  "export_revision": 2
+}
