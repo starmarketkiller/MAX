@@ -1,0 +1,55 @@
+{
+  "phase": "keep30_gateway",
+  "measured_at": "2026-11-12T09:44:37+0100",
+  "resident_before": {
+    "reachable": true,
+    "models": []
+  },
+  "memory_before": {
+    "free_gb": 11.59,
+    "total_gb": 19.85,
+    "processes": [
+      {
+        "name": "ollama",
+        "ws": 28258304
+      }
+    ]
+  },
+  "memory_after": {
+    "free_gb": 7.88,
+    "total_gb": 19.85,
+    "processes": [
+      {
+        "name": "llama-server",
+        "ws": 4004708352
+      },
+      {
+        "name": "ollama",
+        "ws": 31023104
+      }
+    ]
+  },
+  "turns": [
+    {
+      "ok": true,
+      "latency_ms": 31391.0,
+      "wall_ms": 31392.76,
+      "error": null,
+      "gateway_error": null,
+      "reply_chars": 7,
+      "mentions_locale": true,
+      "resident_after": {
+        "reachable": true,
+        "models": [
+          {
+            "name": "ministral-3:3b",
+            "size": 3271347404,
+            "size_vram": 0,
+            "expires_at": "2026-11-12T10:14:37.9655257+01:00"
+          }
+        ]
+      }
+    }
+  ],
+  "diag_contains_prompt": false
+}

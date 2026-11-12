@@ -1,0 +1,70 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "JARVIS_STATUS_EXPORT_V1",
+  "title": "JARVIS_STATUS_EXPORT_V1",
+  "description": "Read-only status snapshot. Revision 2 adds ownership, scope, TTL, session generation and revocation. Consumers must not treat a record as permission to execute, send, trade, or mutate. No prompt text, reply text, credentials, tunnel URLs, or mission payloads.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema", "revision", "generated_at", "expires_at", "ttl_seconds",
+    "owner", "scope", "session_generation", "revoked", "revoked_at",
+    "source", "gateway", "model", "requests", "missions", "capabilities"
+  ],
+  "properties": {
+    "schema": {"const": "JARVIS_STATUS_EXPORT_V1"},
+    "revision": {"const": 2},
+    "generated_at": {"type": "string", "minLength": 20},
+    "expires_at": {"type": "string", "minLength": 20},
+    "ttl_seconds": {"type": "integer", "minimum": 1, "maximum": 300},
+    "owner": {"type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,63}$"},
+    "scope": {"const": "status-readonly"},
+    "session_generation": {"type": "integer", "minimum": 0},
+    "revoked": {"type": "boolean"},
+    "revoked_at": {"type": ["string", "null"]},
+    "source": {"type": "string", "minLength": 1, "maxLength": 64},
+    "gateway": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["reachable", "bind", "chat_auth_required", "ollama_reachable"],
+      "properties": {
+        "reachable": {"type": "boolean"},
+        "bind": {"const": "127.0.0.1:8765"},
+        "chat_auth_required": {"const": true},
+        "ollama_reachable": {"type": "boolean"}
+      }
+    },
+    "model": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "available", "resident"],
+      "properties": {
+        "name": {"type": "string"},
+        "available": {"type": "boolean"},
+        "resident": {"type": "boolean"},
+        "processor": {"type": "string"},
+        "size_vram_bytes": {"type": ["integer", "null"], "minimum": 0}
+      }
+    },
+    "requests": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["last_ok", "last_error", "last_latency_ms", "timeout_seconds"],
+      "properties": {
+        "last_ok": {"type": ["boolean", "null"]},
+        "last_error": {"type": ["string", "null"], "pattern": "^[A-Z][A-Z0-9_]{2,63}$"},
+        "last_latency_ms": {"type": ["number", "null"], "minimum": 0},
+        "timeout_seconds": {"type": "number", "minimum": 0}
+      }
+    },
+    "missions": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["read", "authorized"],
+      "properties": {
+        "read": {"const": false},
+        "authorized": {"const": []}
+      }
+    },
+    "capabilities": {"const": []}
+  }
+}

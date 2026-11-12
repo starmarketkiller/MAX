@@ -77,7 +77,13 @@ def test_malformed_gateway_payload_is_explained(monkeypatch):
     assert local_chat_cli.explain(result) == "Risposta gateway non valida."
 
 
-def test_timeout_and_model_failure_have_distinct_messages(monkeypatch):
+def test_loading_timeout_message_is_specific(monkeypatch):
+    message = local_chat_cli.explain(
+        {"ok": False, "error": "GATEWAY_HTTP_5XX", "gateway_error": "MODEL_LOADING_TIMEOUT"})
+    assert "caricarsi" in message
+    unreachable = local_chat_cli.explain(
+        {"ok": False, "error": "GATEWAY_HTTP_5XX", "gateway_error": "OLLAMA_UNREACHABLE"})
+    assert "non raggiungibile" in unreachable
     monkeypatch.setenv("JARVIS_MINISTRAL_GATEWAY_URL", "http://127.0.0.1:8765")
     monkeypatch.setenv("JARVIS_MINISTRAL_GATEWAY_TOKEN", "secret")
     timeout = local_chat_cli.run_turn(

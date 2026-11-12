@@ -1,0 +1,115 @@
+{
+  "phase": "before",
+  "measured_at": "2026-11-12T09:38:22+0100",
+  "resident_before": {
+    "reachable": true,
+    "models": []
+  },
+  "memory_before": {
+    "free_gb": 11.48,
+    "total_gb": 19.85,
+    "processes": [
+      {
+        "name": "ollama",
+        "ws": 27709440
+      }
+    ]
+  },
+  "memory_after": {
+    "free_gb": 7.72,
+    "total_gb": 19.85,
+    "processes": [
+      {
+        "name": "llama-server",
+        "ws": 4005076992
+      },
+      {
+        "name": "ollama",
+        "ws": 30183424
+      }
+    ]
+  },
+  "turns": [
+    {
+      "ok": true,
+      "latency_ms": 33234.0,
+      "wall_ms": 33236.99,
+      "error": null,
+      "gateway_error": null,
+      "reply_chars": 10,
+      "mentions_locale": true,
+      "resident_after": {
+        "reachable": true,
+        "models": [
+          {
+            "name": "ministral-3:3b",
+            "size": 3271347404,
+            "size_vram": 0,
+            "expires_at": "2026-11-12T09:43:20.547475+01:00"
+          }
+        ]
+      }
+    },
+    {
+      "ok": true,
+      "latency_ms": 641.0,
+      "wall_ms": 651.55,
+      "error": null,
+      "gateway_error": null,
+      "reply_chars": 7,
+      "mentions_locale": true,
+      "resident_after": {
+        "reachable": true,
+        "models": [
+          {
+            "name": "ministral-3:3b",
+            "size": 3271347404,
+            "size_vram": 0,
+            "expires_at": "2026-11-12T09:43:21.2141701+01:00"
+          }
+        ]
+      }
+    },
+    {
+      "ok": true,
+      "latency_ms": 578.0,
+      "wall_ms": 592.85,
+      "error": null,
+      "gateway_error": null,
+      "reply_chars": 7,
+      "mentions_locale": true,
+      "resident_after": {
+        "reachable": true,
+        "models": [
+          {
+            "name": "ministral-3:3b",
+            "size": 3271347404,
+            "size_vram": 0,
+            "expires_at": "2026-11-12T09:43:21.8136735+01:00"
+          }
+        ]
+      }
+    },
+    {
+      "ok": true,
+      "latency_ms": 579.0,
+      "wall_ms": 579.29,
+      "error": null,
+      "gateway_error": null,
+      "reply_chars": 7,
+      "mentions_locale": true,
+      "resident_after": {
+        "reachable": true,
+        "models": [
+          {
+            "name": "ministral-3:3b",
+            "size": 3271347404,
+            "size_vram": 0,
+            "expires_at": "2026-11-12T09:43:22.3942285+01:00"
+          }
+        ]
+      }
+    }
+  ],
+  "diag_contains_prompt": false
+}

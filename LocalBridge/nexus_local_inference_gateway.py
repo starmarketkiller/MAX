@@ -34,6 +34,7 @@ import os
 import sys
 import threading
 import time
+import urllib.request
 from collections import deque
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -55,13 +56,15 @@ DEFAULT_PORT = int(os.environ.get("NEXUS_LOCAL_INFERENCE_GATEWAY_PORT", "8765"))
 MAX_REQUEST_BYTES = int(os.environ.get("NEXUS_LOCAL_INFERENCE_GATEWAY_MAX_BYTES", "32768"))
 MAX_TEXT_LENGTH = 4000
 RATE_LIMIT_PER_MINUTE = int(os.environ.get("NEXUS_LOCAL_INFERENCE_GATEWAY_RATE_LIMIT", "30"))
-#: LOCAL_INFERENCE_CONNECTIVITY_V1 (2026-10-06): misurato direttamente su questa
-#: macchina - una chiamata a freddo (modello non ancora residente in Ollama,
-#: es. dopo l'avvio del gateway o 5+ minuti di inattivita', il default
-#: keep_alive di Ollama) ha richiesto ~49s per ministral-3:3b; una chiamata a
-#: caldo ~6s. Il default precedente (8s) falliva quasi sempre la prima
-#: richiesta reale con MODEL_CALL_FAILED/502 - vedi anche il warmup in run().
+#: Single-number budget kept for /interpret. Chat uses the split budgets below.
 DEFAULT_TIMEOUT_SECONDS = int(os.environ.get("NEXUS_LOCAL_INFERENCE_GATEWAY_TIMEOUT_SECONDS", "60"))
+#: Model-read budget for /v1/jarvis/chat only. JV-06 measured ministral-3:3b
+#: cold loads of 53–60s on this PC, with one request cut off at 60s. 90s covers
+#: that load. Warm calls return as soon as the model does.
+CHAT_READ_TIMEOUT_SECONDS = int(os.environ.get(
+    "NEXUS_LOCAL_INFERENCE_CHAT_READ_TIMEOUT_SECONDS", "90"))
+CONNECT_TIMEOUT_SECONDS = float(os.environ.get(
+    "NEXUS_LOCAL_INFERENCE_GATEWAY_CONNECT_TIMEOUT_SECONDS", "5"))
 
 SYSTEM_PROMPT = """Sei il motore di interpretazione di Jarvis, un assistente NEXUS via Telegram.
 Il tuo UNICO compito e' interpretare il messaggio dell'utente e produrre UN oggetto
@@ -121,7 +124,67 @@ def build_chat_prompt(text: str, history: list) -> str:
     return "\n".join(lines)
 
 
-def chat(text, history, *, model=None, timeout=None, call_local_model=None):
+_UNREACHABLE_MARKERS = (
+    "connection refused",
+    "actively refused",
+    "failed to establish a new connection",
+    "winerror 10061",
+    "errno 111",
+    "connection aborted",
+    "connection reset",
+    "rifiuto persistente",
+    "impossibile stabilire la connessione",
+)
+
+
+def classify_chat_failure(error_text, *, probe_reachable, probe_resident):
+    """Map a worker error onto a stable code. Probes run only when the text
+    alone cannot tell a dead Ollama from a slow load or a slow generation.
+    The returned code never includes the worker's free-form message."""
+    text = (error_text or "").lower()
+    if any(marker in text for marker in _UNREACHABLE_MARKERS):
+        return "OLLAMA_UNREACHABLE"
+    timed_out = "timed out" in text or "timeout" in text
+    if timed_out and "connect" in text:
+        return "OLLAMA_UNREACHABLE"
+    if timed_out:
+        try:
+            resident = bool(probe_resident())
+        except Exception:  # noqa: BLE001 - classification must not raise
+            resident = False
+        if resident:
+            return "GENERATION_TIMEOUT"
+        try:
+            reachable = probe_reachable()
+        except Exception:  # noqa: BLE001
+            reachable = None
+        if reachable is False:
+            return "OLLAMA_UNREACHABLE"
+        return "MODEL_LOADING_TIMEOUT"
+    try:
+        reachable = probe_reachable()
+    except Exception:  # noqa: BLE001
+        reachable = None
+    if reachable is False:
+        return "OLLAMA_UNREACHABLE"
+    return "MODEL_CALL_FAILED"
+
+
+def _model_resident(model_name):
+    url = f"http://{ollama_worker.OLLAMA_HOST}:{ollama_worker.OLLAMA_PORT}/api/ps"
+    try:
+        with urllib.request.urlopen(url, timeout=2) as resp:
+            payload = json.loads(resp.read().decode("utf-8"))
+    except Exception:  # noqa: BLE001
+        return False
+    for item in payload.get("models") or []:
+        if isinstance(item, dict) and item.get("name") == model_name and (item.get("size") or 0) > 0:
+            return True
+    return False
+
+
+def chat(text, history, *, model=None, timeout=None, call_local_model=None,
+         probe_reachable=None, probe_resident=None):
     """Pure core logic, no HTTP - mirrors interpret() but free-form: no
     forced JSON schema, no candidate_task_ids validation (this mode never
     references a task). Returns {"ok": True, "output": {"reply": "<text>"}}
@@ -132,14 +195,22 @@ def chat(text, history, *, model=None, timeout=None, call_local_model=None):
     if not text.strip():
         return {"ok": False, "error": "EMPTY_TEXT", "status": 400}
     prompt = build_chat_prompt(text, history)
+    budget = timeout if timeout is not None else CHAT_READ_TIMEOUT_SECONDS
+    request_timeout = budget if isinstance(budget, tuple) else (CONNECT_TIMEOUT_SECONDS, budget)
+    model_name = model or ollama_worker.DEFAULT_MODEL
+    probe_reachable = probe_reachable or (lambda: ollama_worker.is_ollama_reachable(timeout=2))
+    probe_resident = probe_resident or (lambda: _model_resident(model_name))
     try:
-        call = call_local_model(prompt, model=model or ollama_worker.DEFAULT_MODEL,
-                                timeout=timeout or DEFAULT_TIMEOUT_SECONDS,
+        call = call_local_model(prompt, model=model_name,
+                                timeout=request_timeout,
                                 json_mode=False, ensure_single_resident=False)
-    except Exception as exc:  # noqa: BLE001 - never leak an unhandled error to the caller
-        return {"ok": False, "error": f"MODEL_CALL_FAILED: {type(exc).__name__}", "status": 502}
+    except Exception:  # noqa: BLE001 - never leak an unhandled error or the prompt
+        return {"ok": False, "error": "INTERNAL_ERROR", "status": 502}
     if not call.get("success"):
-        return {"ok": False, "error": f"MODEL_CALL_FAILED: {call.get('error')}", "status": 502}
+        code = classify_chat_failure(str(call.get("error") or ""),
+                                     probe_reachable=probe_reachable,
+                                     probe_resident=probe_resident)
+        return {"ok": False, "error": code, "status": 502}
     reply = (call.get("response_text") or "").strip()
     if not reply:
         return {"ok": False, "error": "EMPTY_MODEL_RESPONSE", "status": 502}

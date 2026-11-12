@@ -1,0 +1,37 @@
+{
+  "schema": "JARVIS_STATUS_EXPORT_V1",
+  "revision": 2,
+  "generated_at": "2026-11-12T09:32:29+01:00",
+  "expires_at": "2026-11-12T09:33:29+01:00",
+  "ttl_seconds": 60,
+  "owner": "jarvis-local-chat",
+  "scope": "status-readonly",
+  "session_generation": 1,
+  "revoked": false,
+  "revoked_at": null,
+  "source": "jv07-schema-sample",
+  "gateway": {
+    "reachable": true,
+    "bind": "127.0.0.1:8765",
+    "chat_auth_required": true,
+    "ollama_reachable": true
+  },
+  "model": {
+    "name": "ministral-3:3b",
+    "available": true,
+    "resident": true,
+    "processor": "CPU",
+    "size_vram_bytes": 0
+  },
+  "requests": {
+    "last_ok": null,
+    "last_error": null,
+    "last_latency_ms": null,
+    "timeout_seconds": 90
+  },
+  "missions": {
+    "read": false,
+    "authorized": []
+  },
+  "capabilities": []
+}

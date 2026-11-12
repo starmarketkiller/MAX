@@ -159,8 +159,6 @@ def test_bounded_history_ignores_non_dict_entries():
 
 
 def test_default_timeout_has_real_margin_for_a_cold_gateway_call():
-    # LOCAL_INFERENCE_CONNECTIVITY_V1: misurato ~49s per una chiamata a
-    # freddo a ministral-3:3b su Ollama - il vecchio default (20s) falliva
-    # la prima richiesta reale dopo l'avvio del gateway o dopo che il
-    # keep_alive di Ollama scadeva.
-    assert ministral_chat.DEFAULT_TIMEOUT_SECONDS >= 30
+    # JV-07: cold loads on this PC reached the old 60s gateway ceiling.
+    # The client budget stays above the gateway model-read budget (90s).
+    assert ministral_chat.DEFAULT_TIMEOUT_SECONDS >= 100

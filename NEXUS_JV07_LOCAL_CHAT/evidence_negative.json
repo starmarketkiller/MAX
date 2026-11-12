@@ -1,0 +1,41 @@
+{
+  "auth_no_token": 401,
+  "auth_wrong_token": 401,
+  "health_while_ollama_down": {
+    "http": 200,
+    "ollama_reachable": false,
+    "ok": true
+  },
+  "chat_while_ollama_down": {
+    "ok": false,
+    "latency_ms": 2078.0,
+    "wall_ms": 2069.42,
+    "error": "GATEWAY_HTTP_5XX",
+    "gateway_error": "MODEL_CALL_FAILED",
+    "reply_chars": 0
+  },
+  "chat_after_ollama_restart": {
+    "ok": true,
+    "latency_ms": 31172.0,
+    "wall_ms": 31177.07,
+    "error": null,
+    "gateway_error": null,
+    "reply_chars": 7
+  },
+  "expires_after_restart": [
+    "2026-11-12T10:22:09.2294418+01:00"
+  ],
+  "chat_while_gateway_down": {
+    "ok": true,
+    "latency_ms": 593.0,
+    "wall_ms": 601.53,
+    "error": null,
+    "gateway_error": null,
+    "reply_chars": 7
+  },
+  "gateway_restored": true,
+  "rate_until_429": 28,
+  "rate_saw_429": true,
+  "rate_recovered": 400,
+  "diag_contains_prompt": false
+}

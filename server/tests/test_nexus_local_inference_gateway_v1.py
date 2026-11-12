@@ -214,7 +214,59 @@ def test_chat_handles_model_call_failure_cleanly():
     call = _fake_chat_call(success=False, error="connection refused")
     result = gw.chat("ciao", [], call_local_model=call)
     assert result["ok"] is False
-    assert "MODEL_CALL_FAILED" in result["error"]
+    assert result["error"] == "OLLAMA_UNREACHABLE"
+    assert result["status"] == 502
+
+
+def test_chat_classifies_the_windows_connection_refused_text():
+    message = (
+        "HTTPConnectionPool(host='127.0.0.1', port=11434): Max retries exceeded with url: /api/generate "
+        "(Caused by NewConnectionError(\"HTTPConnection(host='127.0.0.1', port=11434): "
+        "Failed to establish a new connection: [WinError 10061] "
+        "Impossibile stabilire la connessione. Rifiuto persistente del computer di destinazione\"))"
+    )
+    call = _fake_chat_call(success=False, error=message)
+    result = gw.chat("ciao", [], call_local_model=call)
+    assert result["error"] == "OLLAMA_UNREACHABLE"
+    assert "Impossibile" not in result["error"]
+    assert "11434" not in result["error"]
+    loading = gw.chat("ciao", [], call_local_model=_fake_chat_call(
+        success=False, error="Read timed out. (read timeout=90)"),
+        probe_resident=lambda: False, probe_reachable=lambda: True)
+    generating = gw.chat("ciao", [], call_local_model=_fake_chat_call(
+        success=False, error="Read timed out. (read timeout=90)"),
+        probe_resident=lambda: True, probe_reachable=lambda: True)
+    down = gw.chat("ciao", [], call_local_model=_fake_chat_call(
+        success=False, error="Read timed out."),
+        probe_resident=lambda: False, probe_reachable=lambda: False)
+    other = gw.chat("ciao", [], call_local_model=_fake_chat_call(
+        success=False, error="HTTP 500 from runner"),
+        probe_reachable=lambda: True, probe_resident=lambda: False)
+
+    def _boom(*_a, **_k):
+        raise RuntimeError("prompt privato non deve uscire")
+
+    internal = gw.chat("prompt privato", [], call_local_model=_boom)
+    assert loading["error"] == "MODEL_LOADING_TIMEOUT"
+    assert generating["error"] == "GENERATION_TIMEOUT"
+    assert down["error"] == "OLLAMA_UNREACHABLE"
+    assert other["error"] == "MODEL_CALL_FAILED"
+    assert internal["error"] == "INTERNAL_ERROR"
+    assert "privato" not in json.dumps(internal)
+
+
+def test_chat_passes_separate_connect_and_read_budgets():
+    seen = {}
+
+    def _call(prompt, model=None, timeout=None, json_mode=False, ensure_single_resident=True):
+        seen["timeout"] = timeout
+        return {"success": True, "response_text": "ok", "error": None}
+
+    gw.chat("ciao", [], call_local_model=_call)
+    assert seen["timeout"] == (gw.CONNECT_TIMEOUT_SECONDS, gw.CHAT_READ_TIMEOUT_SECONDS)
+    assert gw.CONNECT_TIMEOUT_SECONDS <= 5
+    assert gw.CHAT_READ_TIMEOUT_SECONDS >= 90
+    assert gw.DEFAULT_TIMEOUT_SECONDS < gw.CHAT_READ_TIMEOUT_SECONDS
 
 
 def test_chat_handles_empty_model_response():

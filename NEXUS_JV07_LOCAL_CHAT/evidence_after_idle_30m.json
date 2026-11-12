@@ -1,0 +1,66 @@
+{
+  "phase": "after_idle_30m",
+  "measured_at": "2026-11-12T09:50:32+0100",
+  "resident_before": {
+    "reachable": true,
+    "models": [
+      {
+        "name": "ministral-3:3b",
+        "size": 3271347404,
+        "size_vram": 0,
+        "expires_at": "2026-11-12T10:14:37.9665253+01:00"
+      }
+    ]
+  },
+  "memory_before": {
+    "free_gb": 8.01,
+    "total_gb": 19.85,
+    "processes": [
+      {
+        "name": "llama-server",
+        "ws": 4004761600
+      },
+      {
+        "name": "ollama",
+        "ws": 29265920
+      }
+    ]
+  },
+  "memory_after": {
+    "free_gb": 8.01,
+    "total_gb": 19.85,
+    "processes": [
+      {
+        "name": "llama-server",
+        "ws": 4004761600
+      },
+      {
+        "name": "ollama",
+        "ws": 29769728
+      }
+    ]
+  },
+  "turns": [
+    {
+      "ok": true,
+      "latency_ms": 578.0,
+      "wall_ms": 589.45,
+      "error": null,
+      "gateway_error": null,
+      "reply_chars": 7,
+      "mentions_locale": true,
+      "resident_after": {
+        "reachable": true,
+        "models": [
+          {
+            "name": "ministral-3:3b",
+            "size": 3271347404,
+            "size_vram": 0,
+            "expires_at": "2026-11-12T10:20:32.7154891+01:00"
+          }
+        ]
+      }
+    }
+  ],
+  "diag_contains_prompt": false
+}
