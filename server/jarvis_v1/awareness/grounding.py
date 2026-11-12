@@ -263,18 +263,65 @@ def _json_values(item) -> set[str]:
     return set()
 
 
+class _DuplicateKey(ValueError):
+    pass
+
+
+def _unique_pairs(pairs):
+    seen = set()
+    for key, _value in pairs:
+        if key in seen:
+            raise _DuplicateKey(key)
+        seen.add(key)
+    return dict(pairs)
+
+
+def _revision_text(value):
+    if isinstance(value, bool) or value is None:
+        return None
+    if isinstance(value, int):
+        return str(value)
+    if isinstance(value, str) and value.isdigit():
+        return str(int(value))
+    return None
+
+
 def response_is_grounded(reply: str, packet: dict) -> tuple[bool, str]:
-    """A free sentence is not an operational claim. Only a complete JSON subset is."""
+    """Accept one complete JSON object that matches the packet. A denylist is not fidelity."""
     text = (reply or "").strip()
     if not text.startswith("{") or not text.endswith("}"):
         return False, "NOT_JSON"
     try:
-        payload = json.loads(text)
+        payload = json.loads(text, object_pairs_hook=_unique_pairs)
+    except _DuplicateKey:
+        return False, "DUPLICATE_KEY"
     except json.JSONDecodeError:
         return False, "INCOMPLETE_JSON"
-    if not isinstance(payload, dict) or not {"state", "source", "observed_at"} <= set(payload) or set(payload) - _REPLY_KEYS:
+    if not isinstance(payload, dict) or set(payload) - _REPLY_KEYS:
         return False, "INVALID_SCHEMA"
-    if any(not isinstance(payload[key], str) for key in ("state", "source", "observed_at")):
+    for key in ("state", "source", "observed_at"):
+        if key not in payload:
+            return False, "INVALID_SCHEMA"
+        if not isinstance(payload[key], str):
+            return False, "INVALID_SCHEMA"
+    if "content_sha256" not in payload:
+        return False, "HASH_MISSING"
+    hashes = payload["content_sha256"]
+    if not isinstance(hashes, list) or any(not isinstance(item, str) for item in hashes):
+        return False, "INVALID_SCHEMA"
+    if "limits" not in payload:
+        return False, "LIMITS_MISSING"
+    limits = payload["limits"]
+    if not isinstance(limits, list) or any(not isinstance(item, str) for item in limits):
+        return False, "INVALID_SCHEMA"
+    missions, revisions = _identity(packet)
+    if len(set(missions)) == 1 and "mission_id" not in payload:
+        return False, "MISSION_MISSING"
+    if len(set(revisions)) == 1 and "revision" not in payload:
+        return False, "REVISION_MISSING"
+    if "mission_id" in payload and not isinstance(payload["mission_id"], str):
+        return False, "INVALID_SCHEMA"
+    if "revision" in payload and _revision_text(payload["revision"]) is None:
         return False, "INVALID_SCHEMA"
     if payload["state"] != packet.get("state"):
         return False, "STATE_NOT_ATTESTED"
@@ -282,20 +329,13 @@ def response_is_grounded(reply: str, packet: dict) -> tuple[bool, str]:
         return False, "SOURCE_MISMATCH"
     if payload["observed_at"] != packet.get("observed_at"):
         return False, "TIMESTAMP_MISMATCH"
-    missions, revisions = _identity(packet)
-    if "mission_id" in payload:
-        if len(set(missions)) != 1 or payload["mission_id"] not in missions:
-            return False, "MISSION_NOT_ATTESTED"
-    elif missions:
-        return False, "MISSION_MISSING"
-    if "revision" in payload:
-        if len(set(revisions)) != 1 or str(payload["revision"]) not in revisions:
-            return False, "REVISION_NOT_ATTESTED"
-    elif revisions:
-        return False, "REVISION_MISSING"
-    if "content_sha256" in payload and payload["content_sha256"] != _hashes(packet):
+    if "mission_id" in payload and (len(set(missions)) != 1 or payload["mission_id"] not in missions):
+        return False, "MISSION_NOT_ATTESTED"
+    if "revision" in payload and (len(set(revisions)) != 1 or _revision_text(payload["revision"]) not in set(revisions)):
+        return False, "REVISION_NOT_ATTESTED"
+    if hashes != _hashes(packet):
         return False, "HASH_MISMATCH"
-    if "limits" in payload and payload["limits"] != (packet.get("limits") or []):
+    if limits != list(packet.get("limits") or []):
         return False, "LIMITS_MISMATCH"
     if _json_values(payload) & _declared_only(packet):
         return False, "DECLARED_PROMOTED"

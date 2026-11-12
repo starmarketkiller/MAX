@@ -9,7 +9,7 @@ import sys
 from pathlib import Path
 
 from jarvis_v1.awareness.authority import registry_control
-from jarvis_v1.awareness.grounding import answer, response_is_grounded
+from jarvis_v1.awareness.grounding import _hashes, answer, response_is_grounded
 from jarvis_v1.awareness.skills import _bind_document, get_mission_report, parse_registry_text
 from test_jv08_awareness import NOW, _attest, grant, tree
 
@@ -96,6 +96,8 @@ def test_exact_packet_json_is_the_only_accepted_reply(tmp_path):
     root = tree(tmp_path, {})
     packet = get_mission_report(grant("get_mission_report"), root, "JV-07", now=NOW)
     body = json.dumps({
+        "content_sha256": _hashes(packet),
+        "limits": packet["limits"],
         "observed_at": packet["observed_at"],
         "source": packet["source"],
         "state": packet["state"],
@@ -107,6 +109,8 @@ def test_exact_packet_json_is_the_only_accepted_reply(tmp_path):
         encoded = prompt.split("JSON:\n", 1)[1].split("\nDOMANDA:", 1)[0]
         compact = json.loads(encoded)
         return {"reply": json.dumps({
+            "content_sha256": _hashes(compact),
+            "limits": compact["limits"],
             "observed_at": compact["observed_at"],
             "source": compact["source"],
             "state": compact["state"],
