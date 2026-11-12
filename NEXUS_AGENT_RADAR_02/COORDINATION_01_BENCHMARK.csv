@@ -1,0 +1,13 @@
+provider,model,task,status,seconds,input_tokens,output_tokens,cost_eur,retries,rate_limit,human,notes
+ollama,ministral-3:3b,T1,BASELINE_NOT_RERUN,69.80,703,180,0,0,local_cap_180,0,Radar 01; not repeated
+ollama,ministral-3:3b,T2,BASELINE_NOT_RERUN,23.64,605,120,0,0,local_cap_120,0,Radar 01; not repeated
+ollama,ministral-3:3b,T3,BASELINE_NOT_RERUN,8.83,618,33,0,0,local_cap_220,0,Radar 01; assert was green
+openrouter,cohere/north-mini-code:free,T1,NOT_RUN,,,,,,,0,key absent; no socket
+openrouter,cohere/north-mini-code:free,T2,NOT_RUN,,,,,,,0,key absent; no socket
+openrouter,cohere/north-mini-code:free,T3,NOT_RUN,,,,,,,0,key absent; no socket
+groq,openai/gpt-oss-20b,T1,NOT_RUN,,,,,,,0,key absent; listed price is not zero
+groq,openai/gpt-oss-20b,T2,NOT_RUN,,,,,,,0,key absent; listed price is not zero
+groq,openai/gpt-oss-20b,T3,NOT_RUN,,,,,,,0,key absent; listed price is not zero
+gemini,gemini-3.5-flash-lite,T1,NOT_RUN,,,,,,,0,key absent; EEA API-client clause open
+gemini,gemini-3.5-flash-lite,T2,NOT_RUN,,,,,,,0,key absent; EEA API-client clause open
+gemini,gemini-3.5-flash-lite,T3,NOT_RUN,,,,,,,0,key absent; EEA API-client clause open
