@@ -249,6 +249,15 @@ def test_chat_classifies_the_windows_connection_refused_text():
     internal = gw.chat("prompt privato", [], call_local_model=_boom)
     assert loading["error"] == "MODEL_LOADING_TIMEOUT"
     assert generating["error"] == "GENERATION_TIMEOUT"
+    aborted = gw.chat("ciao", [], call_local_model=_fake_chat_call(
+        success=False,
+        error="('Connection aborted.', TimeoutError('The read operation timed out'))"),
+        probe_resident=lambda: True, probe_reachable=lambda: True)
+    connect = gw.chat("ciao", [], call_local_model=_fake_chat_call(
+        success=False, error="connect timeout"))
+    assert aborted["error"] == "GENERATION_TIMEOUT"
+    assert connect["error"] == "OLLAMA_UNREACHABLE"
+    assert gw.CHAT_READ_TIMEOUT_SECONDS == 90
     assert down["error"] == "OLLAMA_UNREACHABLE"
     assert other["error"] == "MODEL_CALL_FAILED"
     assert internal["error"] == "INTERNAL_ERROR"
