@@ -1,0 +1,8 @@
+diff --git a/average.py b/average.py
+index 4b69cf3..2bcc789 100644
+--- a/average.py
++++ b/average.py
+@@ -1,2 +1,2 @@
+ def average(xs):
+-    return sum(xs) / len(xs) - 1
++    return sum(xs) / len(xs)
