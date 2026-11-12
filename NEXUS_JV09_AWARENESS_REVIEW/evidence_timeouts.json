@@ -1,0 +1,23 @@
+{
+  "observed_rome": "2026-11-12T13:00:36+01:00 to 2026-11-12T13:05:37+01:00",
+  "prompt_chars": 1656,
+  "packet_state": "AVAILABLE",
+  "limits": ["QUEUE_ABSENT"],
+  "model_resident_before": true,
+  "size_vram": 0,
+  "calls": [
+    {"name": "short", "wall_ms": 1513.0, "ok": true, "gateway_error": null},
+    {"name": "status_1", "wall_ms": 90023.7, "ok": false, "error": "GATEWAY_HTTP_5XX", "gateway_error": "OLLAMA_UNREACHABLE"},
+    {"name": "status_2", "wall_ms": 67777.3, "ok": true, "reply_chars": 713},
+    {"name": "status_3", "wall_ms": 69364.2, "ok": true, "reply_chars": 616},
+    {"name": "status_4", "wall_ms": 71772.7, "ok": true, "reply_chars": 701},
+    {"name": "short_after", "wall_ms": 1810.6, "ok": true}
+  ],
+  "answer_wrapper_after_timeout": {
+    "model_grounded": false,
+    "model_error": "OLLAMA_UNREACHABLE",
+    "reply_chars": 98,
+    "cites_queue_absent": true,
+    "cites_source": true
+  }
+}
