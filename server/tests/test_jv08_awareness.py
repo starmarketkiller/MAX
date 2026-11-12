@@ -266,9 +266,10 @@ def test_in_file_lines_do_not_attest_until_the_registry_matches(tmp_path):
     _attest(root, rows)
     status = get_nexus_status(grant("get_nexus_status"), root, now=NOW, health_probe=None)
     report = next(item for item in status["facts"] if item["subject"] == "control_center_report")
-    assert report["state"] == "AVAILABLE"
-    assert report["selected"][0]["revision"] == "3"
-    assert report["selected"][0]["provenance"] == "attested"
+    assert report["state"] == "LAST_KNOWN"
+    assert report["selected"] == []
+    assert report["reason"] == "AUTHORITY_NOT_SEPARATED"
+    assert status["state"] != "AVAILABLE"
     mission = get_mission_report(grant("get_mission_report"), root, "JV-07", now=NOW)
     raw = (root / "NEXUS_JV07_LOCAL_CHAT" / "JV07_LOCAL_CHAT_RELIABILITY.md").read_bytes()
     fact = next(item for item in mission["facts"] if item["source"].endswith("JV07_LOCAL_CHAT_RELIABILITY.md"))

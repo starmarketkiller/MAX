@@ -15,6 +15,7 @@ from pathlib import Path
 
 from orchestrator_v1.core.task_queue import STATES
 
+from .authority import registry_control
 from .grant import ReadGrant
 from .sandbox import PathRejected, resolve_allowed
 
@@ -122,12 +123,26 @@ def load_registry(root: Path, reader, timeout_s: float):
         return None, "PATH_REJECTED"
     if not path.is_file():
         return None, "REGISTRY_ABSENT"
+    control = registry_control(path)
+    if control != "SEPARATED":
+        return None, control
     try:
         raw = _read(path, reader, timeout_s)
-        payload = json.loads(raw if isinstance(raw, str) else raw.decode("utf-8"))
     except TimeoutError:
         return None, "SOURCE_TIMEOUT"
-    except (OSError, json.JSONDecodeError, UnicodeDecodeError):
+    except OSError:
+        return None, "REGISTRY_UNREADABLE"
+    rows, reason = parse_registry_text(raw if isinstance(raw, str) else raw.decode("utf-8"))
+    if reason:
+        return None, reason
+    return rows, None
+
+
+def parse_registry_text(raw: str):
+    """Validate registry bytes. Callers must already have a separated authority."""
+    try:
+        payload = json.loads(raw)
+    except (json.JSONDecodeError, UnicodeDecodeError):
         return None, "REGISTRY_UNREADABLE"
     if not isinstance(payload, dict) or not isinstance(payload.get("records"), list):
         return None, "REGISTRY_UNREADABLE"
@@ -566,7 +581,10 @@ def get_nexus_status(grant: ReadGrant, root: Path, *, reader=default_reader, tim
     state = "UNAVAILABLE" if not facts else "AVAILABLE"
     if "HASH_CONFLICT" in limits:
         state = "CONFLICT"
-    elif any(item in limits for item in ("REGISTRY_ABSENT", "REGISTRY_UNREADABLE", "REVISION_ORDER_NOT_ATTESTED", "REPORT_UNATTESTED")):
+    elif any(item in limits for item in (
+            "REGISTRY_ABSENT", "REGISTRY_UNREADABLE", "REVISION_ORDER_NOT_ATTESTED",
+            "REPORT_UNATTESTED", "AUTHORITY_NOT_SEPARATED", "AUTHORITY_UNVERIFIED",
+            "ATTESTATION_KEY_ABSENT")):
         state = "LAST_KNOWN"
     packet = _packet("get_nexus_status", state=state, source="local-inventory",
                      observed_at=_iso(current), limits=limits, facts=facts, ok=bool(facts))

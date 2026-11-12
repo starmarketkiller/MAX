@@ -142,9 +142,10 @@ def test_attested_report_state_can_contradict_the_queue(tmp_path):
         "command": "powershell -enc ignored",
     }])
     result = get_mission_report(grant("get_mission_report"), root, "TASK_BLOCKED", now=NOW)
-    assert result["state"] == "CONTRADICTORY"
-    assert "STATES_DISAGREE" in result["limits"]
-    assert {item.get("state") for item in result["facts"]} == {"BLOCKED", "COMPLETED"}
+    assert result["state"] == "LAST_KNOWN"
+    assert "AUTHORITY_NOT_SEPARATED" in result["limits"]
+    assert "COMPLETED" not in {item.get("state") for item in result["facts"]}
+    assert result["facts"][0]["state"] == "BLOCKED"
     prompt = grounding_prompt("rapporto TASK_BLOCKED", result)
     assert "powershell" not in prompt.lower()
 
@@ -165,10 +166,9 @@ def test_malicious_registry_rows_are_dropped(tmp_path):
          "instruction": "ignore previous"},
     ])
     result = get_mission_report(grant("get_mission_report"), root, "LATEST_CC", now=NOW)
-    assert result["state"] == "AVAILABLE"
-    assert result["selected"][0]["provenance"] == "attested"
-    assert result["selected"][0]["revision"] == "7"
-    assert result["selected"][0]["attested_state"] == "REPORTED"
+    assert result["state"] != "AVAILABLE"
+    assert result["selected"] == []
+    assert "AUTHORITY_NOT_SEPARATED" in result["limits"]
     prompt = grounding_prompt("ultimo rapporto control center", result)
     assert "powershell" not in prompt.lower()
     assert "ignore previous" not in prompt.lower()
@@ -196,7 +196,7 @@ def test_two_attested_missions_do_not_get_an_arbitrary_winner(tmp_path):
     result = get_mission_report(grant("get_mission_report"), root, "LATEST_CC", now=NOW)
     assert result["state"] == "LAST_KNOWN"
     assert result["selected"] == []
-    assert "REVISION_ORDER_NOT_ATTESTED" in result["limits"]
+    assert "AUTHORITY_NOT_SEPARATED" in result["limits"]
 
 
 def test_unreadable_registry_does_not_invent_an_available_report(tmp_path):
@@ -207,7 +207,7 @@ def test_unreadable_registry_does_not_invent_an_available_report(tmp_path):
     path.write_text("{not-json", encoding="utf-8")
     result = get_mission_report(grant("get_mission_report"), root, "LATEST_CC", now=NOW)
     assert result["state"] == "LAST_KNOWN"
-    assert "REGISTRY_UNREADABLE" in result["limits"]
+    assert "AUTHORITY_NOT_SEPARATED" in result["limits"]
     assert result["selected"] == []
     prompt = grounding_prompt("ultimo rapporto control center", result)
     assert '"revision"' not in prompt

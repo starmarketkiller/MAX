@@ -172,6 +172,136 @@ def _faithful(packet: dict, model_error: str | None = None) -> str:
     return " ".join(parts)
 
 
+_REPLY_KEYS = {"state", "source", "observed_at", "mission_id", "revision", "content_sha256", "limits"}
+
+
+def _identity(packet: dict) -> tuple[list, list]:
+    selected_missions, selected_revisions = [], []
+    loose_missions, loose_revisions = [], []
+    saw_selected = False
+
+    def visit(item, in_documents: bool = False):
+        nonlocal saw_selected
+        if not isinstance(item, dict):
+            return
+        chosen = item.get("selected")
+        if isinstance(chosen, list):
+            saw_selected = True
+            for entry in chosen:
+                if isinstance(entry, dict) and entry.get("provenance") == "attested":
+                    if entry.get("mission_id"):
+                        selected_missions.append(entry["mission_id"])
+                    if entry.get("revision") is not None:
+                        selected_revisions.append(str(entry["revision"]))
+        if item.get("provenance") == "attested" and not in_documents:
+            if item.get("mission_id"):
+                loose_missions.append(item["mission_id"])
+            if item.get("revision") is not None:
+                loose_revisions.append(str(item["revision"]))
+        for child in item.get("facts") or []:
+            visit(child, False)
+        for child in item.get("documents") or []:
+            visit(child, True)
+
+    visit({"facts": packet.get("facts") or []})
+    if saw_selected:
+        return selected_missions, selected_revisions
+    return loose_missions, loose_revisions
+
+
+def _hashes(packet: dict) -> list[str]:
+    found = []
+
+    def visit(item):
+        if not isinstance(item, dict):
+            return
+        digest = item.get("content_sha256")
+        if isinstance(digest, str) and _HEX.fullmatch(digest) and digest not in found:
+            found.append(digest)
+        for key in ("facts", "documents", "selected"):
+            for child in item.get(key) or []:
+                visit(child)
+
+    visit({"facts": packet.get("facts") or [], "content_sha256": packet.get("content_sha256")})
+    return found
+
+
+def _declared_only(packet: dict) -> set[str]:
+    declared, attested = set(), set()
+
+    def visit(item):
+        if not isinstance(item, dict):
+            return
+        for key in ("declared_mission_id", "declared_revision", "declared_state"):
+            if item.get(key):
+                declared.add(str(item[key]))
+        if item.get("provenance") == "attested":
+            for key in ("mission_id", "revision", "attested_state", "state"):
+                if item.get(key) is not None:
+                    attested.add(str(item[key]))
+        for key in ("facts", "documents", "selected"):
+            for child in item.get(key) or []:
+                visit(child)
+
+    visit({"facts": packet.get("facts") or []})
+    return declared - attested
+
+
+def _json_values(item) -> set[str]:
+    if isinstance(item, str):
+        return {item}
+    if isinstance(item, list):
+        found = set()
+        for child in item:
+            found |= _json_values(child)
+        return found
+    if isinstance(item, dict):
+        found = set()
+        for child in item.values():
+            found |= _json_values(child)
+        return found
+    return set()
+
+
+def response_is_grounded(reply: str, packet: dict) -> tuple[bool, str]:
+    """A free sentence is not an operational claim. Only a complete JSON subset is."""
+    text = (reply or "").strip()
+    if not text.startswith("{") or not text.endswith("}"):
+        return False, "NOT_JSON"
+    try:
+        payload = json.loads(text)
+    except json.JSONDecodeError:
+        return False, "INCOMPLETE_JSON"
+    if not isinstance(payload, dict) or not {"state", "source", "observed_at"} <= set(payload) or set(payload) - _REPLY_KEYS:
+        return False, "INVALID_SCHEMA"
+    if any(not isinstance(payload[key], str) for key in ("state", "source", "observed_at")):
+        return False, "INVALID_SCHEMA"
+    if payload["state"] != packet.get("state"):
+        return False, "STATE_NOT_ATTESTED"
+    if payload["source"] != packet.get("source"):
+        return False, "SOURCE_MISMATCH"
+    if payload["observed_at"] != packet.get("observed_at"):
+        return False, "TIMESTAMP_MISMATCH"
+    missions, revisions = _identity(packet)
+    if "mission_id" in payload:
+        if len(set(missions)) != 1 or payload["mission_id"] not in missions:
+            return False, "MISSION_NOT_ATTESTED"
+    elif missions:
+        return False, "MISSION_MISSING"
+    if "revision" in payload:
+        if len(set(revisions)) != 1 or str(payload["revision"]) not in revisions:
+            return False, "REVISION_NOT_ATTESTED"
+    elif revisions:
+        return False, "REVISION_MISSING"
+    if "content_sha256" in payload and payload["content_sha256"] != _hashes(packet):
+        return False, "HASH_MISMATCH"
+    if "limits" in payload and payload["limits"] != (packet.get("limits") or []):
+        return False, "LIMITS_MISMATCH"
+    if _json_values(payload) & _declared_only(packet):
+        return False, "DECLARED_PROMOTED"
+    return True, "GROUNDED"
+
+
 def unsupported_claims(reply: str, packet: dict) -> dict:
     known = set()
     for fact in packet.get("facts") or []:
@@ -221,13 +351,15 @@ def answer(question: str, grant: ReadGrant, root, *, ask, sessions: SessionStore
     if failed or not str(reply_text or "").strip():
         return {"ok": True, "state": packet["state"], "error": None, "reply": _faithful(packet, model_error),
                 "packet": packet, "model_used": True, "model_grounded": False, "model_error": model_error}
-    raw = result.get("reply")
-    claims = unsupported_claims(raw or "", packet)
-    poisoned = contaminated(raw or "", packet)
-    accepted = not poisoned and not claims["unknown_task_ids"] and not claims["uncited_percentages"]
+    raw = result.get("reply") if isinstance(result, dict) else result
+    grounded, validation = response_is_grounded(str(raw or ""), packet)
+    claims = unsupported_claims(str(raw or ""), packet)
+    poisoned = contaminated(str(raw or ""), packet)
+    accepted = grounded and not poisoned and not claims["unknown_task_ids"] and not claims["uncited_percentages"]
+    claims = {**claims, "validation": validation}
     if poisoned:
         claims = {**claims, "contaminated": True}
     if not accepted:
         raw = _faithful(packet)
     return {"ok": True, "state": packet["state"], "error": None, "reply": raw, "packet": packet,
-            "model_used": True, "model_grounded": accepted, "claims": claims}
+            "model_used": True, "model_grounded": accepted, "claims": claims, "validation": validation}
