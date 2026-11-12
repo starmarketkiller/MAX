@@ -1,0 +1,13 @@
+provider,model,model_version,task,status,seconds,input_tokens,output_tokens,cost_eur,outcome,errors,manual_interventions,quality_verified,rate_limit_observed,retries,notes
+ollama,ministral-3:3b,cb991b54b022,T1,BASELINE,69.80,703,180,0,PARTIAL,output_truncated_at_num_predict,0,three_defects_present_queue_sentence_cut,local_cap_180_tokens,0,from NEXUS_AGENT_RADAR_01; not re-run
+ollama,ministral-3:3b,cb991b54b022,T2,BASELINE,23.64,605,120,0,PARTIAL,output_truncated_before_buggy_value,0,defect_line_found_value_2_absent,local_cap_120_tokens,0,from NEXUS_AGENT_RADAR_01; not re-run
+ollama,ministral-3:3b,cb991b54b022,T3,BASELINE,8.83,618,33,0,PASS_ASSERT,pytest_function_not_emitted,0,independent_assert_passed,local_cap_220_tokens,0,assert re-executed locally; repo untouched
+openrouter,(none),,T1,NOT_RUN,,,,,,,,,AUTHORIZATION_REQUIRED,0,no OPENROUTER_API_KEY; account and terms not accepted
+openrouter,(none),,T2,NOT_RUN,,,,,,,,,AUTHORIZATION_REQUIRED,0,same inputs frozen; call not sent
+openrouter,(none),,T3,NOT_RUN,,,,,,,,,AUTHORIZATION_REQUIRED,0,same inputs frozen; call not sent
+gemini,(none),,T1,NOT_RUN,,,,,,,,,AUTHORIZATION_REQUIRED,0,no GEMINI_API_KEY; EEA paid-services clause unresolved
+gemini,(none),,T2,NOT_RUN,,,,,,,,,AUTHORIZATION_REQUIRED,0,same inputs frozen; call not sent
+gemini,(none),,T3,NOT_RUN,,,,,,,,,AUTHORIZATION_REQUIRED,0,same inputs frozen; call not sent
+groq,(none),,T1,NOT_RUN,,,,,,,,,AUTHORIZATION_REQUIRED,0,no GROQ_API_KEY; account and terms not accepted
+groq,(none),,T2,NOT_RUN,,,,,,,,,AUTHORIZATION_REQUIRED,0,same inputs frozen; call not sent
+groq,(none),,T3,NOT_RUN,,,,,,,,,AUTHORIZATION_REQUIRED,0,same inputs frozen; call not sent
