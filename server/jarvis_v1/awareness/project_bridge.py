@@ -128,6 +128,28 @@ def answer_with_sources(question: str, root: Path, allowlist: dict, *, enabled: 
             "followed_instructions": False, "live_update": False, "files_modified": False}
 
 
+def build_pilot(entries: list[dict]) -> dict:
+    """A pilot is an explicit list of at most five owner-approved files.
+
+    The 249-candidate file is not an approval. This function does not read
+    document text and does not grant paths by itself.
+    """
+    if not isinstance(entries, list) or not entries:
+        raise PermissionError("PILOT_NOT_APPROVED")
+    if len(entries) > 5:
+        raise PermissionError("PILOT_TOO_WIDE")
+    granted = []
+    for entry in entries:
+        if not isinstance(entry, dict) or entry.get("authorization") != "OWNER_APPROVED":
+            raise PermissionError("PILOT_NOT_APPROVED")
+        relative = str(entry.get("path") or "")
+        # Reject Vault and secret names before any caller could open them.
+        resolve_entry(Path("."), relative)
+        granted.append({**entry, "authorization": "GRANTED"})
+    return {"activation": "GRANTED", "recursive_grant": False, "vault_opened": False,
+            "entries": granted}
+
+
 def accept_report_as_memory(fact: dict) -> dict:
     """A report is not confirmed personal or project memory."""
     return {"ok": False, "written": False, "plane": "project",
