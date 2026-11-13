@@ -32,6 +32,12 @@ def _dispatcher_import_stays_inside_this_file():
     sys.modules.pop("orchestrator_v1.core.dispatcher", None)
 
 
+def test_default_home_uses_localappdata():
+    from jarvis_v1.desktop.window import default_home
+    home = default_home()
+    assert home.name == "jarvis-desktop"
+
+
 def test_desktop_send_uses_the_stream_route_without_an_experimental_flag(tmp_path, monkeypatch):
     monkeypatch.delenv("JARVIS_STREAM_GATEWAY", raising=False)
     source = (SERVER / "jarvis_v1" / "desktop" / "window.py").read_text(encoding="utf-8")

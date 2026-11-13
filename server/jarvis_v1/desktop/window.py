@@ -1,6 +1,7 @@
 """Jarvis window. Tkinter is already part of the installed Python."""
 from __future__ import annotations
 
+import os
 import threading
 import time
 from pathlib import Path
