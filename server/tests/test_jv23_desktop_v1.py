@@ -33,8 +33,8 @@ def test_window_opens_and_closes(tmp_path):
 def test_send_and_history_reopen(tmp_path):
     calls = []
 
-    def ask(text, history, timeout=None):
-        calls.append(text)
+    def ask(text, history, timeout=None, channel=None):
+        calls.append((text, channel))
         return {"ok": True, "reply": "Posso rispondere in questa finestra.", "latency_ms": 5}
 
     session = _session(tmp_path, ask=ask)
@@ -45,8 +45,7 @@ def test_send_and_history_reopen(tmp_path):
     reopened = DesktopSession(session.home, ROOT, ask=ask)
     assert reopened.history[0]["text"] == "Ciao, sei qui?"
     assert reopened.history[1]["role"] == "assistant"
-    assert calls and "Ciao, sei qui?" in calls[0]
-    assert "Non parlare di Telegram" in calls[0]
+    assert calls and calls[0] == ("Ciao, sei qui?", "desktop")
 
 
 def test_gateway_down_ollama_down_and_timeout(tmp_path):
@@ -145,7 +144,7 @@ def test_desktop_sources_do_not_call_cloud_or_dispatcher():
 def test_cancel_discards_a_late_reply(tmp_path):
     holder = {}
 
-    def ask(text, history, timeout=None):
+    def ask(text, history, timeout=None, channel=None):
         holder["session"].cancel_wait()
         return {"ok": True, "reply": "troppo tardi", "latency_ms": 1}
 

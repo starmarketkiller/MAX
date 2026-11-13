@@ -20,13 +20,6 @@ SLOW_NOTICE = (
     "Sto preparando la risposta sul computer. "
     "La prima frase può richiedere circa un minuto."
 )
-WINDOW_CONTEXT = (
-    "Contesto della finestra locale: l'utente scrive a Jarvis sul suo PC. "
-    "Rispondi in italiano semplice. Non parlare di Telegram e non proporre invii, "
-    "pagamenti o azioni su altri programmi."
-)
-
-
 class DesktopSession:
     def __init__(self, home: Path, repo_root: Path, ask=None):
         self.home = Path(home)
@@ -75,8 +68,7 @@ class DesktopSession:
         prior = [dict(item) for item in self.history]
         self.history.append({"role": "user", "text": cleaned})
         ask = self.ask or ask_mistral_direct
-        model_text = f"{WINDOW_CONTEXT}\n\nMessaggio dell'utente:\n{cleaned}"
-        result = ask(model_text, prior, timeout=timeout)
+        result = ask(cleaned, prior, timeout=timeout, channel="desktop")
         reply = result.get("reply") if result.get("ok") and isinstance(result.get("reply"), str) else ""
         record = diag_record(result, prompt_chars=len(cleaned), reply_chars=len(reply))
         append_diag(self.home / "diag.jsonl", record)
