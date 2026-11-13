@@ -12,13 +12,21 @@ from jarvis_v1.desktop.notifications import WINDOWS_TOAST_ENABLED, NotificationL
 from jarvis_v1.desktop.permissions import decide
 from jarvis_v1.desktop.session import DesktopSession
 from jarvis_v1.desktop.status_view import format_status
-from jarvis_v1.desktop.window import JarvisWindow
+from jarvis_v1.desktop.window import JarvisWindow, wait_progress
 
 ROOT = Path(__file__).resolve().parents[2]
 
 
 def _session(tmp_path, ask=None) -> DesktopSession:
     return DesktopSession(tmp_path / "home", ROOT, ask=ask)
+
+
+def test_wait_progress_counts_seconds_without_claiming_a_token():
+    text = wait_progress(12)
+    assert "Tempo di attesa: 12 s." in text
+    assert "Sto preparando la risposta" in text
+    assert "token" not in text.lower()
+    assert wait_progress(-3).endswith("0 s.")
 
 
 def test_window_opens_and_closes(tmp_path):

@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import os
 import threading
+import time
 from pathlib import Path
 import tkinter as tk
 from tkinter import ttk
@@ -17,6 +18,12 @@ LABELS = {
     "tools": "Strumenti",
     "projects": "Progetti",
 }
+
+
+def wait_progress(elapsed_s: int) -> str:
+    """Visible wait clock. It does not stream tokens and does not claim the model is ready."""
+    elapsed = max(0, int(elapsed_s))
+    return f"{SLOW_NOTICE} Tempo di attesa: {elapsed} s."
 
 
 def default_home() -> Path:
@@ -35,6 +42,7 @@ class JarvisWindow:
         self.root.title("Jarvis")
         self.root.geometry("760x640")
         self._busy = False
+        self._wait_started = 0.0
         self._worker = None
         self.status = tk.StringVar(value="Controllo il collegamento…")
         self.progress = tk.StringVar(value="")
@@ -105,9 +113,11 @@ class JarvisWindow:
             return
         self.entry.delete("1.0", "end")
         self._busy = True
+        self._wait_started = time.monotonic()
         self.send_button.configure(state="disabled")
         self.cancel_button.configure(state="normal")
-        self.progress.set(SLOW_NOTICE)
+        self.progress.set(wait_progress(0))
+        self._tick_wait()
 
         def work() -> None:
             result = self.session.send(text)
@@ -115,6 +125,13 @@ class JarvisWindow:
 
         self._worker = threading.Thread(target=work, daemon=True)
         self._worker.start()
+
+    def _tick_wait(self) -> None:
+        if not self._busy:
+            return
+        elapsed = int(time.monotonic() - self._wait_started)
+        self.progress.set(wait_progress(elapsed))
+        self.root.after(1000, self._tick_wait)
 
     def _finish(self, result: dict) -> None:
         self._busy = False
