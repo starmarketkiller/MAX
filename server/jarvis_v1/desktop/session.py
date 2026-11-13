@@ -15,6 +15,7 @@ from .notifications import NotificationLog
 from .permissions import decide
 from .profile_store import CATEGORIES, ProfileStore
 from .status_view import read_status
+from .stream_turn import settle_turn
 
 SLOW_NOTICE = (
     "Sto preparando la risposta sul computer. "
@@ -31,6 +32,8 @@ class DesktopSession:
         self.ask = ask
         self.emergency_stop = False
         self.cancel_requested = False
+        self._active_closer = None
+        self._completed_ids = set()
         self.chat_auth = "not_loaded"
         self.history = self._load_history()
         self.profile.load()
@@ -92,6 +95,73 @@ class DesktopSession:
 
     def cancel_wait(self) -> None:
         self.cancel_requested = True
+
+    def close_active_request(self) -> None:
+        self.cancel_requested = True
+        closer = self._active_closer
+        if closer is not None:
+            closer()
+
+    def commit_turn(self, request_id: str, text: str, status: str) -> dict:
+        settled = settle_turn(self.history, request_id=request_id, text=text, status=status,
+                              completed_ids=self._completed_ids)
+        self.history = settled["history"]
+        self._completed_ids = settled["completed_ids"]
+        if settled["stored"] != "duplicate_ignored":
+            self._save_history()
+        return settled
+
+    def send_stream(self, text: str, reader) -> dict:
+        if self.emergency_stop:
+            return self._store("assistant", "Lo stop di emergenza è attivo. Non invio nulla.",
+                               {"ok": False, "error": "EMERGENCY_STOP", "state": "BLOCKED"})
+        cleaned = (text or "").strip()
+        if not cleaned:
+            return {"ok": False, "error": "EMPTY_TEXT", "state": "EMPTY",
+                    "message": "Scrivi una frase prima di inviare.", "history": list(self.history)}
+        request_id = uuid.uuid4().hex
+        self.cancel_requested = False
+        cancelled = {"value": False}
+        bridge = {"close": None}
+
+        def is_cancelled() -> bool:
+            return cancelled["value"]
+
+        def register(close) -> None:
+            bridge["close"] = close
+
+        is_cancelled.register = register
+
+        def closer() -> None:
+            cancelled["value"] = True
+            self.cancel_requested = True
+            close = bridge.get("close")
+            if close is not None:
+                close()
+
+        self._active_closer = closer
+        prior = [dict(item) for item in self.history]
+        self.history.append({"role": "user", "text": cleaned, "request_id": request_id})
+        try:
+            result = reader(cleaned, prior, is_cancelled)
+        finally:
+            self._active_closer = None
+        partial = result.get("text") if isinstance(result.get("text"), str) else ""
+        if cancelled["value"] or result.get("state") == "CANCELLED":
+            status = "CANCELLED"
+        elif result.get("ok") and partial.strip():
+            status = "COMPLETED"
+        else:
+            status = "FAILED"
+            partial = partial or explain(result)
+        settled = self.commit_turn(request_id, partial, status)
+        if status == "FAILED":
+            self.history.append({"role": "assistant", "text": explain(result), "state": "FAILED",
+                                 "partial": False, "request_id": request_id + "-error"})
+            self._save_history()
+        return {"ok": status == "COMPLETED", "error": None if status == "COMPLETED" else status,
+                "state": settled["state"], "stored": settled["stored"], "request_id": request_id,
+                "text": partial, "history": list(self.history)}
 
     def engage_stop(self) -> str:
         self.emergency_stop = True

@@ -1,0 +1,42 @@
+[
+    {
+        "name":  "whoami",
+        "ok":  true,
+        "value":  "desktop-jnfs6cc\\user"
+    },
+    {
+        "name":  "local_users",
+        "ok":  true,
+        "value":  "[{\"Name\":\"Administrator\",\"Disabled\":true,\"Lockout\":false},{\"Name\":\"CodexSandboxOffline\",\"Disabled\":false,\"Lockout\":false},{\"Name\":\"CodexSandboxOnline\",\"Disabled\":false,\"Lockout\":false},{\"Name\":\"DefaultAccount\",\"Disabled\":true,\"Lockout\":false},{\"Name\":\"Guest\",\"Disabled\":true,\"Lockout\":false},{\"Name\":\"User\",\"Disabled\":false,\"Lockout\":false},{\"Name\":\"WDAGUtilityAccount\",\"Disabled\":true,\"Lockout\":false}]"
+    },
+    {
+        "name":  "computer",
+        "ok":  true,
+        "value":  "{\"TotalPhysicalMemory\":21318225920,\"HypervisorPresent\":true,\"Manufacturer\":\"LENOVO\",\"Model\":\"20HGS61L00\"}"
+    },
+    {
+        "name":  "cpu",
+        "ok":  true,
+        "value":  "{\"Name\":\"Intel(R) Core(TM) i5-7200U CPU @ 2.50GHz\",\"NumberOfLogicalProcessors\":4,\"VirtualizationFirmwareEnabled\":false}"
+    },
+    {
+        "name":  "vm_services",
+        "ok":  true,
+        "value":  "{\"Name\":\"vmcompute\",\"Status\":4,\"StartType\":3}"
+    },
+    {
+        "name":  "ollama",
+        "ok":  true,
+        "value":  "{\"ProcessId\":8824,\"ExecutablePath\":\"C:\\\\Users\\\\User\\\\AppData\\\\Local\\\\Programs\\\\Ollama\\\\ollama.exe\"}"
+    },
+    {
+        "name":  "paths",
+        "ok":  true,
+        "value":  "[{\"path\":\"C:\\\\Users\\\\User\\\\ClaudeWork\\\\MAX\",\"exists\":true},{\"path\":\"C:\\\\Users\\\\User\\\\ClaudeWork\\\\MAX-jv23\",\"exists\":true},{\"path\":\"C:\\\\Users\\\\User\\\\ClaudeWork\\\\MAX-wave01\",\"exists\":true},{\"path\":\"C:\\\\Users\\\\User\\\\ClaudeWork\\\\MAX\\\\vault\",\"exists\":true},{\"path\":\"C:\\\\Users\\\\User\\\\ClaudeWork\\\\jv35-aider-pilot\",\"exists\":false}]"
+    },
+    {
+        "name":  "acl_counts",
+        "ok":  true,
+        "value":  "[{\"path\":\"C:\\\\Users\\\\User\\\\ClaudeWork\\\\MAX\",\"owner\":\"DESKTOP-JNFS6CC\\\\User\",\"access_entries\":4},{\"path\":\"C:\\\\Users\\\\User\\\\ClaudeWork\\\\MAX-wave01\",\"owner\":\"DESKTOP-JNFS6CC\\\\User\",\"access_entries\":4},{\"path\":\"C:\\\\Users\\\\User\\\\ClaudeWork\\\\jv35-aider-pilot\",\"owner\":null,\"access_entries\":null,\"exists\":false}]"
+    }
+]

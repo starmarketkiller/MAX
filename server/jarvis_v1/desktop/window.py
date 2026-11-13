@@ -11,6 +11,7 @@ from tkinter import ttk
 from .gateway_auth import activate_desktop_gateway, explicit_path
 from .profile_store import CATEGORIES
 from .session import SLOW_NOTICE, DesktopSession
+from .stream_client import read_ndjson
 
 LABELS = {
     "preferences": "Preferenze",
@@ -120,7 +121,19 @@ class JarvisWindow:
         self._tick_wait()
 
         def work() -> None:
-            result = self.session.send(text)
+            if os.environ.get("JARVIS_STREAM_GATEWAY") == "8766":
+                token = os.environ.get("JV25S_SYNTHETIC_TOKEN", "")
+
+                def reader(message, history, is_cancelled):
+                    return read_ndjson("127.0.0.1", 8766, token, message, history, is_cancelled)
+
+                result = self.session.send_stream(text, reader)
+                if result.get("state") == "COMPLETED":
+                    result = {**result, "ok": True, "reply": result.get("text"), "message": result.get("text")}
+                else:
+                    result = {**result, "ok": False, "message": result.get("text") or "Attesa interrotta."}
+            else:
+                result = self.session.send(text)
             self.root.after(0, lambda: self._finish(result))
 
         self._worker = threading.Thread(target=work, daemon=True)
@@ -149,7 +162,12 @@ class JarvisWindow:
 
     def cancel(self) -> None:
         self.session.cancel_wait()
-        self.progress.set("Interrompo l'attesa in questa finestra. La richiesta già partita può finire da sola.")
+        closer = getattr(self.session, "close_active_request", None)
+        if closer is not None:
+            closer()
+        self.progress.set(
+            "Interruzione registrata. Se la richiesta è in streaming, chiudo il flusso. "
+            "Una risposta già completa in arrivo viene scartata.")
 
     def _stop(self) -> None:
         message = self.session.engage_stop()
@@ -171,7 +189,10 @@ class JarvisWindow:
     def _show_history(self) -> None:
         for item in self.session.history:
             who = "Tu" if item.get("role") == "user" else "Jarvis"
-            self._append(who, item.get("text") or "")
+            text = item.get("text") or ""
+            if item.get("partial"):
+                text = "[interrotta] " + text
+            self._append(who, text)
 
     def _render_notes(self) -> None:
         lines = []

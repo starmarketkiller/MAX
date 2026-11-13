@@ -99,7 +99,7 @@
       "tests": [
         "test_wait_progress_counts_seconds_without_claiming_a_token"
       ],
-      "evidence": "Porta 8766, processo temporaneo chiuso. Con il prompt desktop e modello gia residente il primo token e arrivato in 286 ms e la frase in 935 ms. Senza streaming la stessa frase e arrivata intera in 909 ms. Il PID 7532 non e stato modificato. La finestra non mostra ancora i token.",
+      "evidence": "Wave 03, porta 8766, PID temporaneo 20168 chiuso. Canale desktop in streaming: primo token a 17173 ms, frase completa a 17817 ms. La stessa frase senza streaming, a modello gia usato, e arrivata in 1009 ms. Interruzione client: socket upstream chiuso in 0,17 ms, marcatore di completamento assente. La richiesta successiva ha impiegato 6079 ms: non dimostra che Ollama abbia fermato il campionamento. Deadline 0,05 s: HTTP 504, drained false, stato CANCELLED. PID 7532 invariato. La finestra sulla 8765 non mostra ancora i token.",
       "risks": [
         "Un benchmark puo' spostare il modello residente usato dalla porta 8765."
       ],
@@ -690,7 +690,7 @@
       ],
       "pass": "Un utente limitato o una VM impedisce l'accesso al Vault e alla home reale.",
       "tests": [],
-      "evidence": "Piano Wave 02 scritto: account limitato contro VM. Comandi e test negativi preparati e non eseguiti. Nessun account, nessuna ACL, nessun Aider.",
+      "evidence": "Lettura Wave 03: account locali gia presenti CodexSandboxOffline e CodexSandboxOnline, non amministratori. Il gruppo CodexSandboxUsers ha ReadAndExecute ereditato sulla radice di MAX, quindi non e un confine. vmcompute e in esecuzione, vmms e WSL assenti, firmware di virtualizzazione spento, RAM circa 19,9 GB e 4 processori logici. Nessun account creato, nessuna ACL cambiata, nessun Aider avviato.",
       "risks": [
         "Modificare gli account Windows."
       ],
@@ -868,7 +868,7 @@
       "tests": [
         "JV-20"
       ],
-      "evidence": "Handoff in processi separati su fixture temporanea: creazione, approvazione, claim, timeout, review respinta, duplicato e riavvio bloccato. Il dispatcher di produzione non e stato avviato.",
+      "evidence": "Wave 02 piu Wave 03 su fixture temporanee: due processi, un solo claim; lease scaduto dopo kill diventa BLOCKED; review respinta resta ESCALATION_REQUIRED e non promuove il rapporto. Il dispatcher di produzione non e stato avviato.",
       "risks": [
         "Doppia esecuzione."
       ],
@@ -912,7 +912,7 @@
       "tests": [
         "JV-20"
       ],
-      "evidence": "Il lock del file adiacente serializza i worker fittizi. TaskQueue di produzione resta single-process, con RLock interno, e non e stato modificato.",
+      "evidence": "Il lock del file adiacente serializza i worker fittizi. Wave 03 aggiunge lease, heartbeat e riconciliazione nel candidato, fuori da TaskQueue. Il sorgente di produzione resta single-process, con RLock interno, e non e stato modificato.",
       "risks": [
         "Retry cieco."
       ],
@@ -1552,5 +1552,6 @@
     }
   ],
   "wave01_note": "Aggiornato nel worktree cursor/jv-wave01-1242. La prontezza V1 resta 3/10.",
-  "wave02_note": "JV-29, JV-30 e JV-31 non sono stati riassegnati. La prontezza resta 3/10."
+  "wave02_note": "JV-29, JV-30 e JV-31 non sono stati riassegnati. La prontezza resta 3/10.",
+  "wave03_note": "JV-34, JV-35, JV-36 e JV-37 non alzano la prontezza. Il gateway 8765, PID 7532, non e stato sostituito. JV-29, JV-30 e JV-31 restano le missioni gia assegnate."
 }

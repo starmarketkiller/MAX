@@ -6,11 +6,11 @@ with the resident model and is not reconfigured.
 from __future__ import annotations
 
 import hmac
+import http.client
 import importlib.util
 import json
 import os
 import time
-import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -27,19 +27,37 @@ HOST = "127.0.0.1"
 ONLY_PORT = 8766
 
 
-def ollama_chunks(prompt: str, *, stream: bool, timeout: float):
-    payload = {"model": MODEL, "prompt": prompt, "stream": stream, "options": {"num_ctx": 8192}}
-    request = urllib.request.Request(
-        OLLAMA_URL, data=json.dumps(payload).encode("utf-8"),
-        headers={"Content-Type": "application/json"})
-    with urllib.request.urlopen(request, timeout=timeout) as response:
+def ollama_chunks(prompt: str, *, stream: bool, timeout: float, is_cancelled=None, close_holder=None):
+    """Read Ollama and close the socket when is_cancelled becomes true.
+
+    Closing the socket is recorded in close_holder. It is not proof that the
+    sampler inside Ollama has stopped.
+    """
+    is_cancelled = is_cancelled or (lambda: False)
+    holder = close_holder if close_holder is not None else {}
+    payload = json.dumps({
+        "model": MODEL, "prompt": prompt, "stream": stream, "options": {"num_ctx": 8192},
+    }).encode("utf-8")
+    conn = http.client.HTTPConnection("127.0.0.1", 11434, timeout=timeout)
+    try:
+        conn.request("POST", "/api/generate", payload, {"Content-Type": "application/json"})
+        response = conn.getresponse()
         if not stream:
             body = json.loads(response.read().decode("utf-8"))
             text = body.get("response") or ""
             if text:
                 yield text
             return
-        for line in response:
+        while True:
+            if is_cancelled():
+                started = time.perf_counter()
+                conn.close()
+                holder["closed"] = True
+                holder["close_s"] = round(time.perf_counter() - started, 6)
+                return
+            line = response.readline()
+            if not line:
+                break
             if not line.strip():
                 continue
             item = json.loads(line.decode("utf-8"))
@@ -48,6 +66,9 @@ def ollama_chunks(prompt: str, *, stream: bool, timeout: float):
                 yield piece
             if item.get("done"):
                 return
+    finally:
+        if not holder.get("closed"):
+            conn.close()
 
 
 def run_generation(chunks, *, authorized: bool, deadline_s: float, on_token, clock=None):
@@ -83,13 +104,29 @@ class StreamTrial:
             return False
         return hmac.compare_digest(header[7:], self.token)
 
-    def handle(self, body: dict, on_token):
+    def handle(self, body: dict, on_token, *, cancel=None, close_holder=None):
+        channel = _GATEWAY_MODULE.normalize_chat_channel(body.get("channel"))
         prompt = _GATEWAY_MODULE.build_chat_prompt(
-            str(body.get("text") or "")[:500], body.get("history") or [], "desktop")
+            str(body.get("text") or "")[:500], body.get("history") or [], channel)
         stream = bool(body.get("stream"))
         deadline = float(body.get("deadline_s") or 90)
-        chunks = self.chunk_source(prompt, stream=stream, timeout=max(deadline, 90))
-        return run_generation(chunks, authorized=True, deadline_s=deadline, on_token=on_token)
+        started = time.perf_counter()
+        cancel = cancel if cancel is not None else {"value": False}
+        close_holder = close_holder if close_holder is not None else {}
+
+        def is_cancelled():
+            return bool(cancel["value"]) or (time.perf_counter() - started) > deadline
+
+        chunks = self.chunk_source(
+            prompt, stream=stream, timeout=max(deadline, 90),
+            is_cancelled=is_cancelled, close_holder=close_holder)
+        result = run_generation(chunks, authorized=True, deadline_s=deadline, on_token=on_token)
+        result["channel"] = channel or "telegram"
+        result["upstream_closed"] = bool(close_holder.get("closed"))
+        result["close_s"] = close_holder.get("close_s")
+        if channel == "desktop" and result.get("text") and not result["upstream_closed"]:
+            result["text"] = _GATEWAY_MODULE.guard_desktop_reply(str(body.get("text") or ""), result["text"])
+        return result
 
 
 def make_handler(trial: StreamTrial):
@@ -122,31 +159,70 @@ def make_handler(trial: StreamTrial):
             length = int(self.headers.get("Content-Length", "0"))
             body = json.loads(self.rfile.read(length).decode("utf-8") or "{}")
             state = {"headers": False, "broken": False}
+            cancel = {"value": False}
+            close_holder = {"closed": False, "close_s": None}
+            streaming = bool(body.get("stream"))
 
             def on_token(chunk):
-                if state["broken"]:
+                if not streaming or state["broken"] or cancel["value"]:
                     return
                 try:
                     if not state["headers"]:
                         self.send_response(200)
-                        self.send_header("Content-Type", "text/plain; charset=utf-8")
+                        self.send_header("Content-Type", "application/x-ndjson; charset=utf-8")
                         self.end_headers()
                         state["headers"] = True
-                    self.wfile.write(chunk.encode("utf-8"))
+                    line = json.dumps({"token": chunk, "done": False}, ensure_ascii=False) + "\n"
+                    self.wfile.write(line.encode("utf-8"))
                     self.wfile.flush()
                 except (BrokenPipeError, ConnectionAbortedError, ConnectionResetError, OSError):
                     state["broken"] = True
+                    cancel["value"] = True
 
-            result = trial.handle(body, on_token)
-            if state["broken"]:
-                trial.log.write("client_closed_generation_drained\n")
+            result = trial.handle(body, on_token, cancel=cancel, close_holder=close_holder)
+            if cancel["value"] or result.get("upstream_closed"):
+                trial.log.write(
+                    "upstream_close_requested "
+                    f"closed={bool(close_holder.get('closed'))} "
+                    f"close_s={close_holder.get('close_s')} "
+                    f"client_broken={state['broken']}\n")
                 trial.log.flush()
+                if state["headers"] and not state["broken"]:
+                    try:
+                        done = json.dumps({
+                            "token": "", "done": True, "state": "CANCELLED", "partial": True,
+                        }) + "\n"
+                        self.wfile.write(done.encode("utf-8"))
+                        self.wfile.flush()
+                    except (BrokenPipeError, ConnectionAbortedError, ConnectionResetError, OSError):
+                        pass
+                elif not state["headers"]:
+                    self._json(504, {
+                        "ok": False, "error": "TIMEOUT", "drained": False,
+                        "upstream_closed": bool(close_holder.get("closed")), "state": "CANCELLED"})
+                return
+            if not streaming:
+                if not result.get("text"):
+                    self._json(502, {"ok": False, "error": result.get("error") or "EMPTY_MODEL_RESPONSE",
+                                     "drained": False})
+                    return
+                self._json(200, {"ok": True, "output": {"reply": result["text"]},
+                                 "channel": result.get("channel"), "state": "COMPLETED"})
                 return
             if not state["headers"]:
-                error = "TIMEOUT" if result.get("timed_out") else (result.get("error") or "EMPTY_MODEL_RESPONSE")
-                self._json(504 if error == "TIMEOUT" else 502, {
-                    "ok": False, "error": error, "drained": bool(result.get("started"))})
+                self._json(502, {"ok": False, "error": result.get("error") or "EMPTY_MODEL_RESPONSE",
+                                 "drained": False})
                 return
+            done = json.dumps({
+                "token": "", "done": True, "state": "COMPLETED", "partial": False,
+                "reply": result.get("text") or "",
+            }, ensure_ascii=False) + "\n"
+            try:
+                self.wfile.write(done.encode("utf-8"))
+                self.wfile.flush()
+            except (BrokenPipeError, ConnectionAbortedError, ConnectionResetError, OSError):
+                trial.log.write("upstream_close_requested closed=true client_broken=true\n")
+                trial.log.flush()
 
     return Handler
 
