@@ -99,7 +99,7 @@
       "tests": [
         "test_wait_progress_counts_seconds_without_claiming_a_token"
       ],
-      "evidence": "Benchmark sintetico del 13 novembre 2026: preparazione HTTP 0,287 ms, prompt vuoto 0,008 ms, dodici turni 0,020 ms. Le risposte vive gia' misurate restano 9,0 s e 17,6 s a modello residente, circa 56 s a freddo. Il primo token non esiste sulla route attuale. La patch di streaming e' candidata e non e' caricata dal PID 7532.",
+      "evidence": "Porta 8766, processo temporaneo chiuso. Con il prompt desktop e modello gia residente il primo token e arrivato in 286 ms e la frase in 935 ms. Senza streaming la stessa frase e arrivata intera in 909 ms. Il PID 7532 non e stato modificato. La finestra non mostra ancora i token.",
       "risks": [
         "Un benchmark puo' spostare il modello residente usato dalla porta 8765."
       ],
@@ -690,7 +690,7 @@
       ],
       "pass": "Un utente limitato o una VM impedisce l'accesso al Vault e alla home reale.",
       "tests": [],
-      "evidence": "Piano scritto in JV26_WORKER_ISOLATION.md: account Windows limitato, home reindirizzata, nessun accesso a MAX o al Vault. Nessun account creato.",
+      "evidence": "Piano Wave 02 scritto: account limitato contro VM. Comandi e test negativi preparati e non eseguiti. Nessun account, nessuna ACL, nessun Aider.",
       "risks": [
         "Modificare gli account Windows."
       ],
@@ -868,7 +868,7 @@
       "tests": [
         "JV-20"
       ],
-      "evidence": "Adapter sintetico JV-27: creazione, approvazione esplicita, claim, esecuzione fittizia, report, timeout, cancellazione e stop. Il dispatcher di produzione non e' stato avviato.",
+      "evidence": "Handoff in processi separati su fixture temporanea: creazione, approvazione, claim, timeout, review respinta, duplicato e riavvio bloccato. Il dispatcher di produzione non e stato avviato.",
       "risks": [
         "Doppia esecuzione."
       ],
@@ -888,7 +888,7 @@
       ],
       "pass": "Mittente verificato, duplicati rilevati, nessuna falsa approvazione.",
       "tests": [],
-      "evidence": "Protocollo JV-28 in-processo: mittente verificato, duplicati, messaggi tardivi, connessione persa, review respinta, report mancante, riavvio bloccato, conflitto di execution id e rifiuto di escalation. Due worker non creano un'approvazione. Nessun agente reale.",
+      "evidence": "Due processi hanno consegnato lo stesso correlation id: uno registrato, uno duplicato. Un execution id diverso non prende la task. I permessi extra sono rifiutati.",
       "risks": [
         "Fidarsi di un nome scritto nel JSON."
       ],
@@ -912,7 +912,7 @@
       "tests": [
         "JV-20"
       ],
-      "evidence": "Prove sintetiche. claim_next di produzione non conosce la sovrapposizione dei file.",
+      "evidence": "Il lock del file adiacente serializza i worker fittizi. TaskQueue di produzione resta single-process, con RLock interno, e non e stato modificato.",
       "risks": [
         "Retry cieco."
       ],
@@ -1551,5 +1551,6 @@
       "authorization": "APPROVAL_REQUIRED"
     }
   ],
-  "wave01_note": "Aggiornato nel worktree cursor/jv-wave01-1242. La prontezza V1 resta 3/10."
+  "wave01_note": "Aggiornato nel worktree cursor/jv-wave01-1242. La prontezza V1 resta 3/10.",
+  "wave02_note": "JV-29, JV-30 e JV-31 non sono stati riassegnati. La prontezza resta 3/10."
 }
