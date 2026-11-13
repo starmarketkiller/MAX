@@ -129,7 +129,7 @@ class StreamTrial:
         return result
 
 
-def make_handler(trial: StreamTrial):
+def make_handler(trial: StreamTrial, bound_port: int):
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, fmt, *args):
             trial.log.write(f"{self.address_string()} {fmt % args}\n")
@@ -147,7 +147,12 @@ def make_handler(trial: StreamTrial):
             if self.path != "/v1/jarvis/health":
                 self._json(404, {"ok": False})
                 return
-            self._json(200, {"ok": True, "temporary": True, "port": ONLY_PORT})
+            reachable = False
+            try:
+                reachable = bool(_GATEWAY_MODULE.ollama_worker.is_ollama_reachable(timeout=2))
+            except Exception:  # noqa: BLE001 - health must answer even if the probe fails
+                reachable = False
+            self._json(200, {"ok": True, "ollama_reachable": reachable, "port": bound_port})
 
         def do_POST(self):
             if self.path != "/v1/jarvis/chat":
@@ -239,7 +244,8 @@ def serve(port: int, token: str, *, chunk_source=None, log, activate_flag: str =
         raise RuntimeError("gateway refuses this port")
     if len(token) < 32:
         raise RuntimeError("synthetic token is too short")
-    server = ThreadingHTTPServer((HOST, port), make_handler(StreamTrial(token, chunk_source=chunk_source, log=log)))
+    server = ThreadingHTTPServer((HOST, port), make_handler(
+        StreamTrial(token, chunk_source=chunk_source, log=log), port))
     log.write(f"listening 127.0.0.1:{port}\n")
     log.flush()
     server.serve_forever()
