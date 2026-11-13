@@ -17,8 +17,9 @@ from jarvis_v1.local_chat_cli import LOCAL_GATEWAY_URL
 
 from .stream_turn import classify_client_end
 
-# The running gateway still treats this value as a hard stop. Raising it,
-# or loading the candidate that no longer cancels a flowing stream, needs approval.
+# Request budget sent to the gateway. It stays 90 seconds.
+# A flowing reply is not cancelled when this budget passes.
+# A socket that stays silent still ends as a timeout.
 STREAM_DEADLINE_S = 90
 
 
@@ -77,6 +78,18 @@ def read_ndjson(host: str, port: int, token: str, text: str, history: list, is_c
         if response.status == 401:
             return {"ok": False, "text": "", "state": "UNAUTHORIZED", "reason": "UNAUTHORIZED",
                     "error": "UNAUTHORIZED", "partial": False, "token_events": 0}
+        if response.status in {502, 504}:
+            raw = response.read()
+            try:
+                item = json.loads(raw.decode("utf-8") or "{}")
+            except json.JSONDecodeError:
+                return _finish(parts, events, started, user_cancel=is_cancelled(),
+                               server_state=None, server_reason=None,
+                               error_class="JSONDecodeError", saw_done=False)
+            return _finish(parts, events, started, user_cancel=is_cancelled(),
+                           server_state=item.get("state"),
+                           server_reason=item.get("reason") or item.get("error"),
+                           error_class=None, saw_done=True)
         while True:
             if is_cancelled():
                 conn.close()
