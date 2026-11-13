@@ -37,3 +37,7 @@ I cinque percorsi. Il collaudo mancante della finestra. Qualsiasi lettura del Va
 1. Collaudare annullamento e timeout nella finestra già aperta.
 2. Approvare o rifiutare i cinque percorsi.
 3. Solo dopo, far rispondere le cinque domande con quei file, non con il modello da solo.
+
+## Mobile Companion, 14 novembre 2026
+
+Prototipo sintetico in `NEXUS_JARVIS_MOBILE_V1`, servito solo su loopback. Non legge coda, ledger, gateway o i 249 documenti. L'iPhone resta spento: il collaudo è Chrome sul computer. Prontezza V1 3/10 e registro 7/24/39 invariati. Le tre azioni qui sopra restano le prime.

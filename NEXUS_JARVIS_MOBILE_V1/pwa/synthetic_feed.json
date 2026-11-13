@@ -1,0 +1,438 @@
+{
+  "schema_version": 1,
+  "synthetic": true,
+  "live_services": false,
+  "cards": [
+    {
+      "event_id": "evt-critical",
+      "schema_version": 1,
+      "event_type": "notification",
+      "project_id": "NEXUS",
+      "task_id": null,
+      "run_id": null,
+      "source_id": "reports",
+      "source_version": "fixture-1",
+      "occurred_at": "2026-11-13T20:30:00+00:00",
+      "observed_at": "2026-11-13T20:45:00+00:00",
+      "title": "Controllo di sicurezza fermo",
+      "summary": "Una prova etichettata come verificata segnala un controllo critico.",
+      "status": "BLOCKED",
+      "severity": "critical",
+      "evidence_level": "real",
+      "evidence_ref": "fixture:security-01",
+      "requires_user_action": false,
+      "action_type": "none",
+      "permissions_scope": [
+        "read"
+      ],
+      "is_stale": false,
+      "agent_claim_only": false,
+      "verified_completion": false,
+      "limitations": [
+        "Riga di fixture. Non arriva da un servizio live."
+      ],
+      "next_action": "Leggere il rapporto sul computer.",
+      "source_ids": [
+        "desktop",
+        "reports"
+      ],
+      "source_status": "online",
+      "display_status": "BLOCKED",
+      "_projected": true
+    },
+    {
+      "event_id": "evt-decision",
+      "schema_version": 1,
+      "event_type": "decision",
+      "project_id": "JARVIS",
+      "task_id": "task-decision-01",
+      "run_id": null,
+      "source_id": "desktop",
+      "source_version": "fixture-1",
+      "occurred_at": "2026-11-13T20:00:00+00:00",
+      "observed_at": "2026-11-13T20:10:00+00:00",
+      "title": "Proposta in attesa del proprietario",
+      "summary": "La proposta è nel feed. Il telefono non può approvarla.",
+      "status": "WAITING_APPROVAL",
+      "severity": "high",
+      "evidence_level": "real",
+      "evidence_ref": "fixture:decision-01",
+      "requires_user_action": true,
+      "action_type": "proposal",
+      "permissions_scope": [
+        "read"
+      ],
+      "is_stale": false,
+      "agent_claim_only": false,
+      "verified_completion": false,
+      "limitations": [
+        "Riga di fixture. Non arriva da un servizio live."
+      ],
+      "next_action": "Decidere sul computer. Questo schermo non invia l'approvazione.",
+      "source_ids": [
+        "desktop"
+      ],
+      "source_status": "online",
+      "display_status": "WAITING_APPROVAL",
+      "_projected": true
+    },
+    {
+      "event_id": "evt-blocked",
+      "schema_version": 1,
+      "event_type": "task",
+      "project_id": "NEXUS",
+      "task_id": "task-blocked-01",
+      "run_id": "run-blocked-01",
+      "source_id": "reports",
+      "source_version": "fixture-1",
+      "occurred_at": "2026-11-13T19:00:00+00:00",
+      "observed_at": "2026-11-13T19:10:00+00:00",
+      "title": "Task bloccata sul rapporto",
+      "summary": "Il blocco è etichettato come verificato nella fixture.",
+      "status": "BLOCKED",
+      "severity": "high",
+      "evidence_level": "real",
+      "evidence_ref": "fixture:task-blocked-01",
+      "requires_user_action": false,
+      "action_type": "none",
+      "permissions_scope": [
+        "read"
+      ],
+      "is_stale": false,
+      "agent_claim_only": false,
+      "verified_completion": false,
+      "limitations": [
+        "Riga di fixture. Non arriva da un servizio live."
+      ],
+      "next_action": "Nessuna azione dal telefono.",
+      "source_ids": [
+        "reports"
+      ],
+      "source_status": "online",
+      "display_status": "BLOCKED",
+      "_projected": true
+    },
+    {
+      "event_id": "evt-done",
+      "schema_version": 1,
+      "event_type": "task",
+      "project_id": "NEXUS",
+      "task_id": "task-done-01",
+      "run_id": "run-done-01",
+      "source_id": "reports",
+      "source_version": "fixture-1",
+      "occurred_at": "2026-11-13T18:00:00+00:00",
+      "observed_at": "2026-11-13T18:05:00+00:00",
+      "title": "Task completata e verificata",
+      "summary": "Il completamento ha un riferimento di fixture, non la sola dichiarazione di un agente.",
+      "status": "COMPLETED",
+      "severity": "normal",
+      "evidence_level": "real",
+      "evidence_ref": "fixture:task-done-01",
+      "requires_user_action": false,
+      "action_type": "none",
+      "permissions_scope": [
+        "read"
+      ],
+      "is_stale": false,
+      "agent_claim_only": false,
+      "verified_completion": true,
+      "limitations": [
+        "Riga di fixture. Non arriva da un servizio live."
+      ],
+      "next_action": "Nessuna azione dal telefono.",
+      "source_ids": [
+        "reports"
+      ],
+      "source_status": "online",
+      "display_status": "COMPLETED",
+      "_projected": true
+    },
+    {
+      "event_id": "evt-agent-claim",
+      "schema_version": 1,
+      "event_type": "agent",
+      "project_id": "JARVIS",
+      "task_id": null,
+      "run_id": null,
+      "source_id": "desktop",
+      "source_version": "fixture-1",
+      "occurred_at": "2026-11-13T17:00:00+00:00",
+      "observed_at": "2026-11-13T17:05:00+00:00",
+      "title": "Agente che dichiara il completamento",
+      "summary": "La dichiarazione dell'agente non basta. Manca una prova verificata.",
+      "status": "COMPLETED",
+      "severity": "normal",
+      "evidence_level": "synthetic",
+      "evidence_ref": "fixture:agent-claim-01",
+      "requires_user_action": false,
+      "action_type": "none",
+      "permissions_scope": [
+        "read"
+      ],
+      "is_stale": false,
+      "agent_claim_only": true,
+      "verified_completion": false,
+      "limitations": [
+        "Riga di fixture. Non arriva da un servizio live."
+      ],
+      "next_action": "Nessuna azione dal telefono.",
+      "source_ids": [
+        "desktop"
+      ],
+      "source_status": "online",
+      "display_status": "COMPLETED",
+      "_projected": true
+    },
+    {
+      "event_id": "evt-stale",
+      "schema_version": 1,
+      "event_type": "report",
+      "project_id": "NEXUS",
+      "task_id": null,
+      "run_id": null,
+      "source_id": "reports",
+      "source_version": "fixture-1",
+      "occurred_at": "2026-11-08T10:00:00+00:00",
+      "observed_at": "2026-11-08T10:00:00+00:00",
+      "title": "Rapporto di cinque giorni fa",
+      "summary": "La fonte è online, ma l'osservazione è più vecchia di 48 ore.",
+      "status": "COMPLETED",
+      "severity": "normal",
+      "evidence_level": "partial",
+      "evidence_ref": "fixture:report-stale-01",
+      "requires_user_action": false,
+      "action_type": "none",
+      "permissions_scope": [
+        "read"
+      ],
+      "is_stale": true,
+      "agent_claim_only": false,
+      "verified_completion": false,
+      "limitations": [
+        "Riga di fixture. Non arriva da un servizio live."
+      ],
+      "next_action": "Nessuna azione dal telefono.",
+      "source_ids": [
+        "reports"
+      ],
+      "source_status": "online",
+      "display_status": "STALE",
+      "_projected": true
+    },
+    {
+      "event_id": "evt-offline",
+      "schema_version": 1,
+      "event_type": "task",
+      "project_id": "NEXUS",
+      "task_id": "task-offline-01",
+      "run_id": null,
+      "source_id": "queue",
+      "source_version": "fixture-1",
+      "occurred_at": "2026-11-13T20:50:00+00:00",
+      "observed_at": "2026-11-13T20:55:00+00:00",
+      "title": "Task dalla coda non raggiungibile",
+      "summary": "La coda risulta offline. Lo stato mostrato è OFFLINE.",
+      "status": "QUEUED",
+      "severity": "normal",
+      "evidence_level": "synthetic",
+      "evidence_ref": "fixture:queue-01",
+      "requires_user_action": false,
+      "action_type": "none",
+      "permissions_scope": [
+        "read"
+      ],
+      "is_stale": false,
+      "agent_claim_only": false,
+      "verified_completion": false,
+      "limitations": [
+        "Riga di fixture. Non arriva da un servizio live."
+      ],
+      "next_action": "Nessuna azione dal telefono.",
+      "source_ids": [
+        "queue"
+      ],
+      "source_status": "offline",
+      "display_status": "OFFLINE",
+      "_projected": true
+    },
+    {
+      "event_id": "evt-agent-run",
+      "schema_version": 1,
+      "event_type": "agent",
+      "project_id": "JARVIS",
+      "task_id": null,
+      "run_id": null,
+      "source_id": "desktop",
+      "source_version": "fixture-1",
+      "occurred_at": "2026-11-13T16:00:00+00:00",
+      "observed_at": "2026-11-13T16:05:00+00:00",
+      "title": "Agente indicato come attivo",
+      "summary": "Etichetta sintetica. Non entra nel conteggio degli agenti osservati.",
+      "status": "RUNNING",
+      "severity": "normal",
+      "evidence_level": "synthetic",
+      "evidence_ref": "fixture:agent-run-01",
+      "requires_user_action": false,
+      "action_type": "none",
+      "permissions_scope": [
+        "read"
+      ],
+      "is_stale": false,
+      "agent_claim_only": false,
+      "verified_completion": false,
+      "limitations": [
+        "Riga di fixture. Non arriva da un servizio live."
+      ],
+      "next_action": "Nessuna azione dal telefono.",
+      "source_ids": [
+        "desktop"
+      ],
+      "source_status": "online",
+      "display_status": "RUNNING",
+      "_projected": true
+    },
+    {
+      "event_id": "evt-unknown",
+      "schema_version": 1,
+      "event_type": "project_status",
+      "project_id": "NEXUS",
+      "task_id": null,
+      "run_id": null,
+      "source_id": "ledger",
+      "source_version": "fixture-1",
+      "occurred_at": "2026-11-13T15:00:00+00:00",
+      "observed_at": "2026-11-13T15:05:00+00:00",
+      "title": "Stato progetto senza registro",
+      "summary": "Il registro non è osservabile. Lo stato mostrato è UNKNOWN.",
+      "status": "CREATED",
+      "severity": "normal",
+      "evidence_level": "unverified",
+      "evidence_ref": "fixture:ledger-01",
+      "requires_user_action": false,
+      "action_type": "none",
+      "permissions_scope": [
+        "read"
+      ],
+      "is_stale": false,
+      "agent_claim_only": false,
+      "verified_completion": false,
+      "limitations": [
+        "Riga di fixture. Non arriva da un servizio live."
+      ],
+      "next_action": "Nessuna azione dal telefono.",
+      "source_ids": [
+        "ledger"
+      ],
+      "source_status": "UNKNOWN",
+      "display_status": "UNKNOWN",
+      "_projected": true
+    },
+    {
+      "event_id": "evt-opportunity",
+      "schema_version": 1,
+      "event_type": "opportunity",
+      "project_id": "NEXUS",
+      "task_id": null,
+      "run_id": null,
+      "source_id": "reports",
+      "source_version": "fixture-1",
+      "occurred_at": "2026-11-13T14:00:00+00:00",
+      "observed_at": "2026-11-13T14:05:00+00:00",
+      "title": "Opportunita informativa",
+      "summary": "Informazione a bassa priorita. Non richiede una decisione.",
+      "status": "CREATED",
+      "severity": "info",
+      "evidence_level": "synthetic",
+      "evidence_ref": "fixture:opportunity-01",
+      "requires_user_action": false,
+      "action_type": "none",
+      "permissions_scope": [
+        "read"
+      ],
+      "is_stale": false,
+      "agent_claim_only": false,
+      "verified_completion": false,
+      "limitations": [
+        "Riga di fixture. Non arriva da un servizio live."
+      ],
+      "next_action": "Nessuna azione dal telefono.",
+      "source_ids": [
+        "reports"
+      ],
+      "source_status": "online",
+      "display_status": "CREATED",
+      "_projected": true
+    }
+  ],
+  "sources": [
+    {
+      "source_id": "desktop",
+      "status": "online",
+      "version": "fixture-1"
+    },
+    {
+      "source_id": "ledger",
+      "status": "UNKNOWN",
+      "version": "absent"
+    },
+    {
+      "source_id": "queue",
+      "status": "offline",
+      "version": "absent"
+    },
+    {
+      "source_id": "reports",
+      "status": "online",
+      "version": "fixture-1"
+    }
+  ],
+  "generated_at": "2026-11-13T21:00:00+00:00",
+  "today": {
+    "nexus_status": "OFFLINE",
+    "last_verified_at": "2026-11-13T20:30:00+00:00",
+    "last_verified_is_stale": false,
+    "verified_pending_decisions": null,
+    "verified_blocked_tasks": null,
+    "observed_active_agents": null,
+    "verified_critical": null,
+    "synthetic_not_counted": 6,
+    "counts_are_verified_only": true
+  },
+  "widget": {
+    "kind": "widget_preview",
+    "native_widget": false,
+    "nexus_status": "OFFLINE",
+    "last_verified_at": "2026-11-13T20:30:00+00:00",
+    "verified_pending_decisions": null,
+    "verified_blocked_tasks": null,
+    "observed_active_agents": null,
+    "highlights": [
+      {
+        "event_id": "evt-critical",
+        "title": "Controllo di sicurezza fermo",
+        "display_status": "BLOCKED",
+        "evidence_level": "real"
+      },
+      {
+        "event_id": "evt-decision",
+        "title": "Proposta in attesa del proprietario",
+        "display_status": "WAITING_APPROVAL",
+        "evidence_level": "real"
+      },
+      {
+        "event_id": "evt-blocked",
+        "title": "Task bloccata sul rapporto",
+        "display_status": "BLOCKED",
+        "evidence_level": "real"
+      }
+    ],
+    "feed_href": "#timeline",
+    "conversation_href": null,
+    "conversation_note": "La chat testuale è sul computer. Questa anteprima non la apre."
+  },
+  "voice": {
+    "available": false,
+    "note": "La voce non è disponibile. La chat testuale resta sul computer."
+  }
+}

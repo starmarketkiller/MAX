@@ -19,3 +19,4 @@
 | Autonomous project creator | Bloccata | Vietato creare repository, servizi o spese |
 | Knowledge bridge sui 249 | Bloccata | Metadati sì, lettura no |
 | Trading research | Bloccata | Non toccata |
+| Mobile Companion | Prototipo sintetico | Feed locale e PWA su loopback. Nessun dato vivo, nessun iPhone, nessun remoto |
