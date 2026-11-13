@@ -34,6 +34,7 @@ class DesktopSession:
         self.cancel_requested = False
         self._active_closer = None
         self._completed_ids = set()
+        self.stream_reader = None
         self.chat_auth = "not_loaded"
         self.history = self._load_history()
         self.profile.load()

@@ -1,7 +1,6 @@
 """Jarvis window. Tkinter is already part of the installed Python."""
 from __future__ import annotations
 
-import os
 import threading
 import time
 from pathlib import Path
@@ -11,7 +10,7 @@ from tkinter import ttk
 from .gateway_auth import activate_desktop_gateway, explicit_path
 from .profile_store import CATEGORIES
 from .session import SLOW_NOTICE, DesktopSession
-from .stream_client import read_ndjson
+from .stream_client import read_configured_stream
 
 LABELS = {
     "preferences": "Preferenze",
@@ -118,23 +117,17 @@ class JarvisWindow:
         self.send_button.configure(state="disabled")
         self.cancel_button.configure(state="normal")
         self.progress.set(wait_progress(0))
+        self._live = ""
         self._tick_wait()
 
         def work() -> None:
-            if os.environ.get("JARVIS_STREAM_GATEWAY") == "8766":
-                token = os.environ.get("JV25S_SYNTHETIC_TOKEN", "")
-
-                def reader(message, history, is_cancelled):
-                    return read_ndjson("127.0.0.1", 8766, token, message, history, is_cancelled)
-
-                result = self.session.send_stream(text, reader)
-                if result.get("state") == "COMPLETED":
-                    result = {**result, "ok": True, "reply": result.get("text"), "message": result.get("text")}
-                else:
-                    result = {**result, "ok": False, "message": result.get("text") or "Attesa interrotta."}
+            reader = self.session.stream_reader or self._stream_reader()
+            result = self.session.send_stream(text, reader)
+            if result.get("state") == "COMPLETED":
+                result = {**result, "ok": True, "reply": result.get("text"), "message": result.get("text")}
             else:
-                result = self.session.send(text)
-            self.root.after(0, lambda: self._finish(result))
+                result = {**result, "ok": False, "message": result.get("text") or "Attesa interrotta."}
+            self._post(lambda: self._finish(result))
 
         self._worker = threading.Thread(target=work, daemon=True)
         self._worker.start()
@@ -142,8 +135,9 @@ class JarvisWindow:
     def _tick_wait(self) -> None:
         if not self._busy:
             return
-        elapsed = int(time.monotonic() - self._wait_started)
-        self.progress.set(wait_progress(elapsed))
+        if not getattr(self, "_live", ""):
+            elapsed = int(time.monotonic() - self._wait_started)
+            self.progress.set(wait_progress(elapsed))
         self.root.after(1000, self._tick_wait)
 
     def _finish(self, result: dict) -> None:
@@ -159,6 +153,26 @@ class JarvisWindow:
         if not result.get("ok") and result.get("message") and result.get("message") != last:
             self._append("Jarvis", result["message"])
         self.refresh_connection()
+
+    def _stream_reader(self):
+        def reader(message, history, is_cancelled):
+            def on_token(piece: str) -> None:
+                self._live = getattr(self, "_live", "") + piece
+                self._post(lambda p=self._live: self.progress.set(p[-240:]))
+
+            return read_configured_stream(message, history, is_cancelled, on_token=on_token)
+
+        return reader
+
+    def _post(self, callback) -> None:
+        try:
+            self.root.after(0, callback)
+        except RuntimeError:
+            return
+
+    def _live_token(self, piece: str) -> None:
+        self._live = getattr(self, "_live", "") + piece
+        self.progress.set(self._live[-240:])
 
     def cancel(self) -> None:
         self.session.cancel_wait()

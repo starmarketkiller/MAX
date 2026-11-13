@@ -227,13 +227,20 @@ def make_handler(trial: StreamTrial):
     return Handler
 
 
-def serve(port: int, token: str, *, chunk_source=None, log):
-    if port != ONLY_PORT:
-        raise RuntimeError("temporary gateway refuses every port except 8766")
+def port_allowed(port: int, activate_flag: str = "") -> bool:
+    """8766 is the isolated trial port. 8765 opens only with the activation flag."""
+    if port == ONLY_PORT:
+        return True
+    return port == 8765 and activate_flag == "1"
+
+
+def serve(port: int, token: str, *, chunk_source=None, log, activate_flag: str = ""):
+    if not port_allowed(port, activate_flag):
+        raise RuntimeError("gateway refuses this port")
     if len(token) < 32:
         raise RuntimeError("synthetic token is too short")
     server = ThreadingHTTPServer((HOST, port), make_handler(StreamTrial(token, chunk_source=chunk_source, log=log)))
-    log.write("listening 127.0.0.1:8766\n")
+    log.write(f"listening 127.0.0.1:{port}\n")
     log.flush()
     server.serve_forever()
 
@@ -247,7 +254,7 @@ def main():
         return 2
     with open(log_path, "a", encoding="utf-8") as log:
         try:
-            serve(port, token, log=log)
+            serve(port, token, log=log, activate_flag=os.environ.get("NEXUS_STREAM_ACTIVATE", ""))
         except Exception as exc:  # noqa: BLE001
             log.write(f"startup_failed {type(exc).__name__}\n")
             log.flush()

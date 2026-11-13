@@ -99,7 +99,7 @@
       "tests": [
         "test_wait_progress_counts_seconds_without_claiming_a_token"
       ],
-      "evidence": "Wave 03, porta 8766, PID temporaneo 20168 chiuso. Canale desktop in streaming: primo token a 17173 ms, frase completa a 17817 ms. La stessa frase senza streaming, a modello gia usato, e arrivata in 1009 ms. Interruzione client: socket upstream chiuso in 0,17 ms, marcatore di completamento assente. La richiesta successiva ha impiegato 6079 ms: non dimostra che Ollama abbia fermato il campionamento. Deadline 0,05 s: HTTP 504, drained false, stato CANCELLED. PID 7532 invariato. La finestra sulla 8765 non mostra ancora i token.",
+      "evidence": "Wave 04, porta 8766, PID temporaneo 20336 chiuso. Desktop in streaming: primo token a 16491 ms, chiusura a 17760 ms, risposta con Jarvis. Telegram senza canale: Mistral, campo telegram. Interruzione: marcatore done assente, close 0,00013 s. Follow-up 6046 ms: il campionamento di Ollama non e' dimostrato fermo. Il codice desktop del worktree usa la route streaming senza JARVIS_STREAM_GATEWAY. La finestra aperta, PID 2388, e' ancora il build MAX-jv23 e non mostra i token. PID 7532 invariato.",
       "risks": [
         "Un benchmark puo' spostare il modello residente usato dalla porta 8765."
       ],
@@ -690,7 +690,7 @@
       ],
       "pass": "Un utente limitato o una VM impedisce l'accesso al Vault e alla home reale.",
       "tests": [],
-      "evidence": "Lettura Wave 03: account locali gia presenti CodexSandboxOffline e CodexSandboxOnline, non amministratori. Il gruppo CodexSandboxUsers ha ReadAndExecute ereditato sulla radice di MAX, quindi non e un confine. vmcompute e in esecuzione, vmms e WSL assenti, firmware di virtualizzazione spento, RAM circa 19,9 GB e 4 processori logici. Nessun account creato, nessuna ACL cambiata, nessun Aider avviato.",
+      "evidence": "Wave 04 ha riletto le ACL senza aprirle come contenuto. CodexSandboxUsers ha ReadAndExecute ereditato su MAX, sulla cartella vault, sul file .env, su MAX-jv23 e su MAX-wave01. L'account nexus-aider-worker non esiste. Nessuna ACL cambiata, nessuna directory pilota creata, nessun Aider avviato.",
       "risks": [
         "Modificare gli account Windows."
       ],
@@ -868,7 +868,7 @@
       "tests": [
         "JV-20"
       ],
-      "evidence": "Wave 02 piu Wave 03 su fixture temporanee: due processi, un solo claim; lease scaduto dopo kill diventa BLOCKED; review respinta resta ESCALATION_REQUIRED e non promuove il rapporto. Il dispatcher di produzione non e stato avviato.",
+      "evidence": "Wave 04 usa la classe DurableQueueDispatcher su una coda temporanea: review respinta in ESCALATION_REQUIRED, rapporto con digest nel ledger, RUNNING orfano in BLOCKED, stop di emergenza in CANCELLED. Due processi, un solo claim. Il dispatcher di produzione non e stato avviato e task_queue.py non e stato modificato.",
       "risks": [
         "Doppia esecuzione."
       ],
@@ -1553,5 +1553,6 @@
   ],
   "wave01_note": "Aggiornato nel worktree cursor/jv-wave01-1242. La prontezza V1 resta 3/10.",
   "wave02_note": "JV-29, JV-30 e JV-31 non sono stati riassegnati. La prontezza resta 3/10.",
-  "wave03_note": "JV-34, JV-35, JV-36 e JV-37 non alzano la prontezza. Il gateway 8765, PID 7532, non e stato sostituito. JV-29, JV-30 e JV-31 restano le missioni gia assegnate."
+  "wave03_note": "JV-34, JV-35, JV-36 e JV-37 non alzano la prontezza. Il gateway 8765, PID 7532, non e stato sostituito. JV-29, JV-30 e JV-31 restano le missioni gia assegnate.",
+  "wave04_note": "JV-38, JV-39 e JV-40 non alzano la prontezza. Il pacchetto di attivazione streaming e' pronto e il PID 7532 non e' stato sostituito."
 }

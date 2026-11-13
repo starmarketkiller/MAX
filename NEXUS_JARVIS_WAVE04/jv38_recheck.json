@@ -1,0 +1,34 @@
+{
+  "pid_8765_before": 7532,
+  "pid_8765_after": 7532,
+  "command_8765_unchanged": true,
+  "health_8765": 200,
+  "temporary_pid": 20336,
+  "temporary_exit": 1,
+  "unauth_status": 401,
+  "desktop_stream": {
+    "status": 200,
+    "first_token_ms": 16491.4,
+    "total_ms": 17760.1,
+    "text": "{\"token\": \"Sono\", \"done\": false}\n{\"token\": \" qui\", \"done\": false}\n{\"token\": \" per\", \"done\": false}\n{\"token\": \" aiut\", \"done\": false}\n{\"token\": \"arti\", \"done\": false}\n{\"token\": \".\", \"done\": false}\n{\"token\": \"\", \"done\": true, \"state\": \"COMPLETED\", \"partial\": false, \"reply\": \"Sono Jarvis. Il motore locale che scrive le frasi è ministral-3:3b.\"}\n"
+  },
+  "desktop_reply_contains_jarvis": true,
+  "telegram_full": {
+    "status": 200,
+    "total_ms": 9728.9,
+    "text": "{\"ok\": true, \"output\": {\"reply\": \"Sono un assistente di Mistral AI, creato per rispondere alle tue domande direttamente da Telegram.\"}, \"channel\": \"telegram\", \"state\": \"COMPLETED\"}"
+  },
+  "telegram_channel_field": true,
+  "abort": {
+    "first_token_ms": 17442.0,
+    "client_close_ms": 17442.4,
+    "saw_done": false
+  },
+  "follow_up_ms": 6046.5,
+  "short_deadline": "{\"ok\": false, \"error\": \"TIMEOUT\", \"drained\": false, \"upstream_closed\": true, \"state\": \"CANCELLED\"}",
+  "log_has_upstream_close": true,
+  "log_token_absent": true,
+  "ollama_observation": "follow_up_waited",
+  "activated_8765": false,
+  "error": null
+}
