@@ -12,6 +12,7 @@ from .gateway_auth import activate_desktop_gateway, explicit_path
 from .profile_store import CATEGORIES
 from .session import SLOW_NOTICE, DesktopSession
 from .stream_client import read_configured_stream
+from .stream_turn import visible_prefix
 
 LABELS = {
     "preferences": "Preferenze",
@@ -204,9 +205,7 @@ class JarvisWindow:
     def _show_history(self) -> None:
         for item in self.session.history:
             who = "Tu" if item.get("role") == "user" else "Jarvis"
-            text = item.get("text") or ""
-            if item.get("partial"):
-                text = "[interrotta] " + text
+            text = visible_prefix(item) + (item.get("text") or "")
             self._append(who, text)
 
     def _render_notes(self) -> None:

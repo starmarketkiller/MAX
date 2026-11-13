@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 import time
 import uuid
+from datetime import datetime
 from pathlib import Path
 
 from jarvis_v1.awareness.skills import probe_gateway
@@ -15,7 +16,8 @@ from .notifications import NotificationLog
 from .permissions import decide
 from .profile_store import CATEGORIES, ProfileStore
 from .status_view import read_status
-from .stream_turn import settle_turn
+from .reply_quality import qualify_cutoff
+from .stream_turn import public_diag, settle_turn
 
 SLOW_NOTICE = (
     "Sto preparando la risposta sul computer. "
@@ -103,9 +105,9 @@ class DesktopSession:
         if closer is not None:
             closer()
 
-    def commit_turn(self, request_id: str, text: str, status: str) -> dict:
+    def commit_turn(self, request_id: str, text: str, status: str, reason: str | None = None) -> dict:
         settled = settle_turn(self.history, request_id=request_id, text=text, status=status,
-                              completed_ids=self._completed_ids)
+                              completed_ids=self._completed_ids, reason=reason)
         self.history = settled["history"]
         self._completed_ids = settled["completed_ids"]
         if settled["stored"] != "duplicate_ignored":
@@ -143,26 +145,40 @@ class DesktopSession:
         self._active_closer = closer
         prior = [dict(item) for item in self.history]
         self.history.append({"role": "user", "text": cleaned, "request_id": request_id})
+        started = time.monotonic()
         try:
             result = reader(cleaned, prior, is_cancelled)
         finally:
             self._active_closer = None
         partial = result.get("text") if isinstance(result.get("text"), str) else ""
-        if cancelled["value"] or result.get("state") == "CANCELLED":
-            status = "CANCELLED"
-        elif result.get("ok") and partial.strip():
-            status = "COMPLETED"
+        if cancelled["value"]:
+            status, reason = "CANCELLED", "USER_CANCEL"
         else:
-            status = "FAILED"
-            partial = partial or explain(result)
-        settled = self.commit_turn(request_id, partial, status)
-        if status == "FAILED":
-            self.history.append({"role": "assistant", "text": explain(result), "state": "FAILED",
-                                 "partial": False, "request_id": request_id + "-error"})
-            self._save_history()
+            status = result.get("state") or "INTERRUPTED"
+            reason = result.get("reason") or ("MODEL_DONE" if status == "COMPLETED" else "UNKNOWN")
+        if status == "COMPLETED":
+            partial = qualify_cutoff(partial)
+            if not partial.strip():
+                status, reason = "ERROR", "EMPTY_MODEL_RESPONSE"
+        elif not partial.strip():
+            partial = reason
+        settled = self.commit_turn(request_id, partial, status, reason=reason)
+        diag = public_diag({
+            "ts": datetime.now().astimezone().isoformat(timespec="seconds"),
+            "request_id": request_id,
+            "state": status,
+            "reason": reason,
+            "partial": status != "COMPLETED",
+            "elapsed_ms": round((time.monotonic() - started) * 1000, 2),
+            "token_events": result.get("token_events"),
+            "error_class": result.get("error_class"),
+            "reply_chars": len(partial),
+            "text": partial,
+        })
+        self._append_diag("stream_diag.jsonl", diag)
         return {"ok": status == "COMPLETED", "error": None if status == "COMPLETED" else status,
-                "state": settled["state"], "stored": settled["stored"], "request_id": request_id,
-                "text": partial, "history": list(self.history)}
+                "state": settled["state"], "reason": reason, "stored": settled["stored"],
+                "request_id": request_id, "text": partial, "history": list(self.history)}
 
     def engage_stop(self) -> str:
         self.emergency_stop = True
@@ -267,6 +283,11 @@ class DesktopSession:
     def _save_history(self) -> None:
         self.history_path.write_text(json.dumps(self.history, ensure_ascii=False, indent=2),
                                      encoding="utf-8")
+
+    def _append_diag(self, name: str, item: dict) -> None:
+        path = self.home / name
+        with path.open("a", encoding="utf-8") as handle:
+            handle.write(json.dumps(public_diag(item), ensure_ascii=True) + "\n")
 
     def _append_json(self, name: str, item: dict) -> None:
         path = self.home / name
