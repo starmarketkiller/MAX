@@ -10,6 +10,7 @@ from jarvis_v1.awareness.skills import probe_gateway
 from jarvis_v1.local_chat_cli import append_diag, diag_record, explain
 from jarvis_v1.ministral_chat import ask_mistral_direct
 
+from .gateway_auth import AUTH_MESSAGE
 from .notifications import NotificationLog
 from .permissions import decide
 from .profile_store import CATEGORIES, ProfileStore
@@ -37,6 +38,7 @@ class DesktopSession:
         self.ask = ask
         self.emergency_stop = False
         self.cancel_requested = False
+        self.chat_auth = "not_loaded"
         self.history = self._load_history()
         self.profile.load()
 
@@ -46,16 +48,20 @@ class DesktopSession:
         elapsed_ms = round((time.monotonic() - started) * 1000, 2)
         reachable = bool(health.get("reachable"))
         ollama = health.get("ollama_reachable")
+        authenticated = self.chat_auth == "ready"
+        auth_text = AUTH_MESSAGE.get(self.chat_auth, AUTH_MESSAGE["not_loaded"])
         if not reachable:
-            label = "Gateway non raggiungibile"
+            label = "Gateway non raggiungibile. " + auth_text
+        elif not authenticated:
+            label = "Gateway raggiungibile, " + auth_text[0].lower() + auth_text[1:]
         elif ollama is False:
-            label = "Ollama non raggiungibile"
+            label = "Chat autenticata, Ollama non raggiungibile"
         elif ollama is True:
-            label = "Collegato al computer"
+            label = "Chat pronta"
         else:
-            label = "Gateway raggiungibile, Ollama UNKNOWN"
+            label = "Chat autenticata, Ollama sconosciuto"
         return {"label": label, "reachable": reachable, "ollama_reachable": ollama,
-                "connect_ms": elapsed_ms}
+                "chat_authenticated": authenticated, "connect_ms": elapsed_ms}
 
     def send(self, text: str, *, timeout: float | None = None) -> dict:
         if self.emergency_stop:

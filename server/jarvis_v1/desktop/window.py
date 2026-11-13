@@ -7,8 +7,7 @@ from pathlib import Path
 import tkinter as tk
 from tkinter import ttk
 
-from jarvis_v1.local_chat_cli import load_local_gateway_env
-
+from .gateway_auth import activate_desktop_gateway, explicit_path
 from .profile_store import CATEGORIES
 from .session import SLOW_NOTICE, DesktopSession
 
@@ -185,7 +184,8 @@ class JarvisWindow:
         self.root.mainloop()
 
 
-def main() -> None:
-    load_local_gateway_env()
+def main(argv: list[str] | None = None) -> None:
     session = DesktopSession(default_home(), default_repo())
+    auth = activate_desktop_gateway(session.repo_root, explicit=explicit_path(argv))
+    session.chat_auth = auth["status"]
     JarvisWindow(session).run()
