@@ -1,0 +1,191 @@
+"""Jarvis window. Tkinter is already part of the installed Python."""
+from __future__ import annotations
+
+import os
+import threading
+from pathlib import Path
+import tkinter as tk
+from tkinter import ttk
+
+from jarvis_v1.local_chat_cli import load_local_gateway_env
+
+from .profile_store import CATEGORIES
+from .session import SLOW_NOTICE, DesktopSession
+
+LABELS = {
+    "preferences": "Preferenze",
+    "goals": "Obiettivi",
+    "tools": "Strumenti",
+    "projects": "Progetti",
+}
+
+
+def default_home() -> Path:
+    root = os.environ.get("LOCALAPPDATA") or str(Path.home())
+    return Path(root) / "NEXUS" / "jarvis-desktop"
+
+
+def default_repo() -> Path:
+    return Path(__file__).resolve().parents[3]
+
+
+class JarvisWindow:
+    def __init__(self, session: DesktopSession):
+        self.session = session
+        self.root = tk.Tk()
+        self.root.title("Jarvis")
+        self.root.geometry("760x640")
+        self._busy = False
+        self._worker = None
+        self.status = tk.StringVar(value="Controllo il collegamento…")
+        self.progress = tk.StringVar(value="")
+        self._build()
+        self.root.protocol("WM_DELETE_WINDOW", self.close)
+        self.refresh_connection()
+        self._show_history()
+
+    def _build(self) -> None:
+        bar = ttk.Frame(self.root, padding=8)
+        bar.pack(fill="x")
+        ttk.Label(bar, textvariable=self.status).pack(side="left")
+        ttk.Button(bar, text="Stop di emergenza", command=self._stop).pack(side="right")
+        book = ttk.Notebook(self.root)
+        book.pack(fill="both", expand=True, padx=8, pady=4)
+        self.chat = ttk.Frame(book, padding=8)
+        self.state = ttk.Frame(book, padding=8)
+        self.profile_tab = ttk.Frame(book, padding=8)
+        self.notes = ttk.Frame(book, padding=8)
+        book.add(self.chat, text="Conversazione")
+        book.add(self.state, text="Stato")
+        book.add(self.profile_tab, text="Profilo")
+        book.add(self.notes, text="Notifiche")
+        self.transcript = tk.Text(self.chat, wrap="word", height=22, state="disabled")
+        self.transcript.pack(fill="both", expand=True)
+        self.entry = tk.Text(self.chat, wrap="word", height=4)
+        self.entry.pack(fill="x", pady=6)
+        actions = ttk.Frame(self.chat)
+        actions.pack(fill="x")
+        self.send_button = ttk.Button(actions, text="Invia", command=self.send)
+        self.send_button.pack(side="left")
+        self.cancel_button = ttk.Button(actions, text="Interrompi l'attesa", command=self.cancel,
+                                        state="disabled")
+        self.cancel_button.pack(side="left", padx=6)
+        ttk.Label(self.chat, textvariable=self.progress, wraplength=700).pack(anchor="w", pady=4)
+        self.state_text = tk.Text(self.state, wrap="word", state="disabled")
+        self.state_text.pack(fill="both", expand=True)
+        ttk.Button(self.state, text="Aggiorna stato", command=self.show_status).pack(anchor="w", pady=6)
+        self.fields = {}
+        profile = self.session.profile.load()
+        for name in CATEGORIES:
+            ttk.Label(self.profile_tab, text=LABELS[name]).pack(anchor="w")
+            box = tk.Text(self.profile_tab, height=3, wrap="word")
+            value = (profile["categories"][name].get("value") or "")
+            unknown = profile["categories"][name].get("verification") == "UNKNOWN"
+            if unknown:
+                box.insert("1.0", "")
+            else:
+                box.insert("1.0", value)
+            box.pack(fill="x", pady=2)
+            self.fields[name] = box
+            ttk.Button(self.profile_tab, text=f"Salva {LABELS[name].lower()}",
+                       command=lambda category=name: self.save_category(category)).pack(anchor="w")
+        ttk.Label(self.profile_tab,
+                  text="I campi vuoti restano UNKNOWN. La chat non li compila.").pack(anchor="w", pady=6)
+        self.note_text = tk.Text(self.notes, wrap="word", state="disabled")
+        self.note_text.pack(fill="both", expand=True)
+        ttk.Label(self.notes, text="Le notifiche iPhone sono spente. Nessun collegamento remoto.").pack(anchor="w")
+        self._render_notes()
+
+    def refresh_connection(self) -> None:
+        info = self.session.connection()
+        self.status.set(info["label"])
+
+    def send(self) -> None:
+        text = self.entry.get("1.0", "end").strip()
+        if self._busy:
+            return
+        self.entry.delete("1.0", "end")
+        self._busy = True
+        self.send_button.configure(state="disabled")
+        self.cancel_button.configure(state="normal")
+        self.progress.set(SLOW_NOTICE)
+
+        def work() -> None:
+            result = self.session.send(text)
+            self.root.after(0, lambda: self._finish(result))
+
+        self._worker = threading.Thread(target=work, daemon=True)
+        self._worker.start()
+
+    def _finish(self, result: dict) -> None:
+        self._busy = False
+        self.send_button.configure(state="normal")
+        self.cancel_button.configure(state="disabled")
+        self.progress.set("")
+        self.transcript.configure(state="normal")
+        self.transcript.delete("1.0", "end")
+        self.transcript.configure(state="disabled")
+        self._show_history()
+        last = self.session.history[-1]["text"] if self.session.history else ""
+        if not result.get("ok") and result.get("message") and result.get("message") != last:
+            self._append("Jarvis", result["message"])
+        self.refresh_connection()
+
+    def cancel(self) -> None:
+        self.session.cancel_wait()
+        self.progress.set("Interrompo l'attesa in questa finestra. La richiesta già partita può finire da sola.")
+
+    def _stop(self) -> None:
+        message = self.session.engage_stop()
+        self.progress.set(message)
+        self._render_notes()
+
+    def show_status(self) -> None:
+        text = self.session.status_text()
+        self.state_text.configure(state="normal")
+        self.state_text.delete("1.0", "end")
+        self.state_text.insert("1.0", text)
+        self.state_text.configure(state="disabled")
+
+    def save_category(self, category: str) -> None:
+        value = self.fields[category].get("1.0", "end")
+        self.session.perform("update_confirmed_preference", explicit=True,
+                             payload={"category": category, "value": value})
+
+    def _show_history(self) -> None:
+        for item in self.session.history:
+            who = "Tu" if item.get("role") == "user" else "Jarvis"
+            self._append(who, item.get("text") or "")
+
+    def _render_notes(self) -> None:
+        lines = []
+        for item in self.session.notifications.entries():
+            lines.append(f"{item.get('title')}: {item.get('body')}")
+        if not lines:
+            lines.append("Nessuna notifica locale.")
+        lines.append("")
+        lines.append("Windows non mostra queste notifiche in questa versione.")
+        lines.append("iPhone: disabilitato.")
+        self.note_text.configure(state="normal")
+        self.note_text.delete("1.0", "end")
+        self.note_text.insert("1.0", "\n".join(lines))
+        self.note_text.configure(state="disabled")
+
+    def _append(self, who: str, text: str) -> None:
+        self.transcript.configure(state="normal")
+        self.transcript.insert("end", f"{who}\n{text}\n\n")
+        self.transcript.configure(state="disabled")
+        self.transcript.see("end")
+
+    def close(self) -> None:
+        self.session._save_history()
+        self.root.destroy()
+
+    def run(self) -> None:
+        self.root.mainloop()
+
+
+def main() -> None:
+    load_local_gateway_env()
+    session = DesktopSession(default_home(), default_repo())
+    JarvisWindow(session).run()

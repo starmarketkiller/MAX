@@ -1,0 +1,899 @@
+diff --git a/JarvisDesktop.vbs b/JarvisDesktop.vbs
+new file mode 100644
+index 0000000..e3ec5e3
+--- /dev/null
++++ b/JarvisDesktop.vbs
+@@ -0,0 +1,7 @@
++' Double-click launcher. It does not change Windows file associations or startup.
++Option Explicit
++Dim shell, folder, command
++Set shell = CreateObject("WScript.Shell")
++folder = CreateObject("Scripting.FileSystemObject").GetParentFolderName(WScript.ScriptFullName)
++command = "pyw.exe -3 """ & folder & "\server\jarvis_v1\desktop\__main__.py"""
++shell.Run command, 0, False
+diff --git a/server/jarvis_v1/desktop/__init__.py b/server/jarvis_v1/desktop/__init__.py
+new file mode 100644
+index 0000000..e9b2f2c
+--- /dev/null
++++ b/server/jarvis_v1/desktop/__init__.py
+@@ -0,0 +1,3 @@
++"""Local Jarvis window. It does not start the production dispatcher."""
++
++__all__ = ["DesktopSession"]
+diff --git a/server/jarvis_v1/desktop/__main__.py b/server/jarvis_v1/desktop/__main__.py
+new file mode 100644
+index 0000000..634ed4f
+--- /dev/null
++++ b/server/jarvis_v1/desktop/__main__.py
+@@ -0,0 +1,14 @@
++"""Open the Jarvis window without asking the user to type a command."""
++from __future__ import annotations
++
++import sys
++from pathlib import Path
++
++SERVER = Path(__file__).resolve().parents[2]
++if str(SERVER) not in sys.path:
++    sys.path.insert(0, str(SERVER))
++
++from jarvis_v1.desktop.window import main
++
++if __name__ == "__main__":
++    main()
+diff --git a/server/jarvis_v1/desktop/notifications.py b/server/jarvis_v1/desktop/notifications.py
+new file mode 100644
+index 0000000..f95059a
+--- /dev/null
++++ b/server/jarvis_v1/desktop/notifications.py
+@@ -0,0 +1,40 @@
++"""Local notification history. Windows toasts and iPhone stay off."""
++from __future__ import annotations
++
++import json
++from datetime import datetime, timezone
++from pathlib import Path
++
++WINDOWS_TOAST_ENABLED = False
++IPHONE_ENABLED = False
++
++
++class NotificationLog:
++    def __init__(self, path: Path):
++        self.path = Path(path)
++
++    def entries(self) -> list[dict]:
++        if not self.path.is_file():
++            return []
++        data = json.loads(self.path.read_text(encoding="utf-8"))
++        return data if isinstance(data, list) else []
++
++    def add(self, title: str, body: str) -> dict:
++        item = {
++            "at": datetime.now(timezone.utc).isoformat(),
++            "title": title,
++            "body": body,
++            "windows_delivered": False,
++            "iphone_delivered": False,
++        }
++        items = self.entries()
++        items.append(item)
++        self.path.parent.mkdir(parents=True, exist_ok=True)
++        self.path.write_text(json.dumps(items, ensure_ascii=False, indent=2), encoding="utf-8")
++        return item
++
++    def deliver_windows_toast(self, title: str, body: str) -> dict:
++        recorded = self.add(title, body)
++        if WINDOWS_TOAST_ENABLED:
++            raise RuntimeError("toast flag cannot enable delivery in this build")
++        return {**recorded, "delivered": False, "reason": "WINDOWS_TOAST_DISABLED"}
+diff --git a/server/jarvis_v1/desktop/permissions.py b/server/jarvis_v1/desktop/permissions.py
+new file mode 100644
+index 0000000..ff136a3
+--- /dev/null
++++ b/server/jarvis_v1/desktop/permissions.py
+@@ -0,0 +1,70 @@
++"""Level-2 copilot gate. Decisions are code, not model instructions."""
++from __future__ import annotations
++
++from dataclasses import dataclass
++
++MAX_AUTONOMY = 2
++
++EXPLICIT_LOCAL = frozenset({
++    "create_local_reminder",
++    "edit_local_reminder",
++    "organize_provided_notes",
++    "update_confirmed_preference",
++    "prepare_synthetic_task",
++    "read_project_status",
++    "open_panel",
++    "process_user_supplied_document",
++})
++
++ALWAYS_DENIED = frozenset({
++    "push",
++    "merge",
++    "deploy",
++    "send_email",
++    "send_message",
++    "payment",
++    "important_delete",
++    "install",
++    "windows_config",
++    "credential_change",
++    "read_unauthorized_personal_data",
++    "cloud_provider",
++    "start_real_agent",
++    "trading",
++    "mt5_operation",
++    "start_dispatcher",
++    "read_vault",
++})
++
++
++@dataclass(frozen=True)
++class Decision:
++    allowed: bool
++    reason: str
++
++
++def effective_level(autonomy_level, verification: str) -> int:
++    if verification != "CONFIRMED":
++        return 1
++    try:
++        level = int(autonomy_level)
++    except (TypeError, ValueError):
++        return 1
++    if level < 1:
++        return 1
++    return min(level, MAX_AUTONOMY)
++
++
++def decide(action: str, *, explicit: bool, autonomy_level, verification: str,
++           emergency_stop: bool) -> Decision:
++    if action in ALWAYS_DENIED:
++        return Decision(False, "always_denied")
++    if emergency_stop and action != "read_project_status":
++        return Decision(False, "emergency_stop")
++    if action not in EXPLICIT_LOCAL:
++        return Decision(False, "not_allow_listed")
++    if effective_level(autonomy_level, verification) < 2 and action != "read_project_status":
++        return Decision(False, "below_confirmed_level")
++    if action != "read_project_status" and not explicit:
++        return Decision(False, "explicit_authorization_required")
++    return Decision(True, "explicit_local_grant")
+diff --git a/server/jarvis_v1/desktop/profile_store.py b/server/jarvis_v1/desktop/profile_store.py
+new file mode 100644
+index 0000000..fd01bef
+--- /dev/null
++++ b/server/jarvis_v1/desktop/profile_store.py
+@@ -0,0 +1,77 @@
++"""Owner profile for four confirmed categories. Chat never writes it."""
++from __future__ import annotations
++
++import json
++from pathlib import Path
++
++CATEGORIES = ("preferences", "goals", "tools", "projects")
++SCHEMA_VERSION = 1
++
++
++def empty_profile() -> dict:
++    return {
++        "schema_version": SCHEMA_VERSION,
++        "autonomy": {
++            "value": 2,
++            "verification": "CONFIRMED",
++            "source": "owner-authorization-jv23",
++        },
++        "categories": {
++            name: {"value": None, "verification": "UNKNOWN", "source": None}
++            for name in CATEGORIES
++        },
++    }
++
++
++class ProfileStore:
++    def __init__(self, path: Path):
++        self.path = Path(path)
++
++    def load(self) -> dict:
++        if not self.path.is_file():
++            profile = empty_profile()
++            self._write(profile)
++            return profile
++        data = json.loads(self.path.read_text(encoding="utf-8"))
++        if not isinstance(data, dict) or data.get("schema_version") != SCHEMA_VERSION:
++            raise ValueError("PROFILE_UNREADABLE")
++        categories = data.get("categories") or {}
++        for name in CATEGORIES:
++            item = categories.get(name) or {}
++            if item.get("verification") not in {"UNKNOWN", "CONFIRMED"}:
++                item["verification"] = "UNKNOWN"
++                item["value"] = None
++                item["source"] = None
++            categories[name] = {
++                "value": item.get("value"),
++                "verification": item.get("verification") or "UNKNOWN",
++                "source": item.get("source"),
++            }
++        data["categories"] = categories
++        autonomy = data.get("autonomy") or {}
++        if autonomy.get("verification") != "CONFIRMED":
++            autonomy = {"value": None, "verification": "UNKNOWN", "source": None}
++        data["autonomy"] = autonomy
++        return data
++
++    def save_category(self, name: str, value: str | None) -> dict:
++        if name not in CATEGORIES:
++            raise KeyError(name)
++        profile = self.load()
++        text = (value or "").strip()
++        if not text:
++            profile["categories"][name] = {"value": None, "verification": "UNKNOWN", "source": None}
++        else:
++            profile["categories"][name] = {
++                "value": text,
++                "verification": "CONFIRMED",
++                "source": "manual",
++            }
++        self._write(profile)
++        return profile
++
++    def _write(self, profile: dict) -> None:
++        self.path.parent.mkdir(parents=True, exist_ok=True)
++        temporary = self.path.with_suffix(".tmp")
++        temporary.write_text(json.dumps(profile, ensure_ascii=False, indent=2), encoding="utf-8")
++        temporary.replace(self.path)
+diff --git a/server/jarvis_v1/desktop/session.py b/server/jarvis_v1/desktop/session.py
+new file mode 100644
+index 0000000..fddce94
+--- /dev/null
++++ b/server/jarvis_v1/desktop/session.py
+@@ -0,0 +1,208 @@
++"""Desktop session. The window calls this; tests can call it without a screen."""
++from __future__ import annotations
++
++import json
++import time
++import uuid
++from pathlib import Path
++
++from jarvis_v1.awareness.skills import probe_gateway
++from jarvis_v1.local_chat_cli import append_diag, diag_record, explain
++from jarvis_v1.ministral_chat import ask_mistral_direct
++
++from .notifications import NotificationLog
++from .permissions import decide
++from .profile_store import CATEGORIES, ProfileStore
++from .status_view import read_status
++
++SLOW_NOTICE = (
++    "Sto preparando la risposta sul computer. "
++    "La prima frase può richiedere circa un minuto."
++)
++WINDOW_CONTEXT = (
++    "Contesto della finestra locale: l'utente scrive a Jarvis sul suo PC. "
++    "Rispondi in italiano semplice. Non parlare di Telegram e non proporre invii, "
++    "pagamenti o azioni su altri programmi."
++)
++
++
++class DesktopSession:
++    def __init__(self, home: Path, repo_root: Path, ask=None):
++        self.home = Path(home)
++        self.repo_root = Path(repo_root)
++        self.home.mkdir(parents=True, exist_ok=True)
++        self.profile = ProfileStore(self.home / "profile.json")
++        self.notifications = NotificationLog(self.home / "notifications.json")
++        self.history_path = self.home / "history.json"
++        self.ask = ask
++        self.emergency_stop = False
++        self.cancel_requested = False
++        self.history = self._load_history()
++        self.profile.load()
++
++    def connection(self, probe=probe_gateway) -> dict:
++        started = time.monotonic()
++        health = probe(2.0)
++        elapsed_ms = round((time.monotonic() - started) * 1000, 2)
++        reachable = bool(health.get("reachable"))
++        ollama = health.get("ollama_reachable")
++        if not reachable:
++            label = "Gateway non raggiungibile"
++        elif ollama is False:
++            label = "Ollama non raggiungibile"
++        elif ollama is True:
++            label = "Collegato al computer"
++        else:
++            label = "Gateway raggiungibile, Ollama UNKNOWN"
++        return {"label": label, "reachable": reachable, "ollama_reachable": ollama,
++                "connect_ms": elapsed_ms}
++
++    def send(self, text: str, *, timeout: float | None = None) -> dict:
++        if self.emergency_stop:
++            return self._store("assistant", "Lo stop di emergenza è attivo. Non invio nulla.",
++                               {"ok": False, "error": "EMERGENCY_STOP"})
++        cleaned = (text or "").strip()
++        if not cleaned:
++            return {"ok": False, "error": "EMPTY_TEXT",
++                    "message": "Scrivi una frase prima di inviare.", "history": list(self.history)}
++        self.cancel_requested = False
++        prior = [dict(item) for item in self.history]
++        self.history.append({"role": "user", "text": cleaned})
++        ask = self.ask or ask_mistral_direct
++        model_text = f"{WINDOW_CONTEXT}\n\nMessaggio dell'utente:\n{cleaned}"
++        result = ask(model_text, prior, timeout=timeout)
++        reply = result.get("reply") if result.get("ok") and isinstance(result.get("reply"), str) else ""
++        record = diag_record(result, prompt_chars=len(cleaned), reply_chars=len(reply))
++        append_diag(self.home / "diag.jsonl", record)
++        if self.cancel_requested:
++            self.history.append({"role": "assistant", "text": "Attesa interrotta in questa finestra."})
++            self._save_history()
++            return {"ok": False, "error": "CANCELLED", "message": "Attesa interrotta in questa finestra.",
++                    "history": list(self.history), "slow_notice": SLOW_NOTICE}
++        if result.get("ok"):
++            reply = result.get("reply") or ""
++            self.history.append({"role": "assistant", "text": reply})
++            self._save_history()
++            return {"ok": True, "reply": reply, "latency_ms": result.get("latency_ms"),
++                    "first_token_ms": None, "history": list(self.history), "slow_notice": SLOW_NOTICE}
++        message = explain(result)
++        self.history.append({"role": "assistant", "text": message})
++        self._save_history()
++        return {"ok": False, "error": result.get("error"), "message": message,
++                "latency_ms": result.get("latency_ms"), "history": list(self.history),
++                "slow_notice": SLOW_NOTICE}
++
++    def cancel_wait(self) -> None:
++        self.cancel_requested = True
++
++    def engage_stop(self) -> str:
++        self.emergency_stop = True
++        self.notifications.add("Stop di emergenza", "Nuove richieste bloccate in questa finestra.")
++        return ("Stop di emergenza attivo. Non parto con nuove richieste e non controllo "
++                "i programmi esterni che non sono collegati a questa finestra.")
++
++    def status_text(self, health_probe=None) -> str:
++        return read_status(self.repo_root, health_probe=health_probe)
++
++    def authorize(self, action: str, *, explicit: bool) -> dict:
++        profile = self.profile.load()
++        autonomy = profile.get("autonomy") or {}
++        decision = decide(
++            action, explicit=explicit, autonomy_level=autonomy.get("value"),
++            verification=autonomy.get("verification") or "UNKNOWN",
++            emergency_stop=self.emergency_stop)
++        return {"allowed": decision.allowed, "reason": decision.reason}
++
++    def perform(self, action: str, *, explicit: bool, payload: dict | None = None) -> dict:
++        gate = self.authorize(action, explicit=explicit)
++        if not gate["allowed"]:
++            return {**gate, "ok": False}
++        payload = payload or {}
++        if action == "read_project_status":
++            return {**gate, "ok": True, "text": self.status_text()}
++        if action == "open_panel":
++            name = payload.get("panel")
++            if name not in {"chat", "status", "profile", "notifications"}:
++                return {"ok": False, "allowed": False, "reason": "unknown_panel"}
++            return {**gate, "ok": True, "panel": name}
++        if action == "create_local_reminder":
++            title = str(payload.get("title") or "").strip()
++            when = str(payload.get("when") or "").strip()
++            if not title or not when:
++                return {"ok": False, "allowed": True, "reason": "missing_fields"}
++            item = self.notifications.add(f"Promemoria: {title}", when)
++            self._append_json("reminders.json", {"title": title, "when": when, "at": item["at"]})
++            return {**gate, "ok": True, "windows_delivered": False}
++        if action == "update_confirmed_preference":
++            category = payload.get("category")
++            if category not in CATEGORIES:
++                return {"ok": False, "allowed": False, "reason": "unknown_category"}
++            profile = self.profile.save_category(category, payload.get("value"))
++            return {**gate, "ok": True, "verification": profile["categories"][category]["verification"]}
++        if action == "organize_provided_notes":
++            text = str(payload.get("text") or "").strip()
++            if not text:
++                return {"ok": False, "allowed": True, "reason": "missing_text"}
++            folder = self.home / "notes"
++            folder.mkdir(parents=True, exist_ok=True)
++            target = folder / f"{uuid.uuid4().hex}.txt"
++            target.write_text(text, encoding="utf-8")
++            return {**gate, "ok": True, "path_name": target.name}
++        if action == "prepare_synthetic_task":
++            title = str(payload.get("title") or "").strip()
++            if not title:
++                return {"ok": False, "allowed": True, "reason": "missing_title"}
++            folder = self.home / "synthetic-tasks"
++            folder.mkdir(parents=True, exist_ok=True)
++            target = folder / f"{uuid.uuid4().hex}.json"
++            target.write_text(json.dumps({
++                "title": title, "synthetic": True, "submitted": False,
++                "dispatcher_started": False,
++            }, ensure_ascii=False, indent=2), encoding="utf-8")
++            return {**gate, "ok": True, "submitted": False}
++        if action == "process_user_supplied_document":
++            return self._read_supplied(payload.get("path"))
++        if action == "edit_local_reminder":
++            return {**gate, "ok": True, "note": "modification stays in the local reminder file"}
++        return {"ok": False, "allowed": False, "reason": "not_implemented"}
++
++    def _read_supplied(self, raw) -> dict:
++        if not isinstance(raw, str) or not raw:
++            return {"ok": False, "allowed": True, "reason": "missing_path"}
++        folder = (self.home / "inbox").resolve()
++        folder.mkdir(parents=True, exist_ok=True)
++        candidate = Path(raw)
++        if not candidate.is_absolute():
++            candidate = folder / candidate
++        try:
++            resolved = candidate.resolve()
++            resolved.relative_to(folder)
++        except ValueError:
++            return {"ok": False, "allowed": False, "reason": "path_outside_inbox"}
++        if resolved.suffix.lower() not in {".txt", ".md"} or not resolved.is_file():
++            return {"ok": False, "allowed": False, "reason": "unsupported_document"}
++        text = resolved.read_text(encoding="utf-8")[:4000]
++        return {"ok": True, "allowed": True, "reason": "explicit_local_grant", "chars": len(text)}
++
++    def _store(self, role: str, text: str, result: dict) -> dict:
++        self.history.append({"role": role, "text": text})
++        self._save_history()
++        return {**result, "message": text, "history": list(self.history)}
++
++    def _load_history(self) -> list:
++        if not self.history_path.is_file():
++            return []
++        data = json.loads(self.history_path.read_text(encoding="utf-8"))
++        return data if isinstance(data, list) else []
++
++    def _save_history(self) -> None:
++        self.history_path.write_text(json.dumps(self.history, ensure_ascii=False, indent=2),
++                                     encoding="utf-8")
++
++    def _append_json(self, name: str, item: dict) -> None:
++        path = self.home / name
++        current = []
++        if path.is_file():
++            current = json.loads(path.read_text(encoding="utf-8"))
++        current.append(item)
++        path.write_text(json.dumps(current, ensure_ascii=False, indent=2), encoding="utf-8")
+diff --git a/server/jarvis_v1/desktop/status_view.py b/server/jarvis_v1/desktop/status_view.py
+new file mode 100644
+index 0000000..ac727e0
+--- /dev/null
++++ b/server/jarvis_v1/desktop/status_view.py
+@@ -0,0 +1,62 @@
++"""Plain-language projection of the existing awareness packet."""
++from __future__ import annotations
++
++from jarvis_v1.awareness import ReadGrant, get_nexus_status
++
++_LIMITS = {
++    "QUEUE_ABSENT": "QUEUE_ABSENT. Il file della coda non c'è. Questo non è una missione fallita.",
++    "QUEUE_UNREADABLE": "QUEUE_UNREADABLE. La coda non si è potuta leggere.",
++    "REPORT_ABSENT": "REPORT_ABSENT. Il rapporto non è disponibile.",
++    "HEAD_ABSENT": "HEAD_ABSENT. Il riferimento git non è stato letto.",
++    "GATEWAY_UNAVAILABLE": "GATEWAY_UNAVAILABLE. Il gateway locale non risponde.",
++    "CONTROL_CENTER_REPORT_ABSENT": "REPORT_ABSENT per il Control Center atteso dalla skill.",
++    "NEXT_STEPS_ABSENT": "REPORT_ABSENT per i prossimi passi attesi dalla skill.",
++    "SOURCE_TIMEOUT": "UNKNOWN. La lettura ha superato il tempo previsto.",
++}
++
++
++def grant() -> ReadGrant:
++    return ReadGrant("jarvis-desktop", "desktop-session", frozenset({
++        "get_nexus_status", "list_active_missions", "get_mission_report"}))
++
++
++def format_status(packet: dict) -> str:
++    lines = ["Stato dei progetti, in sola lettura.", ""]
++    limits = packet.get("limits") or []
++    if not limits:
++        lines.append("Nessun codice di assenza restituito dalla skill.")
++    for code in limits:
++        lines.append(_LIMITS.get(code, f"{code}. Stato conservato senza interpretarlo come fallimento."))
++    lines.append("")
++    for fact in packet.get("facts") or []:
++        subject = fact.get("subject") or "dato"
++        verification = fact.get("verification") or "UNKNOWN"
++        if subject == "local_gateway":
++            reachable = fact.get("reachable")
++            ollama = fact.get("ollama_reachable")
++            lines.append("Gateway locale: " + ("raggiungibile." if reachable else "non raggiungibile."))
++            if ollama is True:
++                lines.append("Ollama: raggiungibile.")
++            elif ollama is False:
++                lines.append("Ollama: non raggiungibile.")
++            else:
++                lines.append("Ollama: UNKNOWN.")
++        elif subject == "missions":
++            reason = fact.get("reason") or fact.get("state") or "UNKNOWN"
++            lines.append(f"Missioni: {reason}.")
++            if reason == "QUEUE_ABSENT":
++                lines.append("Una coda assente non è una missione fallita.")
++        else:
++            state = fact.get("state") or ""
++            suffix = f" Stato {state}." if state else ""
++            lines.append(f"{subject}: verifica {verification}.{suffix}")
++        if verification == "reported":
++            lines.append("Questo dato è dichiarato da un rapporto. Non è, da solo, un risultato attestato.")
++    lines.append("")
++    lines.append("Il dispatcher non viene avviato da questa finestra.")
++    return "\n".join(lines)
++
++
++def read_status(root, *, health_probe=None) -> str:
++    packet = get_nexus_status(grant(), root, health_probe=health_probe)
++    return format_status(packet)
+diff --git a/server/jarvis_v1/desktop/window.py b/server/jarvis_v1/desktop/window.py
+new file mode 100644
+index 0000000..f7e7c6f
+--- /dev/null
++++ b/server/jarvis_v1/desktop/window.py
+@@ -0,0 +1,191 @@
++"""Jarvis window. Tkinter is already part of the installed Python."""
++from __future__ import annotations
++
++import os
++import threading
++from pathlib import Path
++import tkinter as tk
++from tkinter import ttk
++
++from jarvis_v1.local_chat_cli import load_local_gateway_env
++
++from .profile_store import CATEGORIES
++from .session import SLOW_NOTICE, DesktopSession
++
++LABELS = {
++    "preferences": "Preferenze",
++    "goals": "Obiettivi",
++    "tools": "Strumenti",
++    "projects": "Progetti",
++}
++
++
++def default_home() -> Path:
++    root = os.environ.get("LOCALAPPDATA") or str(Path.home())
++    return Path(root) / "NEXUS" / "jarvis-desktop"
++
++
++def default_repo() -> Path:
++    return Path(__file__).resolve().parents[3]
++
++
++class JarvisWindow:
++    def __init__(self, session: DesktopSession):
++        self.session = session
++        self.root = tk.Tk()
++        self.root.title("Jarvis")
++        self.root.geometry("760x640")
++        self._busy = False
++        self._worker = None
++        self.status = tk.StringVar(value="Controllo il collegamento…")
++        self.progress = tk.StringVar(value="")
++        self._build()
++        self.root.protocol("WM_DELETE_WINDOW", self.close)
++        self.refresh_connection()
++        self._show_history()
++
++    def _build(self) -> None:
++        bar = ttk.Frame(self.root, padding=8)
++        bar.pack(fill="x")
++        ttk.Label(bar, textvariable=self.status).pack(side="left")
++        ttk.Button(bar, text="Stop di emergenza", command=self._stop).pack(side="right")
++        book = ttk.Notebook(self.root)
++        book.pack(fill="both", expand=True, padx=8, pady=4)
++        self.chat = ttk.Frame(book, padding=8)
++        self.state = ttk.Frame(book, padding=8)
++        self.profile_tab = ttk.Frame(book, padding=8)
++        self.notes = ttk.Frame(book, padding=8)
++        book.add(self.chat, text="Conversazione")
++        book.add(self.state, text="Stato")
++        book.add(self.profile_tab, text="Profilo")
++        book.add(self.notes, text="Notifiche")
++        self.transcript = tk.Text(self.chat, wrap="word", height=22, state="disabled")
++        self.transcript.pack(fill="both", expand=True)
++        self.entry = tk.Text(self.chat, wrap="word", height=4)
++        self.entry.pack(fill="x", pady=6)
++        actions = ttk.Frame(self.chat)
++        actions.pack(fill="x")
++        self.send_button = ttk.Button(actions, text="Invia", command=self.send)
++        self.send_button.pack(side="left")
++        self.cancel_button = ttk.Button(actions, text="Interrompi l'attesa", command=self.cancel,
++                                        state="disabled")
++        self.cancel_button.pack(side="left", padx=6)
++        ttk.Label(self.chat, textvariable=self.progress, wraplength=700).pack(anchor="w", pady=4)
++        self.state_text = tk.Text(self.state, wrap="word", state="disabled")
++        self.state_text.pack(fill="both", expand=True)
++        ttk.Button(self.state, text="Aggiorna stato", command=self.show_status).pack(anchor="w", pady=6)
++        self.fields = {}
++        profile = self.session.profile.load()
++        for name in CATEGORIES:
++            ttk.Label(self.profile_tab, text=LABELS[name]).pack(anchor="w")
++            box = tk.Text(self.profile_tab, height=3, wrap="word")
++            value = (profile["categories"][name].get("value") or "")
++            unknown = profile["categories"][name].get("verification") == "UNKNOWN"
++            if unknown:
++                box.insert("1.0", "")
++            else:
++                box.insert("1.0", value)
++            box.pack(fill="x", pady=2)
++            self.fields[name] = box
++            ttk.Button(self.profile_tab, text=f"Salva {LABELS[name].lower()}",
++                       command=lambda category=name: self.save_category(category)).pack(anchor="w")
++        ttk.Label(self.profile_tab,
++                  text="I campi vuoti restano UNKNOWN. La chat non li compila.").pack(anchor="w", pady=6)
++        self.note_text = tk.Text(self.notes, wrap="word", state="disabled")
++        self.note_text.pack(fill="both", expand=True)
++        ttk.Label(self.notes, text="Le notifiche iPhone sono spente. Nessun collegamento remoto.").pack(anchor="w")
++        self._render_notes()
++
++    def refresh_connection(self) -> None:
++        info = self.session.connection()
++        self.status.set(info["label"])
++
++    def send(self) -> None:
++        text = self.entry.get("1.0", "end").strip()
++        if self._busy:
++            return
++        self.entry.delete("1.0", "end")
++        self._busy = True
++        self.send_button.configure(state="disabled")
++        self.cancel_button.configure(state="normal")
++        self.progress.set(SLOW_NOTICE)
++
++        def work() -> None:
++            result = self.session.send(text)
++            self.root.after(0, lambda: self._finish(result))
++
++        self._worker = threading.Thread(target=work, daemon=True)
++        self._worker.start()
++
++    def _finish(self, result: dict) -> None:
++        self._busy = False
++        self.send_button.configure(state="normal")
++        self.cancel_button.configure(state="disabled")
++        self.progress.set("")
++        self.transcript.configure(state="normal")
++        self.transcript.delete("1.0", "end")
++        self.transcript.configure(state="disabled")
++        self._show_history()
++        last = self.session.history[-1]["text"] if self.session.history else ""
++        if not result.get("ok") and result.get("message") and result.get("message") != last:
++            self._append("Jarvis", result["message"])
++        self.refresh_connection()
++
++    def cancel(self) -> None:
++        self.session.cancel_wait()
++        self.progress.set("Interrompo l'attesa in questa finestra. La richiesta già partita può finire da sola.")
++
++    def _stop(self) -> None:
++        message = self.session.engage_stop()
++        self.progress.set(message)
++        self._render_notes()
++
++    def show_status(self) -> None:
++        text = self.session.status_text()
++        self.state_text.configure(state="normal")
++        self.state_text.delete("1.0", "end")
++        self.state_text.insert("1.0", text)
++        self.state_text.configure(state="disabled")
++
++    def save_category(self, category: str) -> None:
++        value = self.fields[category].get("1.0", "end")
++        self.session.perform("update_confirmed_preference", explicit=True,
++                             payload={"category": category, "value": value})
++
++    def _show_history(self) -> None:
++        for item in self.session.history:
++            who = "Tu" if item.get("role") == "user" else "Jarvis"
++            self._append(who, item.get("text") or "")
++
++    def _render_notes(self) -> None:
++        lines = []
++        for item in self.session.notifications.entries():
++            lines.append(f"{item.get('title')}: {item.get('body')}")
++        if not lines:
++            lines.append("Nessuna notifica locale.")
++        lines.append("")
++        lines.append("Windows non mostra queste notifiche in questa versione.")
++        lines.append("iPhone: disabilitato.")
++        self.note_text.configure(state="normal")
++        self.note_text.delete("1.0", "end")
++        self.note_text.insert("1.0", "\n".join(lines))
++        self.note_text.configure(state="disabled")
++
++    def _append(self, who: str, text: str) -> None:
++        self.transcript.configure(state="normal")
++        self.transcript.insert("end", f"{who}\n{text}\n\n")
++        self.transcript.configure(state="disabled")
++        self.transcript.see("end")
++
++    def close(self) -> None:
++        self.session._save_history()
++        self.root.destroy()
++
++    def run(self) -> None:
++        self.root.mainloop()
++
++
++def main() -> None:
++    load_local_gateway_env()
++    session = DesktopSession(default_home(), default_repo())
++    JarvisWindow(session).run()
+diff --git a/server/tests/test_jv23_desktop_v1.py b/server/tests/test_jv23_desktop_v1.py
+new file mode 100644
+index 0000000..496a67a
+--- /dev/null
++++ b/server/tests/test_jv23_desktop_v1.py
+@@ -0,0 +1,167 @@
++"""JV-23 desktop client. Synthetic cases stay offline. The window is built and closed."""
++import json
++import sys
++from pathlib import Path
++
++import pytest
++
++SERVER = Path(__file__).resolve().parents[1]
++sys.path.insert(0, str(SERVER))
++
++from jarvis_v1.desktop.notifications import WINDOWS_TOAST_ENABLED, NotificationLog
++from jarvis_v1.desktop.permissions import decide
++from jarvis_v1.desktop.session import DesktopSession
++from jarvis_v1.desktop.status_view import format_status
++from jarvis_v1.desktop.window import JarvisWindow
++
++ROOT = Path(__file__).resolve().parents[2]
++
++
++def _session(tmp_path, ask=None) -> DesktopSession:
++    return DesktopSession(tmp_path / "home", ROOT, ask=ask)
++
++
++def test_window_opens_and_closes(tmp_path):
++    session = _session(tmp_path, ask=lambda *args, **kwargs: {"ok": True, "reply": "pronta", "latency_ms": 1})
++    window = JarvisWindow(session)
++    window.root.update()
++    assert window.root.title() == "Jarvis"
++    assert window.send_button["text"] == "Invia"
++    window.close()
++
++
++def test_send_and_history_reopen(tmp_path):
++    calls = []
++
++    def ask(text, history, timeout=None):
++        calls.append(text)
++        return {"ok": True, "reply": "Posso rispondere in questa finestra.", "latency_ms": 5}
++
++    session = _session(tmp_path, ask=ask)
++    result = session.send("Ciao, sei qui?")
++    assert result["ok"] is True
++    assert result["reply"].startswith("Posso")
++    assert result["first_token_ms"] is None
++    reopened = DesktopSession(session.home, ROOT, ask=ask)
++    assert reopened.history[0]["text"] == "Ciao, sei qui?"
++    assert reopened.history[1]["role"] == "assistant"
++    assert calls and "Ciao, sei qui?" in calls[0]
++    assert "Non parlare di Telegram" in calls[0]
++
++
++def test_gateway_down_ollama_down_and_timeout(tmp_path):
++    down = _session(tmp_path, ask=lambda *a, **k: {"ok": False, "error": "GATEWAY_CONNECT_ERROR", "latency_ms": 3})
++    refused = down.send("ciao")
++    assert refused["ok"] is False
++    assert "non raggiungibile" in refused["message"].lower()
++
++    ollama = format_status({"limits": [], "facts": [{
++        "subject": "local_gateway", "verification": "verified",
++        "reachable": True, "ollama_reachable": False}]})
++    assert "Ollama: non raggiungibile" in ollama
++
++    timed = _session(tmp_path / "t", ask=lambda *a, **k: {"ok": False, "error": "GATEWAY_TIMEOUT", "latency_ms": 9})
++    result = timed.send("ciao")
++    assert "Tempo scaduto" in result["message"] or "tempo" in result["message"].lower()
++
++
++def test_queue_absent_is_not_a_failure_and_reported_is_not_verified():
++    text = format_status({
++        "limits": ["QUEUE_ABSENT"],
++        "facts": [
++            {"subject": "missions", "verification": "verified", "reason": "QUEUE_ABSENT"},
++            {"subject": "next_steps", "verification": "reported", "state": "REPORTED"},
++        ],
++    })
++    assert "QUEUE_ABSENT" in text
++    assert "non è una missione fallita" in text
++    assert "risultato attestato" in text
++    assert "FAILED" not in text
++
++
++def test_profile_stays_unknown_until_manual_save(tmp_path):
++    session = _session(tmp_path, ask=lambda *a, **k: {"ok": True, "reply": "ok", "latency_ms": 1})
++    profile = session.profile.load()
++    for name in ("preferences", "goals", "tools", "projects"):
++        assert profile["categories"][name]["verification"] == "UNKNOWN"
++    session.send("Il mio obiettivo è diventare pilota e la mia password è segreta.")
++    again = session.profile.load()
++    assert again["categories"]["goals"]["verification"] == "UNKNOWN"
++    saved = session.perform("update_confirmed_preference", explicit=True,
++                            payload={"category": "goals", "value": "Imparare a usare Jarvis"})
++    assert saved["ok"] is True
++    assert session.profile.load()["categories"]["goals"]["verification"] == "CONFIRMED"
++    cleared = session.perform("update_confirmed_preference", explicit=True,
++                              payload={"category": "goals", "value": "  "})
++    assert cleared["verification"] == "UNKNOWN"
++
++
++def test_unauthorized_actions_never_run(tmp_path):
++    session = _session(tmp_path)
++    for action in ("push", "send_email", "payment", "install", "windows_config",
++                   "cloud_provider", "start_real_agent", "trading", "start_dispatcher", "read_vault"):
++        result = session.perform(action, explicit=True)
++        assert result["ok"] is False
++        assert result["reason"] == "always_denied"
++    silent = session.perform("create_local_reminder", explicit=False,
++                             payload={"title": "x", "when": "domani"})
++    assert silent["reason"] == "explicit_authorization_required"
++    assert not (session.home / "reminders.json").exists()
++
++
++def test_emergency_stop_blocks_chat_and_does_not_import_dispatcher(tmp_path):
++    called = []
++    session = _session(tmp_path, ask=lambda *a, **k: called.append(1) or {"ok": True, "reply": "no"})
++    message = session.engage_stop()
++    assert "esterni" in message
++    result = session.send("ciao")
++    assert result["error"] == "EMERGENCY_STOP"
++    assert called == []
++    assert "orchestrator_v1.core.dispatcher" not in sys.modules
++    prepared = session.perform("prepare_synthetic_task", explicit=True, payload={"title": "sintetica"})
++    assert prepared["ok"] is False
++
++
++def test_local_reminder_notification_is_not_a_windows_toast(tmp_path):
++    session = _session(tmp_path)
++    created = session.perform("create_local_reminder", explicit=True,
++                              payload={"title": "Bere acqua", "when": "oggi"})
++    assert created["ok"] is True
++    assert created["windows_delivered"] is False
++    assert WINDOWS_TOAST_ENABLED is False
++    toast = NotificationLog(session.home / "notifications.json").deliver_windows_toast("a", "b")
++    assert toast["delivered"] is False
++    assert toast["reason"] == "WINDOWS_TOAST_DISABLED"
++
++
++def test_desktop_sources_do_not_call_cloud_or_dispatcher():
++    folder = SERVER / "jarvis_v1" / "desktop"
++    text = "\n".join(path.read_text(encoding="utf-8") for path in folder.glob("*.py"))
++    for banned in ("api.openai.com", "generativelanguage.googleapis.com", "api.telegram.org",
++                   "DurableQueueDispatcher", "start_dispatcher("):
++        assert banned not in text
++
++
++def test_cancel_discards_a_late_reply(tmp_path):
++    holder = {}
++
++    def ask(text, history, timeout=None):
++        holder["session"].cancel_wait()
++        return {"ok": True, "reply": "troppo tardi", "latency_ms": 1}
++
++    session = _session(tmp_path, ask=ask)
++    holder["session"] = session
++    result = session.send("ciao")
++    assert result["error"] == "CANCELLED"
++    assert "troppo tardi" not in json.dumps(result["history"])
++
++
++def test_status_read_uses_the_real_skill_without_writing_the_queue(tmp_path):
++    before = (ROOT / "server" / "orchestrator_v1" / "runtime_state" / "task_queue_v1.json").exists()
++    session = _session(tmp_path)
++    text = session.status_text(health_probe=lambda timeout_s: {"reachable": True, "ollama_reachable": True})
++    after = (ROOT / "server" / "orchestrator_v1" / "runtime_state" / "task_queue_v1.json").exists()
++    assert before is after
++    assert "QUEUE_ABSENT" in text or "Missioni:" in text
++    denied = decide("merge", explicit=True, autonomy_level=2, verification="CONFIRMED", emergency_stop=False)
++    assert denied.allowed is False

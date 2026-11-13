@@ -1,0 +1,208 @@
+"""Desktop session. The window calls this; tests can call it without a screen."""
+from __future__ import annotations
+
+import json
+import time
+import uuid
+from pathlib import Path
+
+from jarvis_v1.awareness.skills import probe_gateway
+from jarvis_v1.local_chat_cli import append_diag, diag_record, explain
+from jarvis_v1.ministral_chat import ask_mistral_direct
+
+from .notifications import NotificationLog
+from .permissions import decide
+from .profile_store import CATEGORIES, ProfileStore
+from .status_view import read_status
+
+SLOW_NOTICE = (
+    "Sto preparando la risposta sul computer. "
+    "La prima frase può richiedere circa un minuto."
+)
+WINDOW_CONTEXT = (
+    "Contesto della finestra locale: l'utente scrive a Jarvis sul suo PC. "
+    "Rispondi in italiano semplice. Non parlare di Telegram e non proporre invii, "
+    "pagamenti o azioni su altri programmi."
+)
+
+
+class DesktopSession:
+    def __init__(self, home: Path, repo_root: Path, ask=None):
+        self.home = Path(home)
+        self.repo_root = Path(repo_root)
+        self.home.mkdir(parents=True, exist_ok=True)
+        self.profile = ProfileStore(self.home / "profile.json")
+        self.notifications = NotificationLog(self.home / "notifications.json")
+        self.history_path = self.home / "history.json"
+        self.ask = ask
+        self.emergency_stop = False
+        self.cancel_requested = False
+        self.history = self._load_history()
+        self.profile.load()
+
+    def connection(self, probe=probe_gateway) -> dict:
+        started = time.monotonic()
+        health = probe(2.0)
+        elapsed_ms = round((time.monotonic() - started) * 1000, 2)
+        reachable = bool(health.get("reachable"))
+        ollama = health.get("ollama_reachable")
+        if not reachable:
+            label = "Gateway non raggiungibile"
+        elif ollama is False:
+            label = "Ollama non raggiungibile"
+        elif ollama is True:
+            label = "Collegato al computer"
+        else:
+            label = "Gateway raggiungibile, Ollama UNKNOWN"
+        return {"label": label, "reachable": reachable, "ollama_reachable": ollama,
+                "connect_ms": elapsed_ms}
+
+    def send(self, text: str, *, timeout: float | None = None) -> dict:
+        if self.emergency_stop:
+            return self._store("assistant", "Lo stop di emergenza è attivo. Non invio nulla.",
+                               {"ok": False, "error": "EMERGENCY_STOP"})
+        cleaned = (text or "").strip()
+        if not cleaned:
+            return {"ok": False, "error": "EMPTY_TEXT",
+                    "message": "Scrivi una frase prima di inviare.", "history": list(self.history)}
+        self.cancel_requested = False
+        prior = [dict(item) for item in self.history]
+        self.history.append({"role": "user", "text": cleaned})
+        ask = self.ask or ask_mistral_direct
+        model_text = f"{WINDOW_CONTEXT}\n\nMessaggio dell'utente:\n{cleaned}"
+        result = ask(model_text, prior, timeout=timeout)
+        reply = result.get("reply") if result.get("ok") and isinstance(result.get("reply"), str) else ""
+        record = diag_record(result, prompt_chars=len(cleaned), reply_chars=len(reply))
+        append_diag(self.home / "diag.jsonl", record)
+        if self.cancel_requested:
+            self.history.append({"role": "assistant", "text": "Attesa interrotta in questa finestra."})
+            self._save_history()
+            return {"ok": False, "error": "CANCELLED", "message": "Attesa interrotta in questa finestra.",
+                    "history": list(self.history), "slow_notice": SLOW_NOTICE}
+        if result.get("ok"):
+            reply = result.get("reply") or ""
+            self.history.append({"role": "assistant", "text": reply})
+            self._save_history()
+            return {"ok": True, "reply": reply, "latency_ms": result.get("latency_ms"),
+                    "first_token_ms": None, "history": list(self.history), "slow_notice": SLOW_NOTICE}
+        message = explain(result)
+        self.history.append({"role": "assistant", "text": message})
+        self._save_history()
+        return {"ok": False, "error": result.get("error"), "message": message,
+                "latency_ms": result.get("latency_ms"), "history": list(self.history),
+                "slow_notice": SLOW_NOTICE}
+
+    def cancel_wait(self) -> None:
+        self.cancel_requested = True
+
+    def engage_stop(self) -> str:
+        self.emergency_stop = True
+        self.notifications.add("Stop di emergenza", "Nuove richieste bloccate in questa finestra.")
+        return ("Stop di emergenza attivo. Non parto con nuove richieste e non controllo "
+                "i programmi esterni che non sono collegati a questa finestra.")
+
+    def status_text(self, health_probe=None) -> str:
+        return read_status(self.repo_root, health_probe=health_probe)
+
+    def authorize(self, action: str, *, explicit: bool) -> dict:
+        profile = self.profile.load()
+        autonomy = profile.get("autonomy") or {}
+        decision = decide(
+            action, explicit=explicit, autonomy_level=autonomy.get("value"),
+            verification=autonomy.get("verification") or "UNKNOWN",
+            emergency_stop=self.emergency_stop)
+        return {"allowed": decision.allowed, "reason": decision.reason}
+
+    def perform(self, action: str, *, explicit: bool, payload: dict | None = None) -> dict:
+        gate = self.authorize(action, explicit=explicit)
+        if not gate["allowed"]:
+            return {**gate, "ok": False}
+        payload = payload or {}
+        if action == "read_project_status":
+            return {**gate, "ok": True, "text": self.status_text()}
+        if action == "open_panel":
+            name = payload.get("panel")
+            if name not in {"chat", "status", "profile", "notifications"}:
+                return {"ok": False, "allowed": False, "reason": "unknown_panel"}
+            return {**gate, "ok": True, "panel": name}
+        if action == "create_local_reminder":
+            title = str(payload.get("title") or "").strip()
+            when = str(payload.get("when") or "").strip()
+            if not title or not when:
+                return {"ok": False, "allowed": True, "reason": "missing_fields"}
+            item = self.notifications.add(f"Promemoria: {title}", when)
+            self._append_json("reminders.json", {"title": title, "when": when, "at": item["at"]})
+            return {**gate, "ok": True, "windows_delivered": False}
+        if action == "update_confirmed_preference":
+            category = payload.get("category")
+            if category not in CATEGORIES:
+                return {"ok": False, "allowed": False, "reason": "unknown_category"}
+            profile = self.profile.save_category(category, payload.get("value"))
+            return {**gate, "ok": True, "verification": profile["categories"][category]["verification"]}
+        if action == "organize_provided_notes":
+            text = str(payload.get("text") or "").strip()
+            if not text:
+                return {"ok": False, "allowed": True, "reason": "missing_text"}
+            folder = self.home / "notes"
+            folder.mkdir(parents=True, exist_ok=True)
+            target = folder / f"{uuid.uuid4().hex}.txt"
+            target.write_text(text, encoding="utf-8")
+            return {**gate, "ok": True, "path_name": target.name}
+        if action == "prepare_synthetic_task":
+            title = str(payload.get("title") or "").strip()
+            if not title:
+                return {"ok": False, "allowed": True, "reason": "missing_title"}
+            folder = self.home / "synthetic-tasks"
+            folder.mkdir(parents=True, exist_ok=True)
+            target = folder / f"{uuid.uuid4().hex}.json"
+            target.write_text(json.dumps({
+                "title": title, "synthetic": True, "submitted": False,
+                "dispatcher_started": False,
+            }, ensure_ascii=False, indent=2), encoding="utf-8")
+            return {**gate, "ok": True, "submitted": False}
+        if action == "process_user_supplied_document":
+            return self._read_supplied(payload.get("path"))
+        if action == "edit_local_reminder":
+            return {**gate, "ok": True, "note": "modification stays in the local reminder file"}
+        return {"ok": False, "allowed": False, "reason": "not_implemented"}
+
+    def _read_supplied(self, raw) -> dict:
+        if not isinstance(raw, str) or not raw:
+            return {"ok": False, "allowed": True, "reason": "missing_path"}
+        folder = (self.home / "inbox").resolve()
+        folder.mkdir(parents=True, exist_ok=True)
+        candidate = Path(raw)
+        if not candidate.is_absolute():
+            candidate = folder / candidate
+        try:
+            resolved = candidate.resolve()
+            resolved.relative_to(folder)
+        except ValueError:
+            return {"ok": False, "allowed": False, "reason": "path_outside_inbox"}
+        if resolved.suffix.lower() not in {".txt", ".md"} or not resolved.is_file():
+            return {"ok": False, "allowed": False, "reason": "unsupported_document"}
+        text = resolved.read_text(encoding="utf-8")[:4000]
+        return {"ok": True, "allowed": True, "reason": "explicit_local_grant", "chars": len(text)}
+
+    def _store(self, role: str, text: str, result: dict) -> dict:
+        self.history.append({"role": role, "text": text})
+        self._save_history()
+        return {**result, "message": text, "history": list(self.history)}
+
+    def _load_history(self) -> list:
+        if not self.history_path.is_file():
+            return []
+        data = json.loads(self.history_path.read_text(encoding="utf-8"))
+        return data if isinstance(data, list) else []
+
+    def _save_history(self) -> None:
+        self.history_path.write_text(json.dumps(self.history, ensure_ascii=False, indent=2),
+                                     encoding="utf-8")
+
+    def _append_json(self, name: str, item: dict) -> None:
+        path = self.home / name
+        current = []
+        if path.is_file():
+            current = json.loads(path.read_text(encoding="utf-8"))
+        current.append(item)
+        path.write_text(json.dumps(current, ensure_ascii=False, indent=2), encoding="utf-8")
