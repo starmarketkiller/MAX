@@ -1,0 +1,58 @@
+{
+  "sent_generation_to_8765": false,
+  "http_request_build_ms": 0.287,
+  "prompt_empty_history_ms": 0.008,
+  "prompt_empty_history_chars": 1536,
+  "prompt_twelve_turns_ms": 0.02,
+  "prompt_twelve_turns_chars": 2196,
+  "history_overhead_chars": 660,
+  "wait_text": "In elaborazione da 3 s",
+  "synthetic_first_token_s": 0.01,
+  "health": {
+    "ok": true,
+    "status": 200,
+    "latency_ms": 66.913,
+    "body": {
+      "ok": true,
+      "ollama_reachable": true
+    }
+  },
+  "ollama_ps": {
+    "ok": true,
+    "status": 200,
+    "latency_ms": 1.935,
+    "body": {
+      "models": [
+        "ministral-3:3b"
+      ]
+    }
+  },
+  "processes": [
+    {
+      "Id": 8824,
+      "ProcessName": "ollama",
+      "wsMB": 27.8,
+      "cpu_s": 12.7
+    },
+    {
+      "Id": 7532,
+      "ProcessName": "python",
+      "wsMB": 30.7,
+      "cpu_s": 1.2
+    },
+    {
+      "Id": 10784,
+      "ProcessName": "python",
+      "wsMB": 34.9,
+      "cpu_s": 0.4
+    }
+  ],
+  "prior_live_observations": {
+    "source": "JV-24T on port 8765, model already resident",
+    "telegram_reply_ms": 9032,
+    "desktop_reply_ms": 17625,
+    "warmup_s": 3.79,
+    "older_cold_pong_ms": 56359,
+    "first_token_available_on_live_route": false
+  }
+}
