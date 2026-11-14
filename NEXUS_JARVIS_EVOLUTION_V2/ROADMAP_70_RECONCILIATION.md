@@ -22,3 +22,5 @@ Il programma evolutivo non aggiunge 15, 30 o 50 task. Le capacità nuove stanno 
 Prontezza V1, checklist, missioni e maturità dell'architettura restano misure separate. Stasera la V1 è 3/10 e la checklist è 7/24/39. L'architettura evolutiva è un candidato spento, non un livello operativo.
 
 14 novembre 2026: il Mobile Companion non sposta nessuna riga. È un prototipo sintetico, documentato in `NEXUS_JARVIS_MOBILE_V1/ROADMAP_70_INTEGRATION.md`. I conteggi restano 7 DONE, 24 PARTIAL, 39 NOT_STARTED.
+
+14 novembre 2026, Wave 08: il pilota sulle quattro fonti non ricalcola le 70 righe e non le sposta. Dettaglio in `NEXUS_JARVIS_WAVE08/CHECKLIST_70_UPDATE.md`.

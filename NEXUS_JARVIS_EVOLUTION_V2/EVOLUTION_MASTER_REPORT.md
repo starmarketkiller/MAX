@@ -41,3 +41,7 @@ I cinque percorsi. Il collaudo mancante della finestra. Qualsiasi lettura del Va
 ## Mobile Companion, 14 novembre 2026
 
 Prototipo sintetico in `NEXUS_JARVIS_MOBILE_V1`, servito solo su loopback. Non legge coda, ledger, gateway o i 249 documenti. L'iPhone resta spento: il collaudo è Chrome sul computer. Prontezza V1 3/10 e registro 7/24/39 invariati. Le tre azioni qui sopra restano le prime.
+
+## Wave 08, 14 novembre 2026
+
+Pilota isolato su quattro file, verdicti `PASS_ISOLATED`, `PASS_SOURCE_GROUNDED`, `RECONCILED`, `NOT_AUTHORIZED`. Il gateway non è stato interrogato. V1 resta 3/10. Il collaudo della finestra resta la prima azione.
