@@ -55,6 +55,14 @@ def settle_turn(history: list, *, request_id: str, text: str, status: str,
     if request_id in completed_ids:
         return {"history": history, "completed_ids": completed_ids, "stored": "duplicate_ignored",
                 "state": "DUPLICATE"}
+    if status == "TIMEOUT":
+        history.append({
+            "role": "assistant", "text": text, "state": "TIMEOUT", "partial": True,
+            "request_id": request_id, "reason": reason or "DEADLINE",
+        })
+        completed_ids.add(request_id)
+        return {"history": history, "completed_ids": completed_ids, "stored": "partial",
+                "state": "TIMEOUT"}
     if status == "CANCELLED" or status in _CLOSED:
         history.append({
             "role": "assistant", "text": text, "state": status, "partial": True,

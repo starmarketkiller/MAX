@@ -1,0 +1,16 @@
+[
+  {
+    "role": "assistant",
+    "text": "Risposta di prova, senza modello.",
+    "state": "COMPLETED",
+    "partial": false
+  },
+  {
+    "role": "user",
+    "text": "Salva questa risposta in un file Markdown"
+  },
+  {
+    "role": "assistant",
+    "text": "Risposta salvata in C:\\Users\\User\\ClaudeWork\\MAX-wave09-check\\NEXUS_JARVIS_WAVE09\\save_trial\\saved-replies\\risposta-ad057d6262e04023a4f3ba2c2215f0fc.md"
+  }
+]

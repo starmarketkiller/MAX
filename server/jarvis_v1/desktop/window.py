@@ -114,6 +114,10 @@ class JarvisWindow:
         if self._busy:
             return
         self.entry.delete("1.0", "end")
+        if self.session.is_markdown_save_request(text):
+            self.session.save_last_reply_markdown()
+            self._finish({"ok": True, "message": ""})
+            return
         self._busy = True
         self._wait_started = time.monotonic()
         self.send_button.configure(state="disabled")
@@ -124,23 +128,36 @@ class JarvisWindow:
 
         def work() -> None:
             reader = self.session.stream_reader or self._stream_reader()
-            result = self.session.send_stream(text, reader)
+            deadline = getattr(self.session, "reply_deadline_s", None)
+            result = self.session.send_stream(text, reader, deadline_s=deadline)
             if result.get("state") == "COMPLETED":
                 result = {**result, "ok": True, "reply": result.get("text"), "message": result.get("text")}
             else:
                 result = {**result, "ok": False, "message": result.get("text") or "Attesa interrotta."}
-            self._post(lambda: self._finish(result))
+            self._pending_result = result
+            self._post(self._apply_pending)
 
+        self._pending_result = None
         self._worker = threading.Thread(target=work, daemon=True)
         self._worker.start()
 
+    def _apply_pending(self) -> None:
+        result = getattr(self, "_pending_result", None)
+        if result is None or not self._busy:
+            return
+        self._pending_result = None
+        self._finish(result)
+
     def _tick_wait(self) -> None:
+        if getattr(self, "_pending_result", None) is not None:
+            self._apply_pending()
+            return
         if not self._busy:
             return
         if not getattr(self, "_live", ""):
             elapsed = int(time.monotonic() - self._wait_started)
             self.progress.set(wait_progress(elapsed))
-        self.root.after(1000, self._tick_wait)
+        self.root.after(200, self._tick_wait)
 
     def _finish(self, result: dict) -> None:
         self._busy = False
