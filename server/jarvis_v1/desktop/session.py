@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import json
+import os
+import threading
 import time
 import uuid
 from datetime import datetime
@@ -114,7 +116,7 @@ class DesktopSession:
             self._save_history()
         return settled
 
-    def send_stream(self, text: str, reader) -> dict:
+    def send_stream(self, text: str, reader, deadline_s: float | None = None) -> dict:
         if self.emergency_stop:
             return self._store("assistant", "Lo stop di emergenza è attivo. Non invio nulla.",
                                {"ok": False, "error": "EMERGENCY_STOP", "state": "BLOCKED"})
@@ -146,10 +148,36 @@ class DesktopSession:
         prior = [dict(item) for item in self.history]
         self.history.append({"role": "user", "text": cleaned, "request_id": request_id})
         started = time.monotonic()
-        try:
-            result = reader(cleaned, prior, is_cancelled)
-        finally:
-            self._active_closer = None
+        if deadline_s is not None and deadline_s > 0:
+            box: dict = {}
+
+            def run_reader() -> None:
+                try:
+                    box["result"] = reader(cleaned, prior, is_cancelled)
+                except Exception as exc:
+                    box["error"] = exc
+                finally:
+                    if self._active_closer is closer:
+                        self._active_closer = None
+
+            worker = threading.Thread(target=run_reader, daemon=True)
+            worker.start()
+            worker.join(deadline_s)
+            if worker.is_alive():
+                threading.Thread(target=worker.join, daemon=True).start()
+                result = {"ok": False, "text": "La risposta non è arrivata entro il tempo limite.",
+                          "state": "TIMEOUT", "reason": "DEADLINE", "partial": True}
+            elif "error" in box:
+                result = {"ok": False, "text": "", "state": "ERROR",
+                          "reason": type(box["error"]).__name__}
+            else:
+                result = box.get("result") or {"ok": False, "text": "", "state": "ERROR",
+                                               "reason": "READER_FAILED"}
+        else:
+            try:
+                result = reader(cleaned, prior, is_cancelled)
+            finally:
+                self._active_closer = None
         partial = result.get("text") if isinstance(result.get("text"), str) else ""
         if cancelled["value"]:
             status, reason = "CANCELLED", "USER_CANCEL"
@@ -250,6 +278,51 @@ class DesktopSession:
         if action == "edit_local_reminder":
             return {**gate, "ok": True, "note": "modification stays in the local reminder file"}
         return {"ok": False, "allowed": False, "reason": "not_implemented"}
+
+    def is_markdown_save_request(self, text: str) -> bool:
+        cleaned = (text or "").strip().casefold().rstrip(".")
+        return cleaned == "salva questa risposta in un file markdown"
+
+    def save_last_reply_markdown(self) -> dict:
+        """Write the last completed reply. The path is returned only after the write."""
+        self.history.append({"role": "user", "text": "Salva questa risposta in un file Markdown"})
+        previous = self._last_completed_reply()
+        if previous is None:
+            return self._store("assistant", "Non c'è una risposta da salvare.",
+                               {"ok": False, "written": False, "path": None})
+        folder = self.home / "saved-replies"
+        target = folder / f"risposta-{uuid.uuid4().hex}.md"
+        body = "# Risposta Jarvis\n\n" + previous + "\n"
+        try:
+            folder.mkdir(parents=True, exist_ok=True)
+            if target.exists():
+                raise FileExistsError(target)
+            descriptor = os.open(target, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+            try:
+                with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
+                    handle.write(body)
+            except Exception:
+                if target.exists():
+                    target.unlink()
+                raise
+        except OSError as exc:
+            if isinstance(exc, FileExistsError):
+                message = "Il file esiste già e non è stato modificato."
+            else:
+                detail = exc.strerror or exc.__class__.__name__
+                message = f"Scrittura non riuscita: {detail}. Nessun file è stato salvato."
+            return self._store("assistant", message, {"ok": False, "written": False, "path": None})
+        return self._store("assistant", f"Risposta salvata in {target}",
+                           {"ok": True, "written": True, "path": str(target)})
+
+    def _last_completed_reply(self) -> str | None:
+        for item in reversed(self.history):
+            if item.get("role") != "assistant" or item.get("partial"):
+                continue
+            text = str(item.get("text") or "").strip()
+            if text:
+                return text
+        return None
 
     def _read_supplied(self, raw) -> dict:
         if not isinstance(raw, str) or not raw:
