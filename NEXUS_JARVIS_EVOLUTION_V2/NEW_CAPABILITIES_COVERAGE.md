@@ -19,5 +19,7 @@
 | Autonomous project creator | Bloccata | Vietato creare repository, servizi o spese |
 | Knowledge bridge sui 249 | Bloccata | Metadati sì, lettura no |
 | Knowledge pilot, quattro fonti | Isolato | Lettura locale citata. Non è nel gateway e non è un aggiornamento live |
+| Vista conoscenza candidata | Prototipo locale | Finestra distinta. Il client attivo non è stato sostituito |
+| Riepilogo operativo e feed | Isolato | Stessi fatti, carte non verificate. Nessun secondo registro |
 | Trading research | Bloccata | Non toccata |
 | Mobile Companion | Prototipo sintetico | Feed locale e PWA su loopback. Nessun dato vivo, nessun iPhone, nessun remoto |

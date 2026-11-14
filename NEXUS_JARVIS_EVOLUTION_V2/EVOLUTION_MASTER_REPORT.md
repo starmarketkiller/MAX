@@ -45,3 +45,7 @@ Prototipo sintetico in `NEXUS_JARVIS_MOBILE_V1`, servito solo su loopback. Non l
 ## Wave 08, 14 novembre 2026
 
 Pilota isolato su quattro file, verdicti `PASS_ISOLATED`, `PASS_SOURCE_GROUNDED`, `RECONCILED`, `NOT_AUTHORIZED`. Il gateway non è stato interrogato. V1 resta 3/10. Il collaudo della finestra resta la prima azione.
+
+## Wave 09, 14 novembre 2026
+
+Finestra candidata separata e riepilogo operativo sullo stesso indice. Il feed mobile riceve solo carte non verificate. V1 resta 3/10. Il collaudo della finestra già aperta resta la prima azione umana.
