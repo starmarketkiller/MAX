@@ -13,6 +13,7 @@ from .profile_store import CATEGORIES
 from .session import SLOW_NOTICE, DesktopSession
 from .stream_client import read_configured_stream
 from .stream_turn import visible_prefix
+from .worktrees import format_worktrees
 
 LABELS = {
     "preferences": "Preferenze",
@@ -64,8 +65,10 @@ class JarvisWindow:
         self.state = ttk.Frame(book, padding=8)
         self.profile_tab = ttk.Frame(book, padding=8)
         self.notes = ttk.Frame(book, padding=8)
+        self.knowledge = ttk.Frame(book, padding=8)
         book.add(self.chat, text="Conversazione")
         book.add(self.state, text="Stato")
+        book.add(self.knowledge, text="Conoscenza NEXUS")
         book.add(self.profile_tab, text="Profilo")
         book.add(self.notes, text="Notifiche")
         self.transcript = tk.Text(self.chat, wrap="word", height=22, state="disabled")
@@ -104,6 +107,65 @@ class JarvisWindow:
         self.note_text.pack(fill="both", expand=True)
         ttk.Label(self.notes, text="Le notifiche iPhone sono spente. Nessun collegamento remoto.").pack(anchor="w")
         self._render_notes()
+        self._build_knowledge()
+
+    def _build_knowledge(self) -> None:
+        from jarvis_v1.desk_knowledge.model import QUICK
+        quick = ttk.Frame(self.knowledge)
+        quick.pack(fill="x")
+        for key, label in QUICK:
+            ttk.Button(quick, text=label, command=lambda name=key: self.ask_knowledge_quick(name)).pack(side="left", padx=2)
+        self.knowledge_entry = tk.Text(self.knowledge, height=3, wrap="word")
+        self.knowledge_entry.pack(fill="x", pady=6)
+        actions = ttk.Frame(self.knowledge)
+        actions.pack(fill="x")
+        ttk.Button(actions, text="Chiedi alle fonti", command=self.ask_knowledge).pack(side="left")
+        ttk.Button(actions, text="Riepilogo operativo", command=self.show_brief).pack(side="left", padx=6)
+        self.knowledge_text = tk.Text(self.knowledge, wrap="word", state="disabled")
+        self.knowledge_text.pack(fill="both", expand=True, pady=6)
+        self._knowledge_candidate = None
+
+    def _candidate(self):
+        if self._knowledge_candidate is not None:
+            return self._knowledge_candidate
+        from jarvis_v1.desk_knowledge.model import KnowledgeCandidate
+        from jarvis_v1.knowledge_pilot import build_index
+        try:
+            index = build_index()
+        except Exception:
+            index = None
+        self._knowledge_candidate = KnowledgeCandidate(index)
+        return self._knowledge_candidate
+
+    def _show_knowledge(self, text: str) -> None:
+        self.knowledge_text.configure(state="normal")
+        self.knowledge_text.delete("1.0", "end")
+        self.knowledge_text.insert("1.0", text)
+        self.knowledge_text.configure(state="disabled")
+
+    def ask_knowledge(self) -> None:
+        from jarvis_v1.desk_knowledge.window import _format
+        view = self._candidate().ask(self.knowledge_entry.get("1.0", "end"))
+        self._show_knowledge(_format(view))
+
+    def ask_knowledge_quick(self, key: str) -> None:
+        from jarvis_v1.desk_knowledge.window import _format
+        self._show_knowledge(_format(self._candidate().quick(key)))
+
+    def show_brief(self) -> None:
+        from jarvis_v1.desk_knowledge.chief import brief
+        report = brief(self._candidate().index or {})
+        lines = [
+            f"Stato: {report['state']}. Non è lo stato live.",
+            f"Ultimo aggiornamento delle fonti: {report['updated_at']}",
+            "Decisioni pendenti:",
+        ]
+        for item in report["pending_decisions"]:
+            lines.append(f"- {item['id']}: {item['summary']}")
+        if not report["pending_decisions"]:
+            lines.append("- Nessuna nell'indice.")
+        lines.extend(["", "Prossimo passo:", report["next_step"]])
+        self._show_knowledge("\n".join(lines))
 
     def refresh_connection(self) -> None:
         info = self.session.connection()
@@ -208,7 +270,7 @@ class JarvisWindow:
         self._render_notes()
 
     def show_status(self) -> None:
-        text = self.session.status_text()
+        text = self.session.status_text() + "\n\n" + format_worktrees(self.session.repo_root)
         self.state_text.configure(state="normal")
         self.state_text.delete("1.0", "end")
         self.state_text.insert("1.0", text)

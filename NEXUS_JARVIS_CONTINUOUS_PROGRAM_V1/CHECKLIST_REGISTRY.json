@@ -509,7 +509,7 @@
       "section": "D",
       "milestone": "M2",
       "description": "Briefing mattutino e riepilogo serale",
-      "state": "NOT_STARTED",
+      "state": "PARTIAL",
       "files": [],
       "mission": "JV-30",
       "depends_on": [
@@ -518,7 +518,7 @@
       ],
       "pass": "Il testo cita solo attivita' e fonti reali.",
       "tests": [],
-      "evidence": "Nessun briefing.",
+      "evidence": "Il pulsante Riepilogo operativo nella scheda Conoscenza cita le quattro fonti e le decisioni pendenti. Non e' un invio programmato mattina o sera. Il collaudo del proprietario e' ancora da fare.",
       "risks": [
         "Inventare l'agenda."
       ],
@@ -1009,7 +1009,7 @@
       "section": "G",
       "milestone": "M5",
       "description": "Inventario affidabile di tutte le missioni",
-      "state": "NOT_STARTED",
+      "state": "PARTIAL",
       "files": [
         "NEXUS_JARVIS_CONTINUOUS_PROGRAM_V1/CHECKLIST_REGISTRY.json"
       ],
@@ -1019,7 +1019,7 @@
       ],
       "pass": "Ogni missione ha commit, worktree e stato, compresi i worktree non aperti.",
       "tests": [],
-      "evidence": "Questo registro copre la checklist Jarvis, non tutti i worktree del disco.",
+      "evidence": "Lo stato mostra l'elenco git worktree in sola lettura. Non assegna uno stato a ogni missione e non apre i documenti.",
       "risks": [
         "Prendere l'ultimo file modificato come baseline."
       ],
@@ -1051,7 +1051,7 @@
       "section": "G",
       "milestone": "M5",
       "description": "Ricerca su documenti e rapporti autorizzati",
-      "state": "NOT_STARTED",
+      "state": "PARTIAL",
       "files": [],
       "mission": "JV-29",
       "depends_on": [
@@ -1059,7 +1059,7 @@
       ],
       "pass": "L'indice ha provenienza e non legge il Vault.",
       "tests": [],
-      "evidence": "Nessun indice.",
+      "evidence": "La scheda Conoscenza NEXUS interroga le quattro fonti gia' autorizzate e rifiuta il Vault. Il collaudo del proprietario e' ancora da fare.",
       "risks": [
         "Aprire il Vault."
       ],
@@ -1071,7 +1071,7 @@
       "section": "G",
       "milestone": "M5",
       "description": "Memoria delle decisioni e delle autorizzazioni",
-      "state": "NOT_STARTED",
+      "state": "PARTIAL",
       "files": [],
       "mission": "JV-29",
       "depends_on": [
@@ -1079,7 +1079,7 @@
       ],
       "pass": "Ogni autorizzazione ha ambito, scadenza, autore e conferma.",
       "tests": [],
-      "evidence": "Le autorizzazioni sono nei rapporti di missione, non in un registro interrogabile.",
+      "evidence": "Il riepilogo mostra le decisioni pendenti del pilota, con stato PENDING. Non assegna scadenza e autore a ogni si' storico.",
       "risks": [
         "Un si' vecchio riusato per un ambito nuovo."
       ],
