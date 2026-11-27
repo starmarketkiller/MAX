@@ -10,6 +10,13 @@ Regole (decisione D2 del proprietario, 2026-11-27):
 
 FIX-01 (CRDV1R-01): lo stato della guardia e' DERIVATO dal contenuto dei metadata e rivalidato a ogni uso (hash dei byte letti, non TTL/mtime):
 un'istanza longeva non riutilizza mai un'autorizzazione revocata, modificata, sostituita, resa illeggibile o rimossa.
+
+FIX-02 (CRDV1R-01, residuo FIX01R-01): l'AMMISSIONE di una risposta e' una decisione su UN'UNICA revisione dell'autorita'.
+ * `Guard.snapshot()` restituisce un `AuthoritySnapshot` IMMUTABILE (revisione = sha256 dei byte dei metadata, finestre, errore): non muta mai, nessun controllo successivo puo' cambiarne l'esito;
+ * `Guard.verify_all(...)` e' l'UNICO punto di ammissione: acquisisce uno snapshot S, verifica TUTTI gli intervalli rispetto a S (mai a revisioni diverse), poi rilegge i metadata:
+   se la revisione e' ancora S la risposta e' ammessa (punto di linearizzazione = quella rilettura di conferma), altrimenti rivaluta TUTTO su un nuovo snapshot (max `ATTEMPTS`), poi nega (AUTHORITY_UNSTABLE);
+ * i `check()` per-segmento prima dell'IO sono solo un rifiuto anticipato: non decidono mai l'ammissione.
+Vedi AUTHORIZATION_CONSISTENCY_CONTRACT.md per le garanzie ottenute e le finestre residue.
 """
 from __future__ import annotations
 
@@ -45,15 +52,50 @@ def _sha(p: Path) -> str:
     return hashlib.sha256(p.read_bytes().replace(b"\r\n", b"\n")).hexdigest()
 
 
+class AuthoritySnapshot:
+    """Revisione IMMUTABILE dell'autorita': `revision` = fingerprint dei byte dei metadata da cui sono derivate finestre ed errore."""
+    __slots__ = ("revision", "_windows", "error")
+
+    def __init__(self, revision: str, windows: dict, error: str | None):
+        object.__setattr__(self, "revision", revision)
+        object.__setattr__(self, "_windows", {k: tuple((int(a), int(b)) for a, b in v) for k, v in windows.items()})
+        object.__setattr__(self, "error", error)
+
+    def __setattr__(self, name, value):
+        raise AttributeError("AuthoritySnapshot e' immutabile")
+
+    def windows(self, dataset_id: str) -> list[tuple[int, int]]:
+        return list(self._windows.get(dataset_id, ()))
+
+    def check(self, dataset_id: str, t0: int, t1: int) -> None:
+        """Ammesso solo se [t0, t1) e' interamente dentro UNA finestra autorizzata DI QUESTA REVISIONE. Altrimenti PartitionDenied (mai dati)."""
+        if self.error:
+            raise PartitionDenied("AUTHORIZATION_UNAVAILABLE", self.error)
+        wins = self._windows.get(dataset_id)
+        if not wins:
+            raise PartitionDenied("DATASET_NOT_AUTHORIZED", dataset_id)
+        if not any(a <= t0 and t1 <= b for a, b in wins):
+            raise PartitionDenied("PARTITION_NOT_AUTHORIZED", "%s [%s,%s)" % (dataset_id, t0, t1))
+
+    def clamp(self, dataset_id: str, t0: int, t1: int) -> tuple[int, int] | None:
+        for a, b in self._windows.get(dataset_id, ()):
+            lo, hi = max(a, t0), min(b, t1)
+            if lo < hi:
+                return lo, hi
+        return None
+
+
 class Guard:
     """Autorita' di accesso. Lo stato (finestre/errore) e' derivato dallo SNAPSHOT dei byte dei metadata; la ricostruzione usa gli stessi byte
-    da cui e' calcolato il fingerprint (nessuna finestra TOCTOU tra hash e parse). Lo stato e' una tupla immutabile sostituita atomicamente."""
+    da cui e' calcolato il fingerprint (nessuna finestra TOCTOU tra hash e parse). Ogni snapshot e' immutabile."""
+
+    ATTEMPTS = 3          # rivalutazioni complete ammesse se l'autorita' cambia durante la verifica; poi AUTHORITY_UNSTABLE (fail-closed)
 
     def __init__(self, auth_path: str | Path | None = None, canon_dir: str | Path | None = None):
         self.auth_path = Path(auth_path or os.environ.get("NEXUS_CHART_AUTH_FILE") or AUTH_FILE)
         self.canon_dir = Path(canon_dir or os.environ.get("NEXUS_CHART_PARTITION_DIR") or DEFAULT_CANON_DIR)
         self._lock = threading.Lock()
-        self._state: tuple[str, dict, str | None] = ("", {}, "NOT_LOADED")      # (fingerprint, finestre, errore)
+        self._state: AuthoritySnapshot = AuthoritySnapshot("", {}, "NOT_LOADED")      # ultima revisione costruita (cache di calcolo, MAI autorita': ogni uso rilegge i byte)
         self.reloads = 0
         self._refresh()
 
@@ -77,21 +119,23 @@ class Guard:
             h.update(k.encode() + b"\0" + (b"ABSENT" if v is None else hashlib.sha256(v).digest()) + b"\0")
         return h.hexdigest()
 
-    def _refresh(self) -> tuple[str, dict, str | None]:
-        """Stato coerente col contenuto ATTUALE dei metadata (ricostruito se cambiato)."""
+    def _refresh(self) -> AuthoritySnapshot:
+        """Snapshot coerente col contenuto dei metadata LETTI ORA: finestre ed errore derivano dagli stessi byte del fingerprint (mai da una revisione diversa).
+        La cache `_state` evita solo di ricalcolare il parse; la rilettura dei byte avviene sempre."""
         snap = self._snapshot()
         fp = self._fingerprint(snap)
         st = self._state
-        if st[0] == fp:
+        if st.revision == fp:
             return st
         with self._lock:
             st = self._state
-            if st[0] == fp:
+            if st.revision == fp:
                 return st
             windows, error = self._build(snap)
-            self._state = (fp, windows, error)
+            new = AuthoritySnapshot(fp, windows, error)
+            self._state = new
             self.reloads += 1
-            return self._state
+            return new                                                    # ritorna lo snapshot dei SUOI byte, anche se un'altra thread ne ha pubblicato uno piu' recente
 
     def _build(self, snap: dict) -> tuple[dict, str | None]:
         windows: dict[str, list[tuple[int, int]]] = {}
@@ -142,33 +186,37 @@ class Guard:
         return {"segments": segs, "seal_start": _day_start(seal["date_range"]["start"]), "seal_end": _day_start(seal["date_range"]["end"]) + 86400}
 
     # --------------------------------------------------------------- API
+    def snapshot(self) -> AuthoritySnapshot:
+        """Revisione immutabile dei metadata letti ORA (rilettura dei byte a ogni chiamata)."""
+        return self._refresh()
+
     @property
     def error(self) -> str | None:
-        return self._refresh()[2]
+        return self._refresh().error
 
     def windows(self, dataset_id: str) -> list[tuple[int, int]]:
-        return list(self._refresh()[1].get(dataset_id, []))
+        return self._refresh().windows(dataset_id)
 
     def check(self, dataset_id: str, t0: int, t1: int) -> None:
-        """Ammesso solo se [t0, t1) e' interamente dentro UNA finestra autorizzata, valutata sul contenuto ATTUALE dei metadata. Altrimenti PartitionDenied (mai dati)."""
-        _, windows, error = self._refresh()
-        if error:
-            raise PartitionDenied("AUTHORIZATION_UNAVAILABLE", error)
-        wins = windows.get(dataset_id)
-        if not wins:
-            raise PartitionDenied("DATASET_NOT_AUTHORIZED", dataset_id)
-        if not any(a <= t0 and t1 <= b for a, b in wins):
-            raise PartitionDenied("PARTITION_NOT_AUTHORIZED", "%s [%s,%s)" % (dataset_id, t0, t1))
+        """Rifiuto ANTICIPATO (prima dell'IO) su una revisione appena letta. NON e' la decisione di ammissione della risposta (vedi verify_all)."""
+        self._refresh().check(dataset_id, t0, t1)
+
+    def verify_all(self, requests: list[tuple[str, int, int]]) -> AuthoritySnapshot:
+        """UNICO punto di ammissione di una risposta: tutti gli intervalli `(dataset, t0, t1)` sono verificati rispetto a UN SOLO snapshot S; poi la revisione
+        corrente viene riletta: se e' ancora S la risposta e' ammessa (linearizzazione = rilettura di conferma); se e' cambiata, TUTTO e' rivalutato su un nuovo snapshot
+        (mai si combinano esiti di revisioni diverse). Dopo `ATTEMPTS` cambi consecutivi: PartitionDenied(AUTHORITY_UNSTABLE). Qualunque intervallo negato nega l'intera risposta."""
+        for _ in range(self.ATTEMPTS):
+            s = self._refresh()
+            for dsid, t0, t1 in requests:
+                s.check(dsid, t0, t1)                    # PartitionDenied => risposta negata nella sua interezza
+            if self._refresh().revision == s.revision:
+                return s
+        raise PartitionDenied("AUTHORITY_UNSTABLE", "autorita' modificata durante la verifica (%d tentativi)" % self.ATTEMPTS)
 
     def recheck(self, dataset_id: str, ranges: list[tuple[int, int]]) -> None:
-        """Riverifica, subito prima di restituire i dati, tutti gli intervalli letti: una revoca avvenuta DURANTE la lettura impedisce la restituzione."""
-        for t0, t1 in ranges:
-            self.check(dataset_id, t0, t1)
+        """Compatibilita': verifica atomica (verify_all) di tutti gli intervalli letti, subito prima di restituire i dati."""
+        self.verify_all([(dataset_id, t0, t1) for t0, t1 in ranges])
 
     def clamp(self, dataset_id: str, t0: int, t1: int) -> tuple[int, int] | None:
         """Intersezione con la finestra autorizzata che contiene l'ultimo istante richiesto; None se vuota. Non serve a leggere: serve a dichiarare i limiti disponibili."""
-        for a, b in self._refresh()[1].get(dataset_id, []):
-            lo, hi = max(a, t0), min(b, t1)
-            if lo < hi:
-                return lo, hi
-        return None
+        return self._refresh().clamp(dataset_id, t0, t1)
