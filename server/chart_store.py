@@ -230,6 +230,7 @@ class ChartStore:
         scale = m["price_scale"]
         cov0, cov1 = m["coverage"]["first_t"], m["coverage"]["last_end_t"]
         got: list[tuple] = []
+        checked: list[tuple[int, int]] = []
         more = False
         for seg in reversed(segs):
             if before is not None and seg["first_t"] >= before:
@@ -239,6 +240,7 @@ class ChartStore:
                 lo = max(seg["first_t"], cov0)
                 hi = min(bucket(seg["last_t"], tf)[1], cov1)
                 guard.check(dataset_id, lo, max(hi, lo + 1))
+                checked.append((lo, max(hi, lo + 1)))
             blob = self._segment(m, tf, seg)
             recs = [REC.unpack_from(blob, i * REC.size) for i in range(len(blob) // REC.size)]
             if before is not None:
@@ -251,6 +253,8 @@ class ChartStore:
             got = recs + got
         else:
             more = False
+        if guard is not None and checked:
+            guard.recheck(dataset_id, checked)               # revoca/modifica avvenuta DURANTE la lettura: nessun dato restituito (FIX-01)
         if not more and got:
             earlier = [s for s in segs if s["first_t"] < got[0][0]]
             more = bool(earlier)

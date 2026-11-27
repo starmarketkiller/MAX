@@ -158,6 +158,38 @@ function describeError(err) {
   return { kind: "NETWORK", text: "Errore di rete: impossibile contattare il backend." };
 }
 
+const EMPTY_MARKERS = { trades: [], open: [], shadows: [], visuals: [] };
+const isCancel = (e) => e?.code === "ERR_CANCELED" || e?.name === "CanceledError" || e?.name === "AbortError";
+const fmtTime = (t) => new Date(t * 1000).toISOString().replace("T", " ").slice(0, 16);
+
+/** FIX-02: la risposta appartiene alla richiesta che l'ha prodotta? Confronta l'identita' dichiarata dal backend (quando presente) con il contesto della richiesta. */
+export function responseMatches(data, ctx) {
+  if (!data || typeof data !== "object") return false;
+  if (data.dataset_id && ctx.source && data.dataset_id !== ctx.source) return false;
+  if (data.timeframe && data.timeframe !== ctx.tf) return false;
+  if (data.symbol_requested && String(data.symbol_requested).toUpperCase() !== String(ctx.symbol).toUpperCase()) return false;
+  return true;
+}
+
+/** FIX-03: dove cade la data richiesta rispetto alle barre ricevute? Restituisce l'istante su cui centrare la vista e, se non e' esatta, una nota esplicita. */
+export function resolveTarget(bars, target, step, hasMore) {
+  if (!bars.length) return { centre: null, note: "Nessuna barra nell'intervallo richiesto." };
+  const idx = bars.findIndex((b) => b.time >= target);
+  if (idx === -1) return { centre: bars[bars.length - 1].time, note: `Data richiesta oltre l'ultima barra disponibile (${fmtTime(bars[bars.length - 1].time)}): mostrata la coda.` };
+  if (bars[idx].time === target) return { centre: target, note: null };
+  if (idx > 0 && bars[idx - 1].time + step > target) return { centre: bars[idx - 1].time, note: null };      // la data cade dentro una barra esistente
+  if (idx === 0 && !hasMore) return { centre: bars[0].time, note: `Data richiesta precedente alla copertura: mostrata la prima barra disponibile (${fmtTime(bars[0].time)}).` };
+  return { centre: bars[idx].time, note: `Nessuna contrattazione registrata nell'istante richiesto: mostrata la barra successiva (${fmtTime(bars[idx].time)}).` };
+}
+
+function clockHint(meta) {
+  const basis = String(meta?.clock_basis || "").toUpperCase();
+  if (!meta) return "orologio del dataset";
+  if (basis.startsWith("TERMINAL")) return "orologio terminale · UTC assoluto non verificato";
+  if (basis.startsWith("UTC")) return "UTC";
+  return "orologio del dataset (non verificato)";
+}
+
 function ControlBar({ sources, source, setSource, symbol, setSymbol, tf, setTf, tfs, layers, setLayers, refreshing, onRefresh, lastPrice, meta, gotoValue, setGotoValue, onGoto, mode }) {
   const [openLayers, setOpenLayers] = useState(false);
   const cur = sources.find((s) => s.dataset_id === source);
@@ -239,6 +271,9 @@ function ControlBar({ sources, source, setSource, symbol, setSymbol, tf, setTf, 
           title="Data e ora (stessa base oraria del dataset: vedi indicazione orologio)"
         />
         <button type="submit" className="h-9 px-2.5 rounded-lg border border-slate-300 text-xs font-semibold hover:border-cyan-500" data-testid="chart-goto-button">Vai</button>
+        <span className="hidden md:inline text-[10px] font-mono text-muted-foreground" data-testid="chart-goto-clock" title="La data inserita e' interpretata sulla stessa base oraria del dataset; nessun fuso del broker e' stato dedotto">
+          {clockHint(meta)}
+        </span>
       </form>
 
       <div className="flex-1" />
@@ -316,7 +351,14 @@ export default function LiveChartPage({ embedded = false }) {
   const barsRef = useRef([]);
   const metaRef = useRef(null);
   const viewRef = useRef(null);
-  const loadingMoreRef = useRef(false);
+  const genRef = useRef(0);                 // generazione: ogni cambio di contesto o nuovo caricamento iniziale invalida TUTTE le richieste precedenti
+  const ctxKeyRef = useRef("");
+  const pagerRef = useRef(null);            // generazione della paginazione in corso (una sola per generazione)
+  const inflightRef = useRef(new Set());
+  const mountedRef = useRef(true);
+  const viewLockRef = useRef(false);        // true mentre il grafico applica dati/vista: i range-change sincroni non sono scrolling dell'utente
+  const markersGenRef = useRef(0);
+  const [gotoNote, setGotoNote] = useState(null);
   const [sources, setSources] = useState([]);
   const [source, setSource] = useState("");
   const [symbolSel, setSymbol] = useState("GOLD");
@@ -343,6 +385,42 @@ export default function LiveChartPage({ embedded = false }) {
   const symbol = cur && !cur.symbol_aliases.includes(symbolSel) ? cur.symbol_aliases[0] : symbolSel;
   const tf = cur && !cur.timeframes.includes(tfSel) ? (cur.timeframes.includes("M15") ? "M15" : cur.timeframes[0]) : tfSel;
   const mode = meta?.mode === "LIVE" ? "LIVE" : "HISTORICAL";
+
+  // -------- FIX-02: contesto di richiesta = fonte + simbolo + timeframe (+ generazione). Una risposta di un contesto precedente non puo' toccare lo stato corrente --------
+  const ctxKey = `${source}|${symbol}|${tf}`;
+  if (ctxKeyRef.current !== ctxKey) {       // aggiornamento idempotente del ref durante il render: invalida subito le richieste del contesto precedente
+    ctxKeyRef.current = ctxKey;
+    genRef.current += 1;
+    pagerRef.current = null;
+  }
+  const isCurrent = useCallback((gen) => mountedRef.current && gen === genRef.current, []);
+  const abortAll = useCallback(() => {
+    inflightRef.current.forEach((c) => { try { c.abort(); } catch (err) { void err; } });
+    inflightRef.current.clear();
+  }, []);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => { mountedRef.current = false; genRef.current += 1; abortAll(); };
+  }, [abortAll]);
+  // cambio di contesto: annulla le richieste e svuota candele, provenienza, indicatori e note del contesto precedente (nessuna contaminazione visibile)
+  useEffect(() => {
+    abortAll();
+    barsRef.current = [];
+    metaRef.current = null;
+    nextBeforeRef.current = null;
+    hasMoreRef.current = false;
+    viewRef.current = null;
+    setBars([]);
+    setMeta(null);
+    setHasMore(false);
+    setNextBefore(null);
+    setLastPrice(null);
+    setError(null);
+    setGotoNote(null);
+    setHover(null);
+    setPopover(null);
+    setRefreshing(false);
+  }, [ctxKey, abortAll]);
 
   // -------- Chart init (ricreato solo al cambio tema: la vista viene salvata e ripristinata) --------
   useEffect(() => {
@@ -421,6 +499,16 @@ export default function LiveChartPage({ embedded = false }) {
     }
     setError(null);
     const incoming = o.bars || [];
+    let centre = target;
+    if (!prepend) {
+      if (view === "target" && target != null) {                 // FIX-03: dichiara dove cade davvero la data richiesta
+        const r = resolveTarget(incoming, target, TF_SECONDS[o.timeframe] || 900, !!o.has_more);
+        centre = r.centre;
+        setGotoNote(r.note ? { kind: "info", text: r.note } : null);
+      } else {
+        setGotoNote(null);
+      }
+    }
     const merged = prepend ? [...incoming, ...barsRef.current] : incoming;
     barsRef.current = merged;
     metaRef.current = o;
@@ -431,32 +519,52 @@ export default function LiveChartPage({ embedded = false }) {
     setHasMore(!!o.has_more);
     setNextBefore(o.next_before);
     if (!prepend && merged.length) setLastPrice(merged[merged.length - 1].close);
-    viewRef.current = prepend ? viewRef.current : { kind: view, n: merged.length, added: incoming.length, target };
+    viewRef.current = prepend ? viewRef.current : { kind: view, n: merged.length, added: incoming.length, target: centre };
   }, []);
 
   // -------- Carico iniziale al cambio di fonte/timeframe (l'unico momento in cui la vista viene riposizionata) --------
   const loadInitial = useCallback(async (before = null, target = null) => {
     if (!source) return;
+    abortAll();                                  // un nuovo caricamento sostituisce qualunque richiesta (paginazione, refresh, caricamento precedente)
+    const gen = ++genRef.current;
+    pagerRef.current = null;
+    const ctrl = new AbortController();
+    inflightRef.current.add(ctrl);
+    const ctx = { source, symbol, tf };
     setRefreshing(true);
     try {
       const q = `/chart/ohlc?source=${encodeURIComponent(source)}&symbol=${encodeURIComponent(symbol)}&tf=${tf}&limit=${INITIAL_BARS}${before ? `&before=${before}` : ""}`;
-      const { data } = await api.get(q);
+      const { data } = await api.get(q, { signal: ctrl.signal });
+      if (!isCurrent(gen)) return;               // la cancellazione non basta: una risposta gia' completata ma obsoleta viene comunque ignorata
+      if (!responseMatches(data, ctx)) {
+        setError({ kind: "CONTEXT", text: "Risposta non coerente con la richiesta (dataset/simbolo/timeframe): scartata. Nessun dato mostrato." });
+        return;
+      }
       applyResponse(data, { view: before ? "target" : "tail", target });
     } catch (e) {
-      barsRef.current = [];
-      setBars([]);
-      setMeta(null);
-      setError(describeError(e));
+      if (isCancel(e) || !isCurrent(gen)) return;
+      if (target == null) {
+        barsRef.current = [];
+        setBars([]);
+        setMeta(null);
+        setError(describeError(e));
+      } else {                                   // FIX-03: una navigazione fallita (es. intervallo non autorizzato) non cancella il grafico gia' mostrato
+        setGotoNote({ kind: "error", text: describeError(e).text });
+      }
     } finally {
-      setRefreshing(false);
+      inflightRef.current.delete(ctrl);
+      if (isCurrent(gen)) setRefreshing(false);
     }
-  }, [source, symbol, tf, applyResponse]);
+  }, [source, symbol, tf, applyResponse, abortAll, isCurrent]);
   useEffect(() => { loadInitial(); }, [loadInitial]);
 
   // -------- Marker (non inventati: solo cio' che restituisce il ledger) --------
   const loadMarkers = useCallback(async () => {
+    const my = ++markersGenRef.current;          // una risposta marker di un simbolo precedente non puo' sovrascrivere quelli del simbolo corrente
+    setMarkers(EMPTY_MARKERS);
     try {
       const { data: m } = await api.get(`/chart/markers?symbol=${symbol}`);
+      if (!mountedRef.current || my !== markersGenRef.current) return;
       setMarkers({ trades: m.trades || m.markers || [], open: m.open || [], shadows: m.shadows || [], visuals: m.visuals || [] });
     } catch (e) { void e; }
   }, [symbol]);
@@ -469,62 +577,82 @@ export default function LiveChartPage({ embedded = false }) {
   // -------- Aggiornamento LIVE: solo coda, senza setData ne' fitContent --------
   const refreshTail = useCallback(async () => {
     if (!source || !candleSeriesRef.current) return;
+    const gen = genRef.current;                  // un refresh concorrente non puo' applicare una coda a dati sostituiti nel frattempo (contesto o navigazione)
+    const ctrl = new AbortController();
+    inflightRef.current.add(ctrl);
     try {
-      const { data } = await api.get(`/chart/ohlc?source=${encodeURIComponent(source)}&symbol=${encodeURIComponent(symbol)}&tf=${tf}&limit=3`);
+      const { data } = await api.get(`/chart/ohlc?source=${encodeURIComponent(source)}&symbol=${encodeURIComponent(symbol)}&tf=${tf}&limit=3`, { signal: ctrl.signal });
+      if (!isCurrent(gen) || !responseMatches(data, { source, symbol, tf }) || !candleSeriesRef.current) return;
       if (data.status !== "AVAILABLE_LIVE" && data.status !== "AVAILABLE_OFFLINE") return;
       (data.bars || []).forEach((b) => candleSeriesRef.current.update(toSeriesBar(b)));
       const last = (data.bars || []).slice(-1)[0];
       if (last) setLastPrice(last.close);
-    } catch (e) { void e; }
-  }, [source, symbol, tf]);
+    } catch (e) { void e; } finally { inflightRef.current.delete(ctrl); }
+  }, [source, symbol, tf, isCurrent]);
   useVisiblePolling(refreshTail, 5000, mode === "LIVE");
 
   // -------- Push barre: setData solo quando cambiano i dati; la vista e' gestita esplicitamente (mai fitContent) --------
   useEffect(() => {
     if (!candleSeriesRef.current) return;
-    candleSeriesRef.current.setData(bars.map(toSeriesBar));
-    const ts = chartRef.current?.timeScale();
-    const v = viewRef.current;
-    if (!ts || !bars.length) return;
-    if (v && v.kind === "tail") {
-      ts.setVisibleLogicalRange({ from: Math.max(0, bars.length - FIRST_VIEW_BARS), to: bars.length + 5 });
-    } else if (v && v.kind === "target") {
-      const idx = bars.findIndex((b) => b.time >= v.target);                    // centra la vista sulla barra richiesta (non su un indice presunto)
-      const centre = idx < 0 ? bars.length - 1 : idx;
-      ts.setVisibleLogicalRange({ from: Math.max(0, centre - FIRST_VIEW_BARS / 2), to: centre + FIRST_VIEW_BARS / 2 });
-    } else if (v && v.from !== undefined) {
-      ts.setVisibleLogicalRange({ from: v.from, to: v.to });
+    viewLockRef.current = true;                  // FIX-03: eventi di range-change emessi DURANTE setData/riposizionamento non sono scrolling dell'utente e non devono avviare paginazioni
+    try {
+      candleSeriesRef.current.setData(bars.map(toSeriesBar));
+      const ts = chartRef.current?.timeScale();
+      const v = viewRef.current;
+      if (!ts || !bars.length) return;
+      if (v && v.kind === "tail") {
+        ts.setVisibleLogicalRange({ from: Math.max(0, bars.length - FIRST_VIEW_BARS), to: bars.length + 5 });
+      } else if (v && v.kind === "target") {
+        const idx = bars.findIndex((b) => b.time >= v.target);                    // centra la vista sulla barra risolta (non su un indice presunto)
+        const centre = idx < 0 ? bars.length - 1 : idx;
+        ts.setVisibleLogicalRange({ from: Math.max(0, centre - FIRST_VIEW_BARS / 2), to: centre + FIRST_VIEW_BARS / 2 });
+      } else if (v && v.from !== undefined) {
+        ts.setVisibleLogicalRange({ from: v.from, to: v.to });
+      }
+      viewRef.current = null;
+    } finally {
+      viewLockRef.current = false;
     }
-    viewRef.current = null;
   }, [bars, epoch]);
 
   // -------- Caricamento progressivo a sinistra, con vista conservata --------
   const loadOlder = useCallback(async () => {
-    if (loadingMoreRef.current || !hasMoreRef.current || nextBeforeRef.current == null || !source) return;
-    loadingMoreRef.current = true;
+    if (pagerRef.current !== null || !hasMoreRef.current || nextBeforeRef.current == null || !source) return;
+    const gen = genRef.current;                  // la paginazione appartiene a UNA generazione/contesto: se cambia, il suo esito e' scartato
+    pagerRef.current = gen;
+    const cursor = nextBeforeRef.current;
+    const ctrl = new AbortController();
+    inflightRef.current.add(ctrl);
+    const ctx = { source, symbol, tf };
     try {
-      const ts = chartRef.current?.timeScale();
-      const range = ts?.getVisibleLogicalRange();
-      const q = `/chart/ohlc?source=${encodeURIComponent(source)}&symbol=${encodeURIComponent(symbol)}&tf=${tf}&limit=${PAGE_BARS}&before=${nextBeforeRef.current}`;
-      const { data } = await api.get(q);
+      const q = `/chart/ohlc?source=${encodeURIComponent(source)}&symbol=${encodeURIComponent(symbol)}&tf=${tf}&limit=${PAGE_BARS}&before=${cursor}`;
+      const { data } = await api.get(q, { signal: ctrl.signal });
+      if (!isCurrent(gen) || nextBeforeRef.current !== cursor) return;       // contesto o base dati sostituiti mentre la richiesta era in corso
+      if (!responseMatches(data, ctx)) {
+        setError({ kind: "CONTEXT", text: "Pagina non coerente con la richiesta (dataset/simbolo/timeframe): scartata." });
+        return;
+      }
       if (data.status !== "AVAILABLE_OFFLINE" && data.status !== "AVAILABLE_LIVE") {
         applyResponse(data);
         return;
       }
+      const range = chartRef.current?.timeScale().getVisibleLogicalRange();  // vista ATTUALE al completamento (non quella catturata all'avvio: l'utente puo' aver continuato a scorrere)
       const added = (data.bars || []).length;
       applyResponse(data, { prepend: true });
       if (range) viewRef.current = { from: range.from + added, to: range.to + added };    // stessa porzione visibile, spostata dell'offset delle barre aggiunte
     } catch (e) {
+      if (isCancel(e) || !isCurrent(gen)) return;
       setError(describeError(e));
     } finally {
-      loadingMoreRef.current = false;
+      inflightRef.current.delete(ctrl);
+      if (pagerRef.current === gen) pagerRef.current = null;
     }
-  }, [source, symbol, tf, applyResponse]);
+  }, [source, symbol, tf, applyResponse, isCurrent]);
 
   useEffect(() => {
     if (!chartRef.current) return undefined;
     const ts = chartRef.current.timeScale();
-    const handler = (range) => { if (range && range.from < 25) loadOlder(); };
+    const handler = (range) => { if (!viewLockRef.current && range && range.from < 25) loadOlder(); };
     ts.subscribeVisibleLogicalRangeChange(handler);
     return () => ts.unsubscribeVisibleLogicalRangeChange(handler);
   }, [loadOlder, epoch]);
@@ -532,11 +660,15 @@ export default function LiveChartPage({ embedded = false }) {
   // -------- Selezione temporale --------
   const onGoto = useCallback(() => {
     if (!gotoValue) return;
-    const ms = Date.parse(gotoValue + ":00Z");               // l'input e' letto come orologio del dataset (UTC/terminale), non come fuso locale
-    if (!Number.isFinite(ms)) return;
+    const ms = Date.parse(gotoValue + (gotoValue.length === 16 ? ":00Z" : "Z"));    // l'input e' letto come orologio del dataset (UTC/terminale), non come fuso locale: nessun fuso del broker e' dedotto
+    if (!Number.isFinite(ms)) {
+      setGotoNote({ kind: "error", text: "Data non valida: usa il formato aaaa-mm-gg hh:mm." });
+      return;
+    }
     const step = TF_SECONDS[tf] || 900;
     const target = Math.floor(ms / 1000);
-    loadInitial(target + Math.floor(INITIAL_BARS * 0.25) * step, target);
+    setGotoNote(null);
+    loadInitial(target + Math.floor(INITIAL_BARS * 0.25) * step, target);       // un'unica richiesta il cui intervallo contiene il target; il target resta fisso nel viewRef finche' non e' applicato
   }, [gotoValue, tf, loadInitial]);
 
   // -------- Lettura OHLC della candela sotto il cursore --------
@@ -682,6 +814,11 @@ export default function LiveChartPage({ embedded = false }) {
         gotoValue={gotoValue} setGotoValue={setGotoValue} onGoto={onGoto} mode={mode}
       />
       <DatasetStrip meta={meta} hasMore={hasMore} nBars={bars.length} />
+      {gotoNote && (
+        <div className={`shrink-0 px-3 py-1 text-[11px] font-mono border-b border-border ${gotoNote.kind === "error" ? "text-rose-600" : "text-amber-700"}`} data-testid="chart-goto-note" role="status">
+          {gotoNote.text}
+        </div>
+      )}
 
       <div className="relative flex-1 min-h-0">
         <div ref={containerRef} className="absolute inset-x-0 top-0 bottom-1" data-testid="chart-canvas" />
