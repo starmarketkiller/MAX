@@ -293,6 +293,11 @@ try {
   const strip = (arr) => arr.map((g) => ({ ...cmp(g), id: g.geometry_id, rev: undefined }));
   check("09 geometrie importate identiche (ancoraggi, stile, semantica, timestamp di creazione/disponibilita')", same(strip(snap3.geometries), strip(snap2.geometries)));
   check("09 import: autore dichiarato conservato ma NON autenticato; importatore effettivo registrato a parte", snap3.geometries.every((g) => g.imported_by === "chart-geo@local" && g.author_verified === false && g.author === "chart-geo@local") && snap2.geometries.every((g) => g.author_verified === true && g.imported_by === null));
+  // FINAL-FIX-01: anche l'INTERFACCIA non attribuisce provenienza verificata a un autore soltanto dichiarato
+  await B.ev(`document.querySelector('[data-testid=geo-item-${rc.geometry_id}]').click()`); await delay(500);
+  const authImp = await B.ev("(() => { const e = document.querySelector('[data-testid=geo-author]'); return e ? { v: e.dataset.authorVerified, t: e.innerText } : null; })()");
+  check("09 UI: l'ispettore dell'oggetto IMPORTATO mostra l'autore come dichiarato/non verificato con l'importatore", !!authImp && authImp.v === "false" && /dichiarato; importato da chart-geo@local/.test(authImp.t), authImp);
+  await B.shot("09_ispettore_autore_dichiarato.png");
   const tampered = JSON.parse(JSON.stringify(doc)); tampered.geometries[0].anchors[0].price += 1;
   const tfile = resolve(out, "..", "session_export_TAMPERED.json");
   await writeFile(tfile, JSON.stringify(tampered));
@@ -309,6 +314,8 @@ try {
   await B.ev(`(() => { const el = document.querySelector('[data-testid=geo-session-select]'); Object.getOwnPropertyDescriptor(window.HTMLSelectElement.prototype,'value').set.call(el, ${JSON.stringify(sidB)}); el.dispatchEvent(new Event('change',{bubbles:true})); })()`);
   await delay(1200);
   await B.ev(`document.querySelector('[data-testid=geo-item-${rc.geometry_id}]').click()`); await delay(300);
+  const authOwn = await B.ev("(() => { const e = document.querySelector('[data-testid=geo-author]'); return e ? { v: e.dataset.authorVerified, t: e.innerText } : null; })()");
+  check("10 UI: l'ispettore dell'oggetto CREATO dall'utente autenticato lo mostra come verificato, senza diciture di dubbio", !!authOwn && authOwn.v === "true" && !/dichiarato/.test(authOwn.t), authOwn);
   await B.clickId("geo-delete"); await delay(900);
   check("10 eliminazione: oggetto non piu' attivo ne' disegnato", (await B.session()).geometries.length === 2 && !(await B.proj()).some((p) => p.id === rc.geometry_id));
   const hist = await B.api(`/chart/geometry/sessions/${sidB}/objects/${rc.geometry_id}?history=true`);

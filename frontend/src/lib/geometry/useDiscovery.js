@@ -43,12 +43,13 @@ export default function useDiscovery(sid) {
   }, []);
 
   const reload = useCallback(async () => {
-    if (!sidRef.current) return;
-    const [ev, rs] = await Promise.all([api.get(`${D}/sessions/${sidRef.current}/events`), api.get(`${D}/sessions/${sidRef.current}/research`)]);
-    if (!mounted.current) return;
+    const asked = sidRef.current;
+    if (!asked) return;
+    const [ev, rs] = await Promise.all([api.get(`${D}/sessions/${asked}/events`), api.get(`${D}/sessions/${asked}/research`)]);
+    if (!mounted.current || sidRef.current !== asked) return;      // risposta OBSOLETA (la sessione e' cambiata mentre era in volo): scartata, mai attribuita alla sessione corrente
     setE(ev.data.events || []);
     setResearchState(rs.data.research);
-    setLoadedSid(sidRef.current);
+    setLoadedSid(asked);
   }, [setE]);
 
   useEffect(() => {

@@ -3,6 +3,7 @@
 import { useMemo, useState } from "react";
 import { errText } from "@/lib/geometry/useGeometrySession";
 import { formatSpan } from "@/lib/geometry/useDiscovery";
+import { authorProvenance } from "@/lib/geometry/provenance";
 import { fmtPrice, fmtTime, TOOLS } from "@/lib/geometry/geometryMath";
 
 const SC = [["MAJOR", "Scala maggiore"], ["INTERMEDIATE", "Scala intermedia"], ["MINOR", "Scala minore"], ["UNCLASSIFIED", "Non classificata"]];
@@ -114,7 +115,7 @@ export default function DiscoveryPanel({ events, selectedEventId, setSelectedEve
               movimento precedente (origine {pt(ev.origin)}): <b data-testid="lab-card-prior">{pips(ev.derived.prior_leg)}</b><br />
               movimento successivo (destinazione {pt(ev.destination)}): <b data-testid="lab-card-next">{pips(ev.derived.next_leg)}</b><br />
               unità: pip {units?.pip_size ?? "n/d"} · point {ev.units?.point ?? "n/d"} · tick {ev.units?.tick_size ?? "n/d"} (prezzo, pip, point, tick restano separati)<br />
-              scoperta {fmtTime(Math.round(ev.discovered_at), "UTC")} · autore {ev.author}{ev.author_verified ? "" : ` (dichiarato; importato da ${ev.imported_by})`}<br />
+              scoperta {fmtTime(Math.round(ev.discovered_at), "UTC")} · autore <span data-testid="lab-author" data-author-verified={String(authorProvenance(ev).verified)}>{authorProvenance(ev).text}</span><br />
               modalità <b>{ev.epistemic_mode}</b> (immutabile) · validazione <b data-testid="lab-card-validation">{ev.validation_status}</b>
             </div>
 

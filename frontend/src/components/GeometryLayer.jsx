@@ -1,6 +1,7 @@
 // CHART-GEOMETRY-01 — strumenti geometrici manuali sopra la Chart NEXUS.
 // Canonico = (tempo, prezzo) dei dati. Il canvas e' una proiezione ricalcolata a ogni zoom/pan/resize/cambio timeframe.
 // Una geometria e' un'annotazione dell'utente: NON e' un segnale e non crea ordini.
+import { authorProvenance } from "@/lib/geometry/provenance";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import useGeometrySession, { errText } from "@/lib/geometry/useGeometrySession";
@@ -580,7 +581,7 @@ export default function GeometryLayer({ chartRef, seriesRef, bars, meta, symbol,
                 </div>
               ))}
               <div className="mt-1 text-[10px] text-muted-foreground break-all" data-testid="geo-meta">
-                id {selected.geometry_id} · {selected.origin} · autore {selected.author}<br />
+                id {selected.geometry_id} · {selected.origin} · autore <span data-testid="geo-author" data-author-verified={String(authorProvenance(selected).verified)}>{authorProvenance(selected).text}</span><br />
                 dataset {selected.dataset_id || "n/d"} · fonte {selected.source || "n/d"} · {selected.symbol} {selected.timeframe_origin}<br />
                 creata {fmtTime(Math.round(selected.created_at), "UTC")} · disponibile {fmtTime(Math.round(selected.available_at), "UTC")} · stato {selected.status}
               </div>

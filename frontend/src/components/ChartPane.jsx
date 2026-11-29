@@ -39,6 +39,7 @@ export default function ChartPane({ paneId, index, source, symbol, tf, tfs, onTf
   const pagingRef = useRef(false);
   const pageRef = useRef(null);
   const ctxKeyRef = useRef("");
+  const afterLoadRange = useRef(null);       // intervallo da mostrare quando arrivano i dati della NUOVA finestra ancorata (non va consumato dalle barre intermedie)
   const anchorRef = useRef(null);          // finestra ancorata: ultimo istante (esclusivo) del dato caricato; null = coda del dataset
   const cbs = useRef({});
   cbs.current = { onRange, onCrosshair, onLoaded };
@@ -125,7 +126,7 @@ export default function ChartPane({ paneId, index, source, symbol, tf, tfs, onTf
     if (ctxKeyRef.current !== key) {                   // un altro dataset/simbolo ha un'altra copertura: si riparte dalla coda, senza richieste con l'ancora vecchia
       const had = ctxKeyRef.current !== "" && anchorRef.current != null;
       ctxKeyRef.current = key;
-      if (had) { anchorRef.current = null; setAnchorEnd(null); return undefined; }
+      if (had) { anchorRef.current = null; afterLoadRange.current = null; setAnchorEnd(null); return undefined; }
     }
     const gen = ++genRef.current;
     if (ctrlRef.current) { try { ctrlRef.current.abort(); } catch (err) { void err; } }
@@ -140,7 +141,8 @@ export default function ChartPane({ paneId, index, source, symbol, tf, tfs, onTf
           return;
         }
         if (data.timeframe && data.timeframe !== tf) { setError("Risposta non coerente con la richiesta: scartata."); return; }
-        if (!pendingRef.current || pendingRef.current.kind === "shift") pendingRef.current = { kind: "tail" };
+        if (afterLoadRange.current) { pendingRef.current = { kind: "range", range: afterLoadRange.current }; afterLoadRange.current = null; }
+        else if (!pendingRef.current || pendingRef.current.kind === "shift") pendingRef.current = { kind: "tail" };
         apply(data, { prepend: false });
         cbs.current.onLoaded?.(paneId, { tf, n: (data.bars || []).length, ms: Math.round(performance.now() - t0), source, symbol });
       } catch (e) {
@@ -200,7 +202,7 @@ export default function ChartPane({ paneId, index, source, symbol, tf, tfs, onTf
       focusRange: async (r) => {
         const reanchor = () => {
           const end = Math.round(r.to + (r.to - r.from) * 0.3);
-          pendingRef.current = { kind: "range", range: r };
+          afterLoadRange.current = r;               // NON in pendingRef: un render delle barre intermedie (ultima pagina) lo consumerebbe prima dei dati ancorati
           anchorRef.current = end;
           setAnchorEnd(end);
           return true;
@@ -220,7 +222,7 @@ export default function ChartPane({ paneId, index, source, symbol, tf, tfs, onTf
         pendingRef.current = { kind: "keep" };
         return setRange(r);
       },
-      toTail: () => { pendingRef.current = { kind: "tail" }; anchorRef.current = null; setAnchorEnd(null); },
+      toTail: () => { pendingRef.current = { kind: "tail" }; afterLoadRange.current = null; anchorRef.current = null; setAnchorEnd(null); },
       anchored: () => anchorRef.current,
       setPending: (r) => { pendingRef.current = r ? { kind: "range", range: r } : { kind: "tail" }; },
       shiftBy: (sec) => { const cur = api_.getRange(); return cur ? setRange({ from: cur.from + sec, to: cur.to + sec }) : false; },
