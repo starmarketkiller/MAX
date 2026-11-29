@@ -38,7 +38,9 @@ try {
   await sleep(2500);
   const counts = [await nBars()];
   const cvs = await B.ev("(() => { const r = document.querySelector('[data-testid=pane-canvas-0]').getBoundingClientRect(); return [r.x, r.y, r.width, r.height]; })()");
-  check("P1 M1 aperto con la prima pagina e 'piu storico' disponibile", counts[0] === 1500 && /più storico/.test(await strip()) && (await strip()).includes(SRC), await strip());
+  // FINAL-FIX-01: passando a M1 la finestra temporale del TF precedente viene CONSERVATA (correzione del cambio TF): se e' ampia, il suo bordo sinistro puo' far caricare automaticamente
+  // una o piu' pagine in piu' gia' all'apertura. Il criterio e' quindi: almeno la prima pagina (1500), non l'intero storico, 'piu storico' ancora disponibile.
+  check("P1 M1 aperto con almeno la prima pagina (>= 1500 barre), storico NON ancora completo ('piu storico' disponibile)", counts[0] >= 1500 && counts[0] < all.length && /più storico/.test(await strip()) && (await strip()).includes(SRC), { first_count: counts[0], strip: await strip() });
   await B.shot("P1_m1_prima_pagina.png");
   let err = null;
   for (let i = 0; i < 30; i++) {

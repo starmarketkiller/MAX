@@ -174,7 +174,7 @@ export default function ChartPane({ paneId, index, source, symbol, tf, tfs, onTf
     series.setData(bars.map(toSeriesBar));
     const host = containerRef.current && containerRef.current.parentElement;
     if (host) { host.dataset.first = bars.length ? String(bars[0].time) : ""; host.dataset.last = bars.length ? String(bars[bars.length - 1].time) : ""; host.dataset.n = String(bars.length); }     // diagnostica di sola lettura
-    if (!bars.length) return;
+    if (!bars.length || bars !== barsRef.current) return;      // esecuzione con barre OBSOLETE (cambio di contesto in corso): non consuma l'intervallo da conservare
     const p = pendingRef.current;
     ignoreRange.current = Date.now() + 400;
     if (p.kind === "shift" && p.range) {

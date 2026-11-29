@@ -125,6 +125,25 @@ test("RISPOSTA OBSOLETA: la risposta M15 che arriva dopo il passaggio a H1 non v
   expect(q("pane-strip-0").textContent).toContain("7 barre");
 });
 
+test("cambio TF CONSERVANDO la posizione temporale: la finestra impostata con setPending viene applicata ai dati del nuovo timeframe (non la coda)", async () => {
+  await mount();
+  await respond(0, env("M15", 400));
+  const view = { from: T0 + 40 * 900, to: T0 + 100 * 900 };
+  await act(async () => { reg().setPending(view); });
+  await rerender({ tf: "H1" });
+  await respond(1, env("H1", 200, T0 - 20 * 3600));                                      // il nuovo timeframe copre la stessa finestra
+  expect(last(H.ts.setVisibleRange)[0]).toEqual(view);
+  expect(H.ts.setVisibleLogicalRange).toHaveBeenCalledTimes(1);                           // solo la vista iniziale del primo caricamento: nessun salto in coda dopo il cambio
+});
+
+test("cambio TF senza finestra impostata: vista sulle ultime barre del nuovo timeframe", async () => {
+  await mount();
+  await respond(0, env("M15", 400));
+  await rerender({ tf: "H1" });
+  await respond(1, env("H1", 200));
+  expect(last(H.ts.setVisibleLogicalRange)[0]).toEqual({ from: 40, to: 205 });
+});
+
 test("risposta con timeframe diverso da quello richiesto: scartata con messaggio, nessuna barra mostrata", async () => {
   await mount();
   await respond(0, env("H4", 5));
