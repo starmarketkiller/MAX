@@ -102,6 +102,12 @@ jobs:
           python3 tools/linux_geometry_smoke.py verify --base http://127.0.0.1:18002 --user "$U" --password "$P" --state smoke_out/state.json > smoke_out/verify_after_restart.json || rc=1
           docker rm -f smoke >/dev/null; run_c && ready || rc=1                 # ridistribuzione della stessa immagine sullo stesso volume
           python3 tools/linux_geometry_smoke.py verify --base http://127.0.0.1:18002 --user "$U" --password "$P" --state smoke_out/state.json > smoke_out/verify_after_redeploy.json || rc=1
+          # seconda identita' (stesso volume, altro amministratore seminato all'avvio): isolamento fra utenti
+          docker rm -f smoke >/dev/null
+          U_BAK="$U"; P_BAK="$P"; U="iso-${RANDOM}@local"; P="$(python3 -c 'import secrets;print(secrets.token_urlsafe(18))')"
+          run_c && ready || rc=1
+          python3 tools/linux_geometry_smoke.py isolation --base http://127.0.0.1:18002 --user "$U" --password "$P" --state smoke_out/state.json > smoke_out/isolation.json || rc=1
+          U="$U_BAK"; P="$P_BAK"
           docker stats --no-stream --format '{{.MemUsage}} {{.MemPerc}}' smoke > smoke_out/memory.txt 2>&1 || true
           docker exec smoke sh -c 'cat /sys/fs/cgroup/memory.peak /sys/fs/cgroup/memory.max 2>/dev/null' >> smoke_out/memory.txt 2>&1 || true
           docker logs smoke > smoke_out/container.log 2>&1 || true

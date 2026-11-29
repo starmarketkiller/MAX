@@ -73,7 +73,9 @@ def main() -> int:
         want_default = min(300, exp["M15"])
         chk("ohlc_default_limit_%d_bars" % want_default, s == 200 and len(j.get("bars", [])) == want_default and j.get("has_more") == (exp["M15"] > 300), "%s n=%s" % (s, len(j.get("bars", []))))
         s, j = call(a.base, url % (DS, "M15", 5000), tok)
-        chk("ohlc_m15_limit5000_%d_bars" % exp["M15"], s == 200 and len(j.get("bars", [])) == exp["M15"] and j.get("has_more") is False and j.get("provenance") == "REAL_HISTORICAL", "%s n=%s" % (s, len(j.get("bars", []))))
+        # CUMULATIVE-RELEASE-01: il limite dell'API e' 5000; con <= 5000 barre il controllo e' IDENTICO all'originale, con piu' barre (fixture di scala) si attende la prima pagina piena + has_more
+        want5k = min(exp["M15"], 5000)
+        chk("ohlc_m15_limit5000_%d_bars" % exp["M15"], s == 200 and len(j.get("bars", [])) == want5k and j.get("has_more") is (exp["M15"] > 5000) and j.get("provenance") == "REAL_HISTORICAL", "%s n=%s" % (s, len(j.get("bars", []))))
         for tf, n in exp.items():
             got, before, ok, last = 0, None, True, None
             while True:

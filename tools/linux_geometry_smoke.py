@@ -85,6 +85,19 @@ def run(args):
         chk("export con sha256 e scheda", s == 200 and len(exp["sha256"]) == 64 and len(exp["events"]) == 1, s)
         state = {"sid": sid, "gid": g["geometry_id"], "eid": e["event_id"], "geometry": {k: g[k] for k in ("anchors", "created_at", "available_at", "revision")}, "event_name": e["name"], "event_rev": e["revision"], "sha": exp["sha256"]}
         json.dump(state, open(args.state, "w"))
+    elif args.mode == "isolation":
+        # `c` e' un ALTRO utente (seconda identita' amministratore): non deve vedere ne' modificare nulla della sessione dell'utente che ha scritto lo stato
+        st = json.load(open(args.state))
+        sid = st["sid"]
+        for label, path in (("sessione", f"{G}/sessions/{sid}"), ("geometria", f"{G}/sessions/{sid}/objects/{st['gid']}"), ("evento", f"{D}/sessions/{sid}/events/{st['eid']}"),
+                            ("esportazione", f"{G}/sessions/{sid}/export"), ("ricerca", f"{D}/sessions/{sid}/research")):
+            s, _ = c.call("GET", path)
+            chk(f"isolamento: l'altro utente non legge la {label} (404)", s == 404, s)
+        s, _ = c.call("POST", f"{G}/sessions/{sid}/objects", geom("intruso"))
+        chk("isolamento: l'altro utente non scrive nella sessione (403/404)", s in (403, 404), s)
+        s, lst = c.call("GET", G + "/sessions")
+        ids = [x.get("session_id") for x in (lst if isinstance(lst, list) else (lst or {}).get("sessions", []))]
+        chk("isolamento: l'elenco sessioni dell'altro utente non contiene la sessione altrui", s == 200 and sid not in ids, f"{s} n={len(ids)}")
     else:
         st = json.load(open(args.state))
         sid = st["sid"]
@@ -104,7 +117,7 @@ def run(args):
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
-    ap.add_argument("mode", choices=["write", "verify"])
+    ap.add_argument("mode", choices=["write", "verify", "isolation"])
     ap.add_argument("--base", required=True)
     ap.add_argument("--user", required=True)
     ap.add_argument("--password", required=True)
