@@ -9,6 +9,7 @@ import time
 import urllib.request
 import urllib.error
 import urllib.parse
+import re
 
 TF_SECONDS={"M1":60,"M5":300,"M15":900,"M30":1800,"H1":3600,"H4":14400}
 
@@ -156,3 +157,43 @@ class ResearchClient:
             results.append(self.commit(context,proposal['observations'],geometries=proposal.get('geometries'),
                                        events=proposal.get('events'),model_reference=model_reference))
         return results
+
+class MarketReaderClient(ResearchClient):
+    """Minimum GET-only client. Server-side capability checks remain mandatory.
+
+    Uses the same transport, TLS policy and APIs. Does not create missions or
+    input receipts. An instance is not proof of a connected ChatGPT account.
+    """
+    TIMEFRAMES=('M1','M5','M15','M30','H1','H4','D1','W1','MN1')
+
+    def request(self,method,path,body=None,*,mission=None,retries=2):
+        route=path.split('?',1)[0]
+        allowed=route in {'/api/chart/sources','/api/chart/ohlc','/api/chart/geometry/vocabulary',
+            '/api/chart/discovery/vocabulary','/api/chart/geometry/sessions'} or \
+            re.fullmatch(r'/api/chart/geometry/sessions/[A-Za-z0-9_-]+(?:/objects/[A-Za-z0-9_-]+)?',route) or \
+            re.fullmatch(r'/api/chart/discovery/sessions/[A-Za-z0-9_-]+/events(?:/[A-Za-z0-9_-]+)?',route)
+        if method!='GET' or body is not None or mission is not None or not allowed:
+            raise ValueError('Minimum reader GET operations only')
+        return super().request(method,path,retries=retries)
+
+    @staticmethod
+    def _identifier(value):
+        if not isinstance(value,str) or not re.fullmatch(r'[A-Za-z0-9_-]{1,100}',value):raise ValueError('invalid reader identifier')
+        return value
+
+    def sources(self):return self.request('GET','/api/chart/sources')
+
+    def ohlc(self,dataset,timeframe,*,before=None,limit=200,symbol='XAUUSD'):
+        if timeframe not in self.TIMEFRAMES or type(limit) is not int or not 1<=limit<=5000:raise ValueError('invalid reader window')
+        query={'source':dataset,'symbol':symbol,'tf':timeframe,'limit':limit}
+        if before is not None:
+            if type(before) is not int:raise ValueError('invalid reader cursor')
+            query['before']=before
+        return self.request('GET','/api/chart/ohlc?'+urllib.parse.urlencode(query))
+
+    def geometries(self,session_id):return self.request('GET','/api/chart/geometry/sessions/'+self._identifier(session_id))
+
+    def events(self,session_id,event_id=None):
+        route='/api/chart/discovery/sessions/'+self._identifier(session_id)+'/events'
+        if event_id is not None:route+='/'+self._identifier(event_id)
+        return self.request('GET',route)

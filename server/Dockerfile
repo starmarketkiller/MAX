@@ -122,6 +122,17 @@ RUN chown root:root /usr/local/sbin/docker-entrypoint.sh /usr/local/sbin/chart-a
  && chmod 0755 /usr/local/sbin/docker-entrypoint.sh /usr/local/sbin/chart-authority \
  && sed -i 's/\r$//' /usr/local/sbin/docker-entrypoint.sh /usr/local/sbin/chart-authority
 
+# FIX01: fresh trusted copies, outside the application-writable tree. Root
+# operators use only this isolated launcher, never python /app/*.py. This does
+# not create an external durable authority mount or enable research access.
+RUN mkdir -p /usr/local/lib/nexus-research-security
+COPY server/chart_research_security.py server/chart_authority_ctl.py /usr/local/lib/nexus-research-security/
+COPY server/research_security_bootstrap.py /usr/local/sbin/nexus-research-security
+RUN chown -R root:root /usr/local/lib/nexus-research-security \
+ && chmod 0755 /usr/local/lib/nexus-research-security /usr/local/sbin/nexus-research-security \
+ && chmod 0644 /usr/local/lib/nexus-research-security/*.py \
+ && sed -i 's/\r$//' /usr/local/sbin/nexus-research-security /usr/local/lib/nexus-research-security/*.py
+
 EXPOSE 8001
 
 # AUD0-DEP-005: nessun healthcheck. Si usa /api/ready (database + migrazioni +

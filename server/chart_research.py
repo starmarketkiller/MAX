@@ -30,6 +30,8 @@ from chart_discovery import DiscoveryStore
 
 READER="RESEARCH_READER"
 WRITER="RESEARCH_WRITER"
+RESEARCH_PROFILE="RESEARCH_V1"
+MARKET_READER_PROFILE="MINIMUM_MARKET_READER_V1"
 PREFIX="/api/chart/research/missions"
 ID=re.compile(r"^[A-Za-z0-9_-]{1,100}$")
 REQUIRED_TFS=("H4","H1","M30","M15","M5","M1")
@@ -113,7 +115,9 @@ class ResearchStore:
         self.path.parent.mkdir(parents=True,exist_ok=True)
         with closing(sqlite3.connect(self.path)) as db,db:
             db.executescript(SQL)
-        GeometryStore(str(self.path))
+        # Schema preparation is an explicit trusted operation. Minimum reader
+        # requests borrow a query-only connection and cannot create tables.
+        GeometryStore(str(self.path))  # prepares Discovery schema as well
 
     @contextmanager
     def db(self,write=False):
@@ -139,10 +143,12 @@ class ResearchStore:
         except security.AuthorityError as error:deny(str(error),503)
         except OSError:deny("RESEARCH_AUTHORITY_UNAVAILABLE",503)
 
-    def provision(self,*,actor,owner,role,datasets,sessions,ttl=3600):
+    def provision(self,*,actor,owner,role,datasets,sessions,ttl=3600,profile=RESEARCH_PROFILE):
         """Trusted-host function only; no corresponding HTTP route."""
         if role not in {READER,WRITER} or not 1<=ttl<=86400 or not actor or not owner or not datasets or not sessions:
             raise ValueError("invalid capability")
+        if profile not in (RESEARCH_PROFILE,MARKET_READER_PROFILE) or profile==MARKET_READER_PROFILE and (role!=READER or ttl>900):
+            raise ValueError("invalid capability profile")
         geo=GeometryStore(str(self.path))
         for sid in sessions:geo.get_session_meta(owner,sid)
         for dsid,rule in datasets.items():
@@ -153,7 +159,7 @@ class ResearchStore:
                 chart_api.get_guard().check(dsid,a,b)
         token="ncr_"+secrets.token_urlsafe(32)
         grant={"grant_id":str(uuid4()),"actor":actor,"owner":owner,"role":role,"datasets":datasets,"sessions":sessions,
-               "audience":"nexus.chart.research","issued_at":time.time()}
+               "audience":"nexus.chart.research","issued_at":time.time(),"profile":profile}
         def create_grant(db,authority):
             grant['security_generation']=authority['generation']
             db.execute("INSERT INTO research_grants_v1 VALUES(?,?,?,?,0)",(digest(token),grant["grant_id"],canonical(grant),time.time()+ttl))
@@ -167,6 +173,9 @@ class ResearchStore:
         if row is None or row["revoked"] or row["expires"]<=time.time():deny("RESEARCH_AUTH_REQUIRED",401)
         actor=json.loads(row["body"])
         if actor.get("role") not in {READER,WRITER} or actor.get("audience")!="nexus.chart.research" or actor.get('security_generation')!=generation:deny("RESEARCH_AUTH_REQUIRED",401)
+        profile=actor.get('profile',RESEARCH_PROFILE)
+        if profile not in (RESEARCH_PROFILE,MARKET_READER_PROFILE) or profile==MARKET_READER_PROFILE and actor['role']!=READER:
+            deny("RESEARCH_AUTH_REQUIRED",401)
         return actor
 
     def revoke(self,token):
@@ -390,6 +399,7 @@ def install(app,db_path):
         auth=request.headers.get("authorization","")
         if not auth.lower().startswith("research "):
             return await call_next(request)
+        readonly=None;binding=None
         try:
             if os.environ.get("NEXUS_RESEARCH_ACCESS_ENABLED")!="1":deny("RESEARCH_ACCESS_DISABLED",503)
             principal=store().authenticate(auth.split(" ",1)[1])
@@ -400,6 +410,13 @@ def install(app,db_path):
                 path==PREFIX or re.fullmatch(PREFIX+r"/[A-Za-z0-9_-]+",path))
             write_ok=principal["role"]==WRITER and ((method=="POST" and (path==PREFIX or re.fullmatch(PREFIX+r"/[A-Za-z0-9_-]+/commits",path))) or
                 (method=="PUT" and re.fullmatch(PREFIX+r"/[A-Za-z0-9_-]+/state",path)))
+            if principal.get('profile')==MARKET_READER_PROFILE:
+                read_ok=method=='GET' and (path in {'/api/chart/sources','/api/chart/ohlc','/api/chart/geometry/vocabulary',
+                    '/api/chart/discovery/vocabulary','/api/chart/geometry/sessions'} or
+                    re.fullmatch(r'/api/chart/geometry/sessions/[A-Za-z0-9_-]+(?:/objects/[A-Za-z0-9_-]+)?',path) or
+                    re.fullmatch(r'/api/chart/discovery/sessions/[A-Za-z0-9_-]+/events(?:/[A-Za-z0-9_-]+)?',path))
+                write_ok=False
+                if 'x-nexus-research-mission' in request.headers:deny('RESEARCH_OPERATION_DENIED')
             if not (read_ok or write_ok):deny("RESEARCH_OPERATION_DENIED")
             if method in {"POST","PUT"}:
                 data=bytearray()
@@ -415,6 +432,12 @@ def install(app,db_path):
                 rule=principal["datasets"][dsid]
                 # Source lookup and the Guard still enforce their authority.
                 for lo,hi in rule["ranges"]:store().scope(principal,dsid,lo,hi)
+            if principal.get('profile')==MARKET_READER_PROFILE:
+                path_db=Path(db_path()).resolve()
+                readonly=sqlite3.connect(path_db.as_uri()+'?mode=ro',uri=True,check_same_thread=False)
+                readonly.row_factory=sqlite3.Row
+                readonly.execute('PRAGMA query_only=ON')
+                binding=RESEARCH_TRANSACTION.set((path_db,readonly))
             response=await call_next(request)
             if response.status_code>=400:
                 response.headers["Cache-Control"]="no-store"
@@ -465,6 +488,9 @@ def install(app,db_path):
         except GeometryError as e:return JSONResponse({"detail":{"code":e.code}},e.status,headers={"Cache-Control":"no-store"})
         except (sqlite3.Error,OSError,ValueError,KeyError):
             return JSONResponse({"detail":{"code":"RESEARCH_UNAVAILABLE"}},503,headers={"Cache-Control":"no-store"})
+        finally:
+            if binding is not None:RESEARCH_TRANSACTION.reset(binding)
+            if readonly is not None:readonly.close()
 
     @app.post(PREFIX)
     def create_mission(request:Request,body:Mission):return store().create_mission(actor(request),body)

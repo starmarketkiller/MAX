@@ -1,5 +1,7 @@
 # Research capability recovery — 02R
 
+> FIX01: le istruzioni di invocazione operatore sono superate da [AI_CHART_RESEARCH_ACCESS_02R_FIX01.md](AI_CHART_RESEARCH_ACCESS_02R_FIX01.md). Non eseguire moduli app-owned come root. Usare esclusivamente il launcher immutabile installato, che verifica il bundle prima di caricarlo.
+
 Parent: `27fc76765f5f871d13197ad28cb006d720bcaab8`. Nessuna nuova route o GUI. Estensione off di default, con tutti i controlli di scope/provenienza/idempotenza esistenti. Le capability precedenti richiedono invalidazione e nuovo provisioning: non vengono migrate implicitamente.
 
 ## Autorità
@@ -36,8 +38,8 @@ Per autorità mancante/corrotta serve l'azione separata `replace_lost=True`, con
 CLI di controllo futura, solo su host idoneo già autorizzato:
 
 ```text
-python /path/immutabile/chart_research_security.py --database /data/nexus.sqlite status
-python /path/immutabile/chart_research_security.py --database /data/nexus.sqlite reconcile --approval-ref APPROVAZIONE-UNIVOCA
+/usr/local/sbin/nexus-research-security --database /data/nexus.sqlite status
+/usr/local/sbin/nexus-research-security --database /data/nexus.sqlite reconcile --approval-ref APPROVAZIONE-UNIVOCA
 ```
 
 `--initialize` è soltanto per un database senza grant e senza autorità preesistente. `--replace-lost` è esplicito e alternativo. Nessun comando viene eseguito sul servizio live dalla missione. Il provisioning/revoke esistente ora richiede il controller operatore; non condividere privilegi root con un agente research.

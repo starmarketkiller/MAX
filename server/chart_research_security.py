@@ -4,6 +4,12 @@ Production requires a distinct Linux mount, root-only writer and the existing
 Chart authority boundary policy. Windows tests inject only the boundary probe;
 they do NOT prove the physical topology. Never auto-bootstrap on application boot.
 """
+import sys
+if __name__=='__main__':
+    # Direct execution from the app directory is not an operator interface.
+    # The installed immutable launcher verifies the bundle under python -I.
+    sys.stderr.write('USE_TRUSTED_RESEARCH_SECURITY_BOOTSTRAP\n')
+    raise SystemExit(2)
 from contextlib import contextmanager, closing
 import json
 import hashlib
@@ -12,6 +18,8 @@ from pathlib import Path
 import secrets
 import sqlite3
 import time
+import stat
+import types
 from uuid import uuid4
 
 SCHEMA='NEXUS_RESEARCH_SECURITY_V1'
@@ -22,12 +30,60 @@ class AuthorityError(Exception):
 
 def canonical(value):return json.dumps(value,sort_keys=True,separators=(',',':'))
 
+def _unique_json_object(pairs):
+    result={}
+    for key,value in pairs:
+        if key in result:raise AuthorityError('RESEARCH_AUTHORITY_INVALID')
+        result[key]=value
+    return result
+
+def _invalid_json_constant(value):raise AuthorityError('RESEARCH_AUTHORITY_INVALID')
+
 def grants_digest(db):
     rows=[list(row) for row in db.execute('SELECT token_hash,grant_id,body,expires,revoked FROM research_grants_v1 ORDER BY token_hash')]
     return hashlib.sha256(canonical(rows).encode()).hexdigest()
 
 def require_operator():
-    if os.name!='posix' or os.geteuid()!=0:raise AuthorityError('RESEARCH_OPERATOR_REQUIRED')
+    if os.name!='posix' or os.geteuid()!=0 or not sys.flags.isolated:
+        raise AuthorityError('RESEARCH_ISOLATED_OPERATOR_REQUIRED')
+
+def _verified_code_bytes(path):
+    """Minimal stdlib preflight, before importing any application helper.
+
+    The interpreter/stdlib and initial immutable bootstrap are trusted. This
+    function cannot make arbitrary app-owned code safe to execute as root.
+    """
+    if sys.platform!='linux':raise AuthorityError('RESEARCH_CODE_PLATFORM_UNVERIFIED')
+    path=Path(path).absolute()
+    for entry in (*reversed(path.parents),path):
+        s=os.lstat(entry)
+        if stat.S_ISLNK(s.st_mode) or s.st_uid!=0:raise AuthorityError('RESEARCH_SECURITY_CODE_NOT_IMMUTABLE')
+        if entry==path:
+            if not stat.S_ISREG(s.st_mode) or s.st_mode & 0o022:raise AuthorityError('RESEARCH_SECURITY_CODE_NOT_IMMUTABLE')
+        elif not stat.S_ISDIR(s.st_mode) or (s.st_mode & 0o022 and not s.st_mode & stat.S_ISVTX):
+            raise AuthorityError('RESEARCH_SECURITY_CODE_NOT_IMMUTABLE')
+    fd=os.open(path,os.O_RDONLY|os.O_NOFOLLOW)
+    try:
+        checked=os.fstat(fd)
+        if checked.st_uid!=0 or checked.st_mode & 0o022 or not stat.S_ISREG(checked.st_mode) or (checked.st_dev,checked.st_ino)!=(s.st_dev,s.st_ino):
+            raise AuthorityError('RESEARCH_SECURITY_CODE_CHANGED')
+        with os.fdopen(fd,'rb',closefd=False) as stream:raw=stream.read(1024*1024+1)
+        after=os.fstat(fd)
+        if len(raw)>1024*1024 or (after.st_size,after.st_mtime_ns,after.st_ctime_ns)!=(checked.st_size,checked.st_mtime_ns,checked.st_ctime_ns):
+            raise AuthorityError('RESEARCH_SECURITY_CODE_CHANGED')
+        return raw
+    finally:os.close(fd)
+
+def _trusted_chart_helper():
+    """Fixed sibling, exact verified bytes; never import chart_authority_ctl by name."""
+    _verified_code_bytes(Path(__file__))
+    path=Path(__file__).absolute().with_name('chart_authority_ctl.py')
+    raw=_verified_code_bytes(path)
+    name='_nexus_verified_chart_authority_'+uuid4().hex
+    module=types.ModuleType(name);module.__file__=str(path);sys.modules[name]=module
+    try:exec(compile(raw,str(path),'exec'),module.__dict__)
+    finally:sys.modules.pop(name,None)
+    return module
 
 class FileAuthority:
     def __init__(self,path,*,boundary,operator=require_operator,application_check=lambda:None):
@@ -67,10 +123,11 @@ class FileAuthority:
         fd=os.open(self.path,os.O_RDONLY|getattr(os,'O_NOFOLLOW',0))
         with os.fdopen(fd,'rb') as stream:raw=stream.read(1024*1024+1)
         if len(raw)>1024*1024:raise AuthorityError('RESEARCH_AUTHORITY_INVALID')
-        try:doc=json.loads(raw)
+        try:doc=json.loads(raw,object_pairs_hook=_unique_json_object,parse_constant=_invalid_json_constant)
         except (ValueError,UnicodeError):raise AuthorityError('RESEARCH_AUTHORITY_INVALID') from None
         fields={'schema','authority_id','generation','revision','store_id','admission','approval_refs','updated_at','grants_sha256'}
-        if not isinstance(doc,dict) or set(doc)!=fields or doc['schema']!=SCHEMA or doc['admission'] not in {'OPEN','CLOSED'}:
+        if (not isinstance(doc,dict) or set(doc)!=fields or doc['schema']!=SCHEMA or
+                not isinstance(doc['admission'],str) or doc['admission'] not in {'OPEN','CLOSED'}):
             raise AuthorityError('RESEARCH_AUTHORITY_INVALID')
         for key in ('authority_id','generation','store_id'):
             if not isinstance(doc[key],str) or len(doc[key])!=32 or any(c not in '0123456789abcdef' for c in doc[key]):
@@ -124,7 +181,8 @@ def configured_authority(db_path):
     def boundary():
         if os.name!='posix' or not hasattr(os,'geteuid'):
             raise AuthorityError('RESEARCH_AUTHORITY_PLATFORM_UNVERIFIED')
-        from chart_authority_ctl import RealFs,App,chain_for,evaluate_boundary
+        helper=_trusted_chart_helper()
+        RealFs,App,chain_for,evaluate_boundary=helper.RealFs,helper.App,helper.chain_for,helper.evaluate_boundary
         # The application is unprivileged. Controller may be root but inspects
         # the exact same configured app UID/GID, never root's own permissions.
         try:
@@ -158,18 +216,16 @@ def configured_authority(db_path):
                 if any(n.uid!=0 for n in chain) or evaluate_boundary(chain,app):raise AuthorityError('RESEARCH_AUTHORITY_BOUNDARY_INVALID')
             elif target==path.parent:raise AuthorityError('RESEARCH_AUTHORITY_BOUNDARY_INVALID')
             if target.is_symlink():raise AuthorityError('RESEARCH_AUTHORITY_BOUNDARY_INVALID')
-        # Reusing the existing operator boundary is insufficient if the app can
-        # rewrite this validator/controller. Current /app app-owned images fail
-        # this check and require an approved immutable-code packaging change.
-        for code in (Path(__file__),Path(__file__).with_name('chart_research.py')):
-            chain=chain_for(fs,str(code))
-            if not code.is_file() or any(n.uid!=0 for n in chain) or evaluate_boundary(chain,app):
-                raise AuthorityError('RESEARCH_SECURITY_CODE_NOT_IMMUTABLE')
     def application_check():
         try:uid=int(os.environ['NEXUS_RESEARCH_APP_UID']);gid=int(os.environ['NEXUS_RESEARCH_APP_GID'])
         except (KeyError,ValueError):raise AuthorityError('RESEARCH_AUTHORITY_IDENTITY_UNVERIFIED') from None
         if os.name!='posix' or uid<=0 or gid<=0 or os.geteuid()!=uid or os.getegid()!=gid:
             raise AuthorityError('RESEARCH_APPLICATION_IDENTITY_INVALID')
+        # Validate the actually loaded application module, not an unused copy
+        # in the operator bundle. The operator never imports this module.
+        application=sys.modules.get('chart_research')
+        if application is None or not getattr(application,'__file__',None):raise AuthorityError('RESEARCH_APPLICATION_CODE_UNVERIFIED')
+        _verified_code_bytes(Path(application.__file__))
     return FileAuthority(path,boundary=boundary,application_check=application_check)
 
 class Controller:
@@ -181,8 +237,8 @@ class Controller:
     def __init__(self,authority,db_path):self.authority=authority;self.path=Path(db_path).resolve()
 
     def _operator(self):
-        self.authority.check_boundary()
         self.authority.operator()
+        self.authority.check_boundary()
 
     @contextmanager
     def _db(self):
@@ -231,8 +287,10 @@ class Controller:
             self.authority.publish({**fresh,'admission':'OPEN','grants_sha256':committed_digest})
             return {'generation':fresh['generation'],'revision':fresh['revision'],'old_capabilities_invalidated':True,'approval_ref':approval_ref}
 
-def main():
+def main(argv=None):
     """Explicit controller action; never called from backend startup or REST."""
+    if not sys.flags.isolated:
+        print(json.dumps({'status':'DENIED','code':'RESEARCH_OPERATOR_ISOLATION_REQUIRED'}));return 2
     import argparse
     parser=argparse.ArgumentParser(description='Operator-only research admission; no automatic repair')
     parser.add_argument('--database',type=Path,required=True)
@@ -243,7 +301,7 @@ def main():
     group=recover.add_mutually_exclusive_group()
     group.add_argument('--initialize',action='store_true')
     group.add_argument('--replace-lost',action='store_true')
-    args=parser.parse_args()
+    args=parser.parse_args(argv)
     try:
         authority=configured_authority(args.database)
         ctl=Controller(authority,args.database)
@@ -256,5 +314,3 @@ def main():
         print(json.dumps(result));return 0
     except (AuthorityError,OSError,sqlite3.Error,ValueError):
         print(json.dumps({'status':'DENIED','code':'RESEARCH_SECURITY_ACTION_FAILED'}));return 1
-
-if __name__=='__main__':raise SystemExit(main())
