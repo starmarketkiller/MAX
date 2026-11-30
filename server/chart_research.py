@@ -24,6 +24,7 @@ from pydantic import BaseModel, ConfigDict, Field
 import chart_api
 import chart_store
 import chart_guard
+import chart_research_security as security
 from chart_geometry import GeometryStore, GeometryError, RESEARCH_TRANSACTION, canonical
 from chart_discovery import DiscoveryStore
 
@@ -118,16 +119,25 @@ class ResearchStore:
     def db(self,write=False):
         if not self.path.is_file():
             deny("RESEARCH_STORE_UNAVAILABLE",503)
-        with closing(sqlite3.connect(self.path.as_uri()+"?mode=rw",uri=True,timeout=3)) as db:
-            db.row_factory=sqlite3.Row
-            db.execute("PRAGMA synchronous=FULL")
-            try:
-                if write:db.execute("BEGIN IMMEDIATE")
-                yield db
-                if write:db.commit()
-            except BaseException:
-                db.rollback()
-                raise
+        try:
+            authority=security.configured_authority(self.path)
+            authority.application_check()
+            # Authority -> SQLite lock order is identical for research writes
+            # and operator mutations. Revocation cannot cross a committed write.
+            with authority.lease(),closing(sqlite3.connect(self.path.as_uri()+"?mode=rw",uri=True,timeout=3)) as db:
+                db.row_factory=sqlite3.Row
+                db.execute("PRAGMA synchronous=FULL")
+                try:
+                    if write:db.execute("BEGIN IMMEDIATE")
+                    authority.validate(db)
+                    yield db
+                    authority.validate(db)
+                    if write:db.commit()
+                except BaseException:
+                    db.rollback()
+                    raise
+        except security.AuthorityError as error:deny(str(error),503)
+        except OSError:deny("RESEARCH_AUTHORITY_UNAVAILABLE",503)
 
     def provision(self,*,actor,owner,role,datasets,sessions,ttl=3600):
         """Trusted-host function only; no corresponding HTTP route."""
@@ -144,25 +154,30 @@ class ResearchStore:
         token="ncr_"+secrets.token_urlsafe(32)
         grant={"grant_id":str(uuid4()),"actor":actor,"owner":owner,"role":role,"datasets":datasets,"sessions":sessions,
                "audience":"nexus.chart.research","issued_at":time.time()}
-        with self.db(True) as db:
+        def create_grant(db,authority):
+            grant['security_generation']=authority['generation']
             db.execute("INSERT INTO research_grants_v1 VALUES(?,?,?,?,0)",(digest(token),grant["grant_id"],canonical(grant),time.time()+ttl))
+        security.Controller(security.configured_authority(self.path),self.path).mutate(create_grant)
         return token
 
     def authenticate(self,token):
         with self.db() as db:
             row=db.execute("SELECT * FROM research_grants_v1 WHERE token_hash=?",(digest(token),)).fetchone()
+            generation=db.execute('SELECT generation FROM research_security_v1 WHERE singleton=1').fetchone()[0]
         if row is None or row["revoked"] or row["expires"]<=time.time():deny("RESEARCH_AUTH_REQUIRED",401)
         actor=json.loads(row["body"])
-        if actor.get("role") not in {READER,WRITER} or actor.get("audience")!="nexus.chart.research":deny("RESEARCH_AUTH_REQUIRED",401)
+        if actor.get("role") not in {READER,WRITER} or actor.get("audience")!="nexus.chart.research" or actor.get('security_generation')!=generation:deny("RESEARCH_AUTH_REQUIRED",401)
         return actor
 
     def revoke(self,token):
-        with self.db(True) as db:
+        def revoke_grant(db,authority):
             db.execute("UPDATE research_grants_v1 SET revoked=1 WHERE token_hash=?",(digest(token),))
+        security.Controller(security.configured_authority(self.path),self.path).mutate(revoke_grant)
 
     def assert_current(self,db,actor):
         row=db.execute("SELECT body,expires,revoked FROM research_grants_v1 WHERE grant_id=?",(actor["grant_id"],)).fetchone()
-        if row is None or row["revoked"] or row["expires"]<=time.time() or digest(json.loads(row["body"]))!=digest(actor):
+        generation=db.execute('SELECT generation FROM research_security_v1 WHERE singleton=1').fetchone()[0]
+        if row is None or row["revoked"] or row["expires"]<=time.time() or digest(json.loads(row["body"]))!=digest(actor) or actor.get('security_generation')!=generation:
             deny("RESEARCH_AUTH_REQUIRED",401)
 
     def scope(self,actor,dsid,a,b,version=None):

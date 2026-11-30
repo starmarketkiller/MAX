@@ -32,6 +32,13 @@ def system(tmp_path,monkeypatch,prices):
     monkeypatch.setattr(backend,'DB_PATH',str(tmp_path/'research.sqlite'))
     chart_api.reset_caches()
     store=cr.ResearchStore(backend.DB_PATH);store.initialize()
+    # Synthetic operator authority outside the directory used as the DB rollback
+    # domain. Kernel/mount isolation is separately gated, not claimed on Windows.
+    import chart_research_security as security
+    operator=tmp_path/'operator';operator.mkdir()
+    authority=security.FileAuthority(operator/'authority.json',boundary=lambda:None,operator=lambda:None)
+    monkeypatch.setattr(security,'configured_authority',lambda path:authority)
+    security.Controller(authority,store.path).reconcile('TEST-INITIAL-AUTHORIZATION',initialize=True)
     geo=GeometryStore(backend.DB_PATH)
     sid=geo.create_session('test-owner','Synthetic research','GOLD')['session_id']
     scope={DS:{'version':version,'ranges':[[START,START+14*86400]]}}
@@ -90,7 +97,9 @@ def test_disabled_and_datastore_failure_are_closed(system):
 def test_revocation_and_expiry_survive_store_reopen(system):
     s=system;s['s'].revoke(s['reader']);s['s']=cr.ResearchStore(backend.DB_PATH)
     assert s['c'].get('/api/chart/sources',headers=headers(s,'reader')).status_code==401
-    with s['s'].db(True) as db:db.execute('UPDATE research_grants_v1 SET expires=0 WHERE token_hash=?',(cr.digest(s['writer']),))
+    # Expiry is simulated by time, not by corrupting the now authority-bound DB.
+    original_now=cr.time.time()
+    s['m'].setattr(cr.time,'time',lambda:original_now+7200)
     assert s['c'].get('/api/chart/sources',headers=headers(s)).status_code==401
 
 def test_inflight_revocation_returns_no_prices(system):
