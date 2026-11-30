@@ -91,7 +91,9 @@ def test_disabled_and_datastore_failure_are_closed(system):
     s=system;s['m'].setenv('NEXUS_RESEARCH_ACCESS_ENABLED','0')
     assert s['c'].get('/api/chart/sources',headers=headers(s)).status_code==503
     s['m'].setenv('NEXUS_RESEARCH_ACCESS_ENABLED','1')
-    with s['s'].db(True) as db:db.execute('DROP TABLE research_grants_v1')
+    # Inject an out-of-band storage fault; the guarded transaction itself now
+    # rejects/rolls back attempts to corrupt the authoritative grant table.
+    with sqlite3.connect(s['s'].path) as db:db.execute('DROP TABLE research_grants_v1')
     assert s['c'].get('/api/chart/sources',headers=headers(s)).status_code==503
 
 def test_revocation_and_expiry_survive_store_reopen(system):
