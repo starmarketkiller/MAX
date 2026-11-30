@@ -131,7 +131,9 @@ def configured_authority(db_path):
             uid=int(os.environ['NEXUS_RESEARCH_APP_UID']);gid=int(os.environ['NEXUS_RESEARCH_APP_GID'])
             import pwd,grp
             account=pwd.getpwuid(uid)
+            if account.pw_gid!=gid:raise ValueError('primary group mismatch')
             groups=tuple({gid,*[g.gr_gid for g in grp.getgrall() if account.pw_name in g.gr_mem]})
+            if os.geteuid()==uid:groups=tuple({gid,*os.getgroups()})
         except (KeyError,ValueError):raise AuthorityError('RESEARCH_AUTHORITY_IDENTITY_UNVERIFIED') from None
         if uid<=0 or gid<=0 or os.geteuid() not in (0,uid):raise AuthorityError('RESEARCH_AUTHORITY_IDENTITY_UNVERIFIED')
         if not database.is_relative_to(volume.resolve()):raise AuthorityError('RESEARCH_ROLLBACK_ROOT_INVALID')
@@ -164,9 +166,9 @@ def configured_authority(db_path):
             if not code.is_file() or any(n.uid!=0 for n in chain) or evaluate_boundary(chain,app):
                 raise AuthorityError('RESEARCH_SECURITY_CODE_NOT_IMMUTABLE')
     def application_check():
-        try:uid=int(os.environ['NEXUS_RESEARCH_APP_UID'])
+        try:uid=int(os.environ['NEXUS_RESEARCH_APP_UID']);gid=int(os.environ['NEXUS_RESEARCH_APP_GID'])
         except (KeyError,ValueError):raise AuthorityError('RESEARCH_AUTHORITY_IDENTITY_UNVERIFIED') from None
-        if os.name!='posix' or uid<=0 or os.geteuid()!=uid:
+        if os.name!='posix' or uid<=0 or gid<=0 or os.geteuid()!=uid or os.getegid()!=gid:
             raise AuthorityError('RESEARCH_APPLICATION_IDENTITY_INVALID')
     return FileAuthority(path,boundary=boundary,application_check=application_check)
 
