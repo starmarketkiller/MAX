@@ -119,6 +119,13 @@ export default function ChartPane({ paneId, index, source, symbol, tf, tfs, onTf
 
   pageRef.current = page;
 
+  // VERIFY-01: allo smontaggio (es. layout con meno pannelli) la richiesta in volo viene annullata e la generazione invalidata,
+  // cosi' nessuna risposta tardiva puo' chiamare onLoaded/aggiornare lo stato del genitore per un pannello che non esiste piu'.
+  useEffect(() => () => {
+    genRef.current += 1;
+    if (ctrlRef.current) { try { ctrlRef.current.abort(); } catch (err) { void err; } }
+  }, []);
+
   // ---- caricamento al cambio di contesto (fonte, simbolo, timeframe)
   useEffect(() => {
     if (!source || !symbol || !tf) return undefined;
