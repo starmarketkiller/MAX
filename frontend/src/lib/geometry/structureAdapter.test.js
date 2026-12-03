@@ -1,4 +1,5 @@
 import fixture from "./fixtures/mgcore_synthetic.json";
+import connected from "./fixtures/connected_synthetic_sample.json";
 import { readStructureExport, structuresAt, renderGeometry, compareStructures } from "./structureAdapter";
 import { buildScene } from "./geometryMath";
 
@@ -110,4 +111,50 @@ test("explicit comparison preserves open definitions; no disagreement promoted t
   expect(result.status).toBe("OPEN_DEFINITION_DIFFERENCE");
   expect(result.predictive_value).toBe("NOT_EVALUATED");
   expect(compareStructures(a, a, end).status).toBe("NOT_COMPARABLE");
+});
+
+test("VEGETA: invalidated remains historically visible but is never usable at cutoff", () => {
+  const d = doc(); d.records = [d.records[0]];
+  const r = d.records[0], invalidated = r.valid_from + 1000;
+  r.status_history = [{ available_at: invalidated, status: "INVALIDATED" }];
+  const b = load(d);
+  expect(structuresAt(b, (invalidated - 1) / 1000, context)[0].usable_at_cutoff).toBe(true);
+  const historical = structuresAt(b, invalidated / 1000, context);
+  expect(historical).toHaveLength(1);
+  expect(historical[0].status).toBe("INVALIDATED");
+  expect(historical[0].usable_at_cutoff).toBe(false);
+});
+
+test.each(["INVALIDATED", "ARCHIVED", "SUPERSEDED", "BROKEN"])("terminal %s is not temporally usable", (status) => {
+  const d=doc();d.records=[d.records[0]];d.records[0].status=status;
+  expect(structuresAt(load(d),end,context)[0].usable_at_cutoff).toBe(false);
+});
+
+test("later ACTIVE does not resurrect a cumulative invalidation", () => {
+  const d=doc();d.records=[d.records[0]];const at=d.records[0].valid_from+1000;
+  d.records[0].status_history=[{available_at:at,status:"INVALIDATED"},{available_at:at+1000,status:"ACTIVE"}];
+  const r=structuresAt(load(d),(at+2000)/1000,context)[0];
+  expect(r.status).toBe("INVALIDATED");expect(r.usable_at_cutoff).toBe(false);
+});
+
+test("actual computed producer sample adapts native single-anchor TE03 without fabricated anchors", () => {
+  for(const d of connected.batches){
+    const ctx={dataset_id:d.dataset_id,dataset_version:d.dataset_version,clock_basis:d.clock_basis,symbol:d.symbol};
+    const rows=structuresAt(readStructureExport(d,ctx,{computed:true}),connected.state.cutoff,ctx);
+    expect(rows.length).toBe(d.records.length);
+    expect(rows.every(r=>r.output_kind==="COMPUTED_PRODUCER")).toBe(true);
+    if(d.source==="TE03")expect(rows.filter(r=>r.type.startsWith("TE_LEVEL_")).every(r=>r.anchors.length===1)).toBe(true);
+  }
+});
+
+test("import cannot claim to be computed or validated", () => {
+ const d=doc();d.output_kind="COMPUTED_PRODUCER";
+ expect(structuresAt(load(d),end,context)[0].output_kind).toBe("IMPORTED");
+ d.records[0].confirmation="VALIDATED";expect(()=>load(d)).toThrow("VALIDATION_PROMOTION_DENIED");
+});
+test("manual single-anchor horizontal compares in price units without inventing causal availability",()=>{
+ const a=structuresAt(load(),end,context)[0];
+ const manual={...a,source:"MANUAL",anchors:[{t:a.anchors[0].t,price:3000}],available_at:null,shape:{type:"hline"},open_definitions:["MANUAL_CAUSAL_AVAILABILITY_NOT_ATTESTED"]};
+ const r=compareStructures(manual,a,end);expect(r.anchor_count_equal).toBe(false);expect(r.anchor_price_deltas).toBeNull();
+ expect(typeof r.reference_price_delta_price).toBe("number");expect(r.availability_delta_seconds).toBeNull();expect(r.status).toBe("OPEN_DEFINITION_DIFFERENCE");
 });

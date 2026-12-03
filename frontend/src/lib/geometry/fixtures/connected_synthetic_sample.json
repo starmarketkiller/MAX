@@ -1,0 +1,1247 @@
+{
+  "state": {
+    "sid": "4d4509632fd0572d1e4af5a1b9f41a8a",
+    "mode": "EXPLORE",
+    "cutoff": 1700089200,
+    "generation": 1,
+    "dataset_id": "SYNTHETIC-CLAUDE-MG02",
+    "dataset_version": "f498249e2b55983cafd154744576434629585d3270affd574fc466d4fe912ff0",
+    "recognizer_lab": true,
+    "input_kind": "SYNTHETIC_PLANTED_CLAUDE_02_NOT_MARKET",
+    "start": 1699999200,
+    "authorized_end": 1700089200,
+    "note": "REPLAY decision tokens cannot advance or access EXPLORE; manual retrospective annotations are excluded from replay."
+  },
+  "batches": [
+    {
+      "schema": "nexus.chart.structures.v1-draft",
+      "source": "MGCORE",
+      "time_unit": "ms",
+      "dataset_id": "SYNTHETIC-CLAUDE-MG02",
+      "dataset_version": "f498249e2b55983cafd154744576434629585d3270affd574fc466d4fe912ff0",
+      "symbol": "GOLD",
+      "clock_basis": "UTC",
+      "epistemic_mode": "SYNTHETIC",
+      "producer_artifact_sha256": "31812ad61adf1cea3c545a3f5d02e48523242a028d54c5a9c9d36fc70cb98357",
+      "output_kind": "COMPUTED_PRODUCER",
+      "producer_provenance": {
+        "closed_bars": 100,
+        "closed_bars_sha256": "9108d6def54fa44e8ee519ad8eac81f6a00eca1d25f2d618e31541357d3bed0d",
+        "input_kind": "COMPUTED_FROM_SYNTHETIC_INPUT",
+        "input_sha256": "f498249e2b55983cafd154744576434629585d3270affd574fc466d4fe912ff0",
+        "leading_partial_minutes_excluded": 0,
+        "lock_sha256": "31812ad61adf1cea3c545a3f5d02e48523242a028d54c5a9c9d36fc70cb98357",
+        "mgcore_version": "MGCORE-0.2.0-ISOLATED_CANDIDATE",
+        "params": {
+          "atr_n": 14,
+          "body_horizontals": false,
+          "diagonals": true,
+          "horizontals": true,
+          "lookback": 120,
+          "max_gap": 40,
+          "min_sep": 3,
+          "origins": [
+            "UP_TIP",
+            "BODY_TOP_L",
+            "BODY_TOP_R",
+            "BODY_BOT_L",
+            "BODY_BOT_R",
+            "LOW_TIP"
+          ],
+          "spike_min": null,
+          "swing_only": false,
+          "time_basis": "VISUAL_EDGES",
+          "tol_atr": 0.15,
+          "wing": 2
+        },
+        "te03_source_sha256": "3b5ef4e04c1266c5eadd06d429deff098272e641db8283aadbc71c748344d1cb",
+        "timeframe": "M15"
+      },
+      "records": [
+        {
+          "record_type": "STRUCTURE",
+          "id": "HORIZONTAL_CLOSE_PAIR:2860708e67806a13",
+          "type": "HORIZONTAL_CLOSE_PAIR",
+          "source": "MGCORE",
+          "engine_version": "MGCORE-0.2.0-ISOLATED_CANDIDATE",
+          "timeframe_ms": 900000,
+          "anchor_points": [
+            {
+              "bar_open": 1700006400000,
+              "origin": "CLOSE",
+              "price": 108.075,
+              "t_available": 1700007300000,
+              "t_extreme": 1700007300000
+            },
+            {
+              "bar_open": 1700009100000,
+              "origin": "CLOSE",
+              "price": 108.1875,
+              "t_available": 1700010000000,
+              "t_extreme": 1700010000000
+            }
+          ],
+          "geometry": {
+            "band_hi": 108.1875,
+            "band_lo": 108.075,
+            "ref_mean": 108.13125,
+            "ref_note": "OD-03",
+            "separation_bars": 3
+          },
+          "available_at": 1700010000000,
+          "valid_from": 1700010900000,
+          "status": "CANDIDATE_UNVALIDATED",
+          "validations": [],
+          "invalidations": [],
+          "provenance": {
+            "definition_basis": "OWNER_PARTIAL: due chiusure congruenti (etichetta key level); soglie e riferimento = parametri dell'agente"
+          },
+          "open_definitions": [
+            "OD-01",
+            "OD-03"
+          ],
+          "why": "Due barre diverse con chiusura congruente: prezzi 108.08 e 108.19, banda 108.08-108.19, separate da 3 barre. Nota alla chiusura della seconda barra. Tolleranza = parametro sperimentale (params 4a2ca9e1).",
+          "definition_state": "SOURCE_BACKED",
+          "experimental": false,
+          "confirmation": "NOT_VALIDATED",
+          "od_registry": {
+            "OD-01": {
+              "class": "EMPIRICAL_PARAMETER",
+              "summary": "geometria: due candele il cui massimo/minimo 'combacia' (owner 2026-11-25); la tolleranza numerica e' un parametro sperimentale"
+            },
+            "OD-02": {
+              "class": "PARTIALLY_RESOLVED",
+              "summary": "spike = estremo (massimo/minimo) della candela che testa un riferimento; il rapporto minimo dell'ombra e' un parametro sperimentale (default: nessun filtro)"
+            },
+            "OD-03": {
+              "class": "SOURCE_RESOLVED",
+              "summary": "due famiglie confermate dall'owner: dal wick (linee gialle) e dal corpo (blu/rosse) (2026-11-23); si emettono entrambe, etichettate"
+            },
+            "OD-04": {
+              "class": "VISUAL_CONFIRMATION_REQUIRED",
+              "summary": "posizione orizzontale (tempo) degli ancoraggi sulla candela: non scritta; richiede conferma su immagine annotata"
+            },
+            "OD-05": {
+              "class": "PARTIALLY_RESOLVED",
+              "summary": "confermati 4 prezzi per candela (massimo=spike, massimo corpo, minimo corpo, minimo=spike; owner 2026-11-11); le 'sei' = 4 prezzi x lato sinistro/destro e' una ricostruzione (variante temporale)"
+            },
+            "OD-06": {
+              "class": "PARTIALLY_RESOLVED",
+              "summary": "confermato: 2 punti/2 candele chiuse, retta dritta per i due punti senza cambiare l'angolo; 'i primi 2 piu' vicini' resta ambiguo"
+            },
+            "OD-07": {
+              "class": "VISUAL_CONFIRMATION_REQUIRED",
+              "summary": "'prime due candele dopo un impulso' non e' nelle parole dell'owner; forse coincide con 'i primi 2 piu' vicini' (da confermare)"
+            },
+            "OD-08": {
+              "class": "OWNER_DECISION_REQUIRED",
+              "summary": "ciclo di vita qualitativo confermato (non cancellare; rotta/non recupera il ruolo/nuova struttura dominante); criterio di rottura (chiusura o wick) non dichiarato"
+            },
+            "OD-09": {
+              "class": "PARTIALLY_RESOLVED",
+              "summary": "P1 = minimo precedente di un TF superiore, P2 = minimo di un TF inferiore, 50% fra i due (owner 2026-11-16); manca la regola generale di selezione e la versione sui massimi"
+            },
+            "OD-10": {
+              "class": "VISUAL_CONFIRMATION_REQUIRED",
+              "summary": "'piccoli gap (spazi) toccati da sotto e da sopra, bastano 2 tocchi' (owner 2026-11-23): la figura di riferimento non e' disponibile; dimensione del gap non definita"
+            }
+          },
+          "params_hash": "4a2ca9e16875865cc1f8d55545be0d7fc04569b25d8069eaa7890d30ad67e6f3",
+          "overlay": "H_CLOSE",
+          "label": "HC1",
+          "color": "#5b7a99"
+        },
+        {
+          "record_type": "STRUCTURE",
+          "id": "HORIZONTAL_SPIKE_PAIR_LOW:79101f9ffeffd84f",
+          "type": "HORIZONTAL_SPIKE_PAIR_LOW",
+          "source": "MGCORE",
+          "engine_version": "MGCORE-0.2.0-ISOLATED_CANDIDATE",
+          "timeframe_ms": 900000,
+          "anchor_points": [
+            {
+              "bar_open": 1700003700000,
+              "origin": "LOW_TIP",
+              "price": 103.4875,
+              "t_available": 1700004600000,
+              "t_extreme": 1700004150000
+            },
+            {
+              "bar_open": 1700011800000,
+              "origin": "LOW_TIP",
+              "price": 103.65,
+              "t_available": 1700012700000,
+              "t_extreme": 1700012250000
+            }
+          ],
+          "geometry": {
+            "band_hi": 103.65,
+            "band_lo": 103.4875,
+            "ref_mean": 103.56875,
+            "ref_note": "OD-03",
+            "separation_bars": 9
+          },
+          "available_at": 1700012700000,
+          "valid_from": 1700013600000,
+          "status": "CANDIDATE_UNVALIDATED",
+          "validations": [],
+          "invalidations": [],
+          "provenance": {
+            "definition_basis": "OWNER_PARTIAL: estremi/spike congruenti; definizione numerica di spike non dell'owner"
+          },
+          "open_definitions": [
+            "OD-01",
+            "OD-02",
+            "OD-03",
+            "OD-04"
+          ],
+          "why": "Due barre diverse con minimo (punta) congruente: prezzi 103.49 e 103.65, banda 103.49-103.65, separate da 9 barre. Nota alla chiusura della seconda barra. Tolleranza = parametro sperimentale (params 4a2ca9e1).",
+          "definition_state": "EXPERIMENTAL_VARIANT",
+          "experimental": true,
+          "confirmation": "NOT_VALIDATED",
+          "od_registry": {
+            "OD-01": {
+              "class": "EMPIRICAL_PARAMETER",
+              "summary": "geometria: due candele il cui massimo/minimo 'combacia' (owner 2026-11-25); la tolleranza numerica e' un parametro sperimentale"
+            },
+            "OD-02": {
+              "class": "PARTIALLY_RESOLVED",
+              "summary": "spike = estremo (massimo/minimo) della candela che testa un riferimento; il rapporto minimo dell'ombra e' un parametro sperimentale (default: nessun filtro)"
+            },
+            "OD-03": {
+              "class": "SOURCE_RESOLVED",
+              "summary": "due famiglie confermate dall'owner: dal wick (linee gialle) e dal corpo (blu/rosse) (2026-11-23); si emettono entrambe, etichettate"
+            },
+            "OD-04": {
+              "class": "VISUAL_CONFIRMATION_REQUIRED",
+              "summary": "posizione orizzontale (tempo) degli ancoraggi sulla candela: non scritta; richiede conferma su immagine annotata"
+            },
+            "OD-05": {
+              "class": "PARTIALLY_RESOLVED",
+              "summary": "confermati 4 prezzi per candela (massimo=spike, massimo corpo, minimo corpo, minimo=spike; owner 2026-11-11); le 'sei' = 4 prezzi x lato sinistro/destro e' una ricostruzione (variante temporale)"
+            },
+            "OD-06": {
+              "class": "PARTIALLY_RESOLVED",
+              "summary": "confermato: 2 punti/2 candele chiuse, retta dritta per i due punti senza cambiare l'angolo; 'i primi 2 piu' vicini' resta ambiguo"
+            },
+            "OD-07": {
+              "class": "VISUAL_CONFIRMATION_REQUIRED",
+              "summary": "'prime due candele dopo un impulso' non e' nelle parole dell'owner; forse coincide con 'i primi 2 piu' vicini' (da confermare)"
+            },
+            "OD-08": {
+              "class": "OWNER_DECISION_REQUIRED",
+              "summary": "ciclo di vita qualitativo confermato (non cancellare; rotta/non recupera il ruolo/nuova struttura dominante); criterio di rottura (chiusura o wick) non dichiarato"
+            },
+            "OD-09": {
+              "class": "PARTIALLY_RESOLVED",
+              "summary": "P1 = minimo precedente di un TF superiore, P2 = minimo di un TF inferiore, 50% fra i due (owner 2026-11-16); manca la regola generale di selezione e la versione sui massimi"
+            },
+            "OD-10": {
+              "class": "VISUAL_CONFIRMATION_REQUIRED",
+              "summary": "'piccoli gap (spazi) toccati da sotto e da sopra, bastano 2 tocchi' (owner 2026-11-23): la figura di riferimento non e' disponibile; dimensione del gap non definita"
+            }
+          },
+          "params_hash": "4a2ca9e16875865cc1f8d55545be0d7fc04569b25d8069eaa7890d30ad67e6f3",
+          "overlay": "H_WICK",
+          "label": "HW1",
+          "color": "#b8860b"
+        },
+        {
+          "record_type": "STRUCTURE",
+          "id": "HORIZONTAL_SPIKE_PAIR_UP:dbfc1a6907bd3648",
+          "type": "HORIZONTAL_SPIKE_PAIR_UP",
+          "source": "MGCORE",
+          "engine_version": "MGCORE-0.2.0-ISOLATED_CANDIDATE",
+          "timeframe_ms": 900000,
+          "anchor_points": [
+            {
+              "bar_open": 1700003700000,
+              "origin": "UP_TIP",
+              "price": 104.8875,
+              "t_available": 1700004600000,
+              "t_extreme": 1700004150000
+            },
+            {
+              "bar_open": 1700011800000,
+              "origin": "UP_TIP",
+              "price": 105.05,
+              "t_available": 1700012700000,
+              "t_extreme": 1700012250000
+            }
+          ],
+          "geometry": {
+            "band_hi": 105.05,
+            "band_lo": 104.8875,
+            "ref_mean": 104.96875,
+            "ref_note": "OD-03",
+            "separation_bars": 9
+          },
+          "available_at": 1700012700000,
+          "valid_from": 1700013600000,
+          "status": "CANDIDATE_UNVALIDATED",
+          "validations": [],
+          "invalidations": [],
+          "provenance": {
+            "definition_basis": "OWNER_PARTIAL: estremi/spike congruenti; definizione numerica di spike non dell'owner"
+          },
+          "open_definitions": [
+            "OD-01",
+            "OD-02",
+            "OD-03",
+            "OD-04"
+          ],
+          "why": "Due barre diverse con massimo (punta) congruente: prezzi 104.89 e 105.05, banda 104.89-105.05, separate da 9 barre. Nota alla chiusura della seconda barra. Tolleranza = parametro sperimentale (params 4a2ca9e1).",
+          "definition_state": "EXPERIMENTAL_VARIANT",
+          "experimental": true,
+          "confirmation": "NOT_VALIDATED",
+          "od_registry": {
+            "OD-01": {
+              "class": "EMPIRICAL_PARAMETER",
+              "summary": "geometria: due candele il cui massimo/minimo 'combacia' (owner 2026-11-25); la tolleranza numerica e' un parametro sperimentale"
+            },
+            "OD-02": {
+              "class": "PARTIALLY_RESOLVED",
+              "summary": "spike = estremo (massimo/minimo) della candela che testa un riferimento; il rapporto minimo dell'ombra e' un parametro sperimentale (default: nessun filtro)"
+            },
+            "OD-03": {
+              "class": "SOURCE_RESOLVED",
+              "summary": "due famiglie confermate dall'owner: dal wick (linee gialle) e dal corpo (blu/rosse) (2026-11-23); si emettono entrambe, etichettate"
+            },
+            "OD-04": {
+              "class": "VISUAL_CONFIRMATION_REQUIRED",
+              "summary": "posizione orizzontale (tempo) degli ancoraggi sulla candela: non scritta; richiede conferma su immagine annotata"
+            },
+            "OD-05": {
+              "class": "PARTIALLY_RESOLVED",
+              "summary": "confermati 4 prezzi per candela (massimo=spike, massimo corpo, minimo corpo, minimo=spike; owner 2026-11-11); le 'sei' = 4 prezzi x lato sinistro/destro e' una ricostruzione (variante temporale)"
+            },
+            "OD-06": {
+              "class": "PARTIALLY_RESOLVED",
+              "summary": "confermato: 2 punti/2 candele chiuse, retta dritta per i due punti senza cambiare l'angolo; 'i primi 2 piu' vicini' resta ambiguo"
+            },
+            "OD-07": {
+              "class": "VISUAL_CONFIRMATION_REQUIRED",
+              "summary": "'prime due candele dopo un impulso' non e' nelle parole dell'owner; forse coincide con 'i primi 2 piu' vicini' (da confermare)"
+            },
+            "OD-08": {
+              "class": "OWNER_DECISION_REQUIRED",
+              "summary": "ciclo di vita qualitativo confermato (non cancellare; rotta/non recupera il ruolo/nuova struttura dominante); criterio di rottura (chiusura o wick) non dichiarato"
+            },
+            "OD-09": {
+              "class": "PARTIALLY_RESOLVED",
+              "summary": "P1 = minimo precedente di un TF superiore, P2 = minimo di un TF inferiore, 50% fra i due (owner 2026-11-16); manca la regola generale di selezione e la versione sui massimi"
+            },
+            "OD-10": {
+              "class": "VISUAL_CONFIRMATION_REQUIRED",
+              "summary": "'piccoli gap (spazi) toccati da sotto e da sopra, bastano 2 tocchi' (owner 2026-11-23): la figura di riferimento non e' disponibile; dimensione del gap non definita"
+            }
+          },
+          "params_hash": "4a2ca9e16875865cc1f8d55545be0d7fc04569b25d8069eaa7890d30ad67e6f3",
+          "overlay": "H_WICK",
+          "label": "HW2",
+          "color": "#b8860b"
+        },
+        {
+          "record_type": "STRUCTURE",
+          "id": "DIAGONAL_BODY:5f81f484b173bcdb",
+          "type": "DIAGONAL_BODY",
+          "source": "MGCORE",
+          "engine_version": "MGCORE-0.2.0-ISOLATED_CANDIDATE",
+          "timeframe_ms": 900000,
+          "anchor_points": [
+            {
+              "bar_open": 1700008200000,
+              "origin": "BODY_TOP_L",
+              "price": 110.4,
+              "t_available": 1700010900000,
+              "t_extreme": 1700008200000
+            },
+            {
+              "bar_open": 1700021700000,
+              "origin": "BODY_TOP_L",
+              "price": 108.0,
+              "t_available": 1700024400000,
+              "t_extreme": 1700021700000
+            }
+          ],
+          "geometry": {
+            "anchor_family": "BODY",
+            "atr_ref": 1.7848214285714283,
+            "d_family": "D05",
+            "kind": "SUPPORT_OR_RESISTANCE_UNASSIGNED",
+            "p1": 110.4,
+            "p2": 108.0,
+            "slope_atr_per_bar": -0.08964482241120582,
+            "slope_per_ms": -1.777777777777782e-07,
+            "t1": 1700008200000,
+            "t2": 1700021700000,
+            "time_basis": "VISUAL_EDGES"
+          },
+          "available_at": 1700024400000,
+          "valid_from": 1700025300000,
+          "status": "CANDIDATE_UNVALIDATED",
+          "validations": [],
+          "invalidations": [],
+          "provenance": {
+            "definition_basis": "OWNER_STATEMENTS_2026-11-23_25: diagonali dal corpo/spigoli, 2 candele chiuse; sei origini = tassonomia ChatGPT (OD-05)"
+          },
+          "open_definitions": [
+            "OD-04",
+            "OD-05",
+            "OD-06",
+            "OD-08"
+          ],
+          "why": "Retta per due ancore della stessa origine (BODY_TOP_L): (110.40) e (108.00); pendenza -0.090 ATR/barra. Ciascuna ancora e' un estremo locale confermato da barre successive chiuse; nota alla chiusura della seconda conferma. Ruolo non assegnato.",
+          "definition_state": "EXPERIMENTAL_VARIANT",
+          "experimental": true,
+          "confirmation": "NOT_VALIDATED",
+          "od_registry": {
+            "OD-01": {
+              "class": "EMPIRICAL_PARAMETER",
+              "summary": "geometria: due candele il cui massimo/minimo 'combacia' (owner 2026-11-25); la tolleranza numerica e' un parametro sperimentale"
+            },
+            "OD-02": {
+              "class": "PARTIALLY_RESOLVED",
+              "summary": "spike = estremo (massimo/minimo) della candela che testa un riferimento; il rapporto minimo dell'ombra e' un parametro sperimentale (default: nessun filtro)"
+            },
+            "OD-03": {
+              "class": "SOURCE_RESOLVED",
+              "summary": "due famiglie confermate dall'owner: dal wick (linee gialle) e dal corpo (blu/rosse) (2026-11-23); si emettono entrambe, etichettate"
+            },
+            "OD-04": {
+              "class": "VISUAL_CONFIRMATION_REQUIRED",
+              "summary": "posizione orizzontale (tempo) degli ancoraggi sulla candela: non scritta; richiede conferma su immagine annotata"
+            },
+            "OD-05": {
+              "class": "PARTIALLY_RESOLVED",
+              "summary": "confermati 4 prezzi per candela (massimo=spike, massimo corpo, minimo corpo, minimo=spike; owner 2026-11-11); le 'sei' = 4 prezzi x lato sinistro/destro e' una ricostruzione (variante temporale)"
+            },
+            "OD-06": {
+              "class": "PARTIALLY_RESOLVED",
+              "summary": "confermato: 2 punti/2 candele chiuse, retta dritta per i due punti senza cambiare l'angolo; 'i primi 2 piu' vicini' resta ambiguo"
+            },
+            "OD-07": {
+              "class": "VISUAL_CONFIRMATION_REQUIRED",
+              "summary": "'prime due candele dopo un impulso' non e' nelle parole dell'owner; forse coincide con 'i primi 2 piu' vicini' (da confermare)"
+            },
+            "OD-08": {
+              "class": "OWNER_DECISION_REQUIRED",
+              "summary": "ciclo di vita qualitativo confermato (non cancellare; rotta/non recupera il ruolo/nuova struttura dominante); criterio di rottura (chiusura o wick) non dichiarato"
+            },
+            "OD-09": {
+              "class": "PARTIALLY_RESOLVED",
+              "summary": "P1 = minimo precedente di un TF superiore, P2 = minimo di un TF inferiore, 50% fra i due (owner 2026-11-16); manca la regola generale di selezione e la versione sui massimi"
+            },
+            "OD-10": {
+              "class": "VISUAL_CONFIRMATION_REQUIRED",
+              "summary": "'piccoli gap (spazi) toccati da sotto e da sopra, bastano 2 tocchi' (owner 2026-11-23): la figura di riferimento non e' disponibile; dimensione del gap non definita"
+            }
+          },
+          "params_hash": "4a2ca9e16875865cc1f8d55545be0d7fc04569b25d8069eaa7890d30ad67e6f3",
+          "overlay": "D_BODY",
+          "label": "DB1",
+          "color": "#c0392b"
+        },
+        {
+          "record_type": "STRUCTURE",
+          "id": "DIAGONAL_UPPER_SPIKE:e08e8bfcb85c4234",
+          "type": "DIAGONAL_UPPER_SPIKE",
+          "source": "MGCORE",
+          "engine_version": "MGCORE-0.2.0-ISOLATED_CANDIDATE",
+          "timeframe_ms": 900000,
+          "anchor_points": [
+            {
+              "bar_open": 1700008200000,
+              "origin": "UP_TIP",
+              "price": 112.0,
+              "t_available": 1700010900000,
+              "t_extreme": 1700008650000
+            },
+            {
+              "bar_open": 1700021700000,
+              "origin": "UP_TIP",
+              "price": 109.5,
+              "t_available": 1700024400000,
+              "t_extreme": 1700022150000
+            }
+          ],
+          "geometry": {
+            "anchor_family": "UPPER_SPIKE",
+            "atr_ref": 1.7848214285714283,
+            "d_family": "D01",
+            "kind": "SUPPORT_OR_RESISTANCE_UNASSIGNED",
+            "p1": 112.0,
+            "p2": 109.5,
+            "slope_atr_per_bar": -0.09338002334500585,
+            "slope_per_ms": -1.8518518518518518e-07,
+            "t1": 1700008650000,
+            "t2": 1700022150000,
+            "time_basis": "VISUAL_EDGES"
+          },
+          "available_at": 1700024400000,
+          "valid_from": 1700025300000,
+          "status": "CANDIDATE_UNVALIDATED",
+          "validations": [],
+          "invalidations": [],
+          "provenance": {
+            "definition_basis": "OWNER_PARTIAL: diagonali dagli spike; definizione di spike non dell'owner (OD-02)"
+          },
+          "open_definitions": [
+            "OD-04",
+            "OD-05",
+            "OD-06",
+            "OD-08"
+          ],
+          "why": "Retta per due ancore della stessa origine (UP_TIP): (112.00) e (109.50); pendenza -0.093 ATR/barra. Ciascuna ancora e' un estremo locale confermato da barre successive chiuse; nota alla chiusura della seconda conferma. Ruolo non assegnato.",
+          "definition_state": "EXPERIMENTAL_VARIANT",
+          "experimental": true,
+          "confirmation": "NOT_VALIDATED",
+          "od_registry": {
+            "OD-01": {
+              "class": "EMPIRICAL_PARAMETER",
+              "summary": "geometria: due candele il cui massimo/minimo 'combacia' (owner 2026-11-25); la tolleranza numerica e' un parametro sperimentale"
+            },
+            "OD-02": {
+              "class": "PARTIALLY_RESOLVED",
+              "summary": "spike = estremo (massimo/minimo) della candela che testa un riferimento; il rapporto minimo dell'ombra e' un parametro sperimentale (default: nessun filtro)"
+            },
+            "OD-03": {
+              "class": "SOURCE_RESOLVED",
+              "summary": "due famiglie confermate dall'owner: dal wick (linee gialle) e dal corpo (blu/rosse) (2026-11-23); si emettono entrambe, etichettate"
+            },
+            "OD-04": {
+              "class": "VISUAL_CONFIRMATION_REQUIRED",
+              "summary": "posizione orizzontale (tempo) degli ancoraggi sulla candela: non scritta; richiede conferma su immagine annotata"
+            },
+            "OD-05": {
+              "class": "PARTIALLY_RESOLVED",
+              "summary": "confermati 4 prezzi per candela (massimo=spike, massimo corpo, minimo corpo, minimo=spike; owner 2026-11-11); le 'sei' = 4 prezzi x lato sinistro/destro e' una ricostruzione (variante temporale)"
+            },
+            "OD-06": {
+              "class": "PARTIALLY_RESOLVED",
+              "summary": "confermato: 2 punti/2 candele chiuse, retta dritta per i due punti senza cambiare l'angolo; 'i primi 2 piu' vicini' resta ambiguo"
+            },
+            "OD-07": {
+              "class": "VISUAL_CONFIRMATION_REQUIRED",
+              "summary": "'prime due candele dopo un impulso' non e' nelle parole dell'owner; forse coincide con 'i primi 2 piu' vicini' (da confermare)"
+            },
+            "OD-08": {
+              "class": "OWNER_DECISION_REQUIRED",
+              "summary": "ciclo di vita qualitativo confermato (non cancellare; rotta/non recupera il ruolo/nuova struttura dominante); criterio di rottura (chiusura o wick) non dichiarato"
+            },
+            "OD-09": {
+              "class": "PARTIALLY_RESOLVED",
+              "summary": "P1 = minimo precedente di un TF superiore, P2 = minimo di un TF inferiore, 50% fra i due (owner 2026-11-16); manca la regola generale di selezione e la versione sui massimi"
+            },
+            "OD-10": {
+              "class": "VISUAL_CONFIRMATION_REQUIRED",
+              "summary": "'piccoli gap (spazi) toccati da sotto e da sopra, bastano 2 tocchi' (owner 2026-11-23): la figura di riferimento non e' disponibile; dimensione del gap non definita"
+            }
+          },
+          "params_hash": "4a2ca9e16875865cc1f8d55545be0d7fc04569b25d8069eaa7890d30ad67e6f3",
+          "overlay": "D_WICK",
+          "label": "DW1",
+          "color": "#b8860b"
+        },
+        {
+          "record_type": "STRUCTURE",
+          "id": "DIAGONAL_LOWER_SPIKE:d8cc7883ae79ea62",
+          "type": "DIAGONAL_LOWER_SPIKE",
+          "source": "MGCORE",
+          "engine_version": "MGCORE-0.2.0-ISOLATED_CANDIDATE",
+          "timeframe_ms": 900000,
+          "anchor_points": [
+            {
+              "bar_open": 1700015400000,
+              "origin": "LOW_TIP",
+              "price": 98.0,
+              "t_available": 1700018100000,
+              "t_extreme": 1700015850000
+            },
+            {
+              "bar_open": 1700028900000,
+              "origin": "LOW_TIP",
+              "price": 99.5,
+              "t_available": 1700031600000,
+              "t_extreme": 1700029350000
+            }
+          ],
+          "geometry": {
+            "anchor_family": "LOWER_SPIKE",
+            "atr_ref": 1.655867357142858,
+            "d_family": "D09",
+            "kind": "SUPPORT_OR_RESISTANCE_UNASSIGNED",
+            "p1": 98.0,
+            "p2": 99.5,
+            "slope_atr_per_bar": 0.06039131067390962,
+            "slope_per_ms": 1.1111111111111111e-07,
+            "t1": 1700015850000,
+            "t2": 1700029350000,
+            "time_basis": "VISUAL_EDGES"
+          },
+          "available_at": 1700031600000,
+          "valid_from": 1700032500000,
+          "status": "CANDIDATE_UNVALIDATED",
+          "validations": [],
+          "invalidations": [],
+          "provenance": {
+            "definition_basis": "OWNER_PARTIAL: diagonali dagli spike; definizione di spike non dell'owner (OD-02)"
+          },
+          "open_definitions": [
+            "OD-04",
+            "OD-05",
+            "OD-06",
+            "OD-08"
+          ],
+          "why": "Retta per due ancore della stessa origine (LOW_TIP): (98.00) e (99.50); pendenza 0.060 ATR/barra. Ciascuna ancora e' un estremo locale confermato da barre successive chiuse; nota alla chiusura della seconda conferma. Ruolo non assegnato.",
+          "definition_state": "EXPERIMENTAL_VARIANT",
+          "experimental": true,
+          "confirmation": "NOT_VALIDATED",
+          "od_registry": {
+            "OD-01": {
+              "class": "EMPIRICAL_PARAMETER",
+              "summary": "geometria: due candele il cui massimo/minimo 'combacia' (owner 2026-11-25); la tolleranza numerica e' un parametro sperimentale"
+            },
+            "OD-02": {
+              "class": "PARTIALLY_RESOLVED",
+              "summary": "spike = estremo (massimo/minimo) della candela che testa un riferimento; il rapporto minimo dell'ombra e' un parametro sperimentale (default: nessun filtro)"
+            },
+            "OD-03": {
+              "class": "SOURCE_RESOLVED",
+              "summary": "due famiglie confermate dall'owner: dal wick (linee gialle) e dal corpo (blu/rosse) (2026-11-23); si emettono entrambe, etichettate"
+            },
+            "OD-04": {
+              "class": "VISUAL_CONFIRMATION_REQUIRED",
+              "summary": "posizione orizzontale (tempo) degli ancoraggi sulla candela: non scritta; richiede conferma su immagine annotata"
+            },
+            "OD-05": {
+              "class": "PARTIALLY_RESOLVED",
+              "summary": "confermati 4 prezzi per candela (massimo=spike, massimo corpo, minimo corpo, minimo=spike; owner 2026-11-11); le 'sei' = 4 prezzi x lato sinistro/destro e' una ricostruzione (variante temporale)"
+            },
+            "OD-06": {
+              "class": "PARTIALLY_RESOLVED",
+              "summary": "confermato: 2 punti/2 candele chiuse, retta dritta per i due punti senza cambiare l'angolo; 'i primi 2 piu' vicini' resta ambiguo"
+            },
+            "OD-07": {
+              "class": "VISUAL_CONFIRMATION_REQUIRED",
+              "summary": "'prime due candele dopo un impulso' non e' nelle parole dell'owner; forse coincide con 'i primi 2 piu' vicini' (da confermare)"
+            },
+            "OD-08": {
+              "class": "OWNER_DECISION_REQUIRED",
+              "summary": "ciclo di vita qualitativo confermato (non cancellare; rotta/non recupera il ruolo/nuova struttura dominante); criterio di rottura (chiusura o wick) non dichiarato"
+            },
+            "OD-09": {
+              "class": "PARTIALLY_RESOLVED",
+              "summary": "P1 = minimo precedente di un TF superiore, P2 = minimo di un TF inferiore, 50% fra i due (owner 2026-11-16); manca la regola generale di selezione e la versione sui massimi"
+            },
+            "OD-10": {
+              "class": "VISUAL_CONFIRMATION_REQUIRED",
+              "summary": "'piccoli gap (spazi) toccati da sotto e da sopra, bastano 2 tocchi' (owner 2026-11-23): la figura di riferimento non e' disponibile; dimensione del gap non definita"
+            }
+          },
+          "params_hash": "4a2ca9e16875865cc1f8d55545be0d7fc04569b25d8069eaa7890d30ad67e6f3",
+          "overlay": "D_WICK",
+          "label": "DW2",
+          "color": "#b8860b"
+        }
+      ]
+    },
+    {
+      "schema": "nexus.chart.structures.v1-draft",
+      "source": "MGCORE_SWING",
+      "time_unit": "ms",
+      "dataset_id": "SYNTHETIC-CLAUDE-MG02",
+      "dataset_version": "f498249e2b55983cafd154744576434629585d3270affd574fc466d4fe912ff0",
+      "symbol": "GOLD",
+      "clock_basis": "UTC",
+      "epistemic_mode": "SYNTHETIC",
+      "producer_artifact_sha256": "31812ad61adf1cea3c545a3f5d02e48523242a028d54c5a9c9d36fc70cb98357",
+      "output_kind": "COMPUTED_PRODUCER",
+      "producer_provenance": {
+        "closed_bars": 100,
+        "closed_bars_sha256": "9108d6def54fa44e8ee519ad8eac81f6a00eca1d25f2d618e31541357d3bed0d",
+        "input_kind": "COMPUTED_FROM_SYNTHETIC_INPUT",
+        "input_sha256": "f498249e2b55983cafd154744576434629585d3270affd574fc466d4fe912ff0",
+        "leading_partial_minutes_excluded": 0,
+        "lock_sha256": "31812ad61adf1cea3c545a3f5d02e48523242a028d54c5a9c9d36fc70cb98357",
+        "mgcore_version": "MGCORE-0.2.0-ISOLATED_CANDIDATE",
+        "params": {
+          "atr_n": 14,
+          "body_horizontals": false,
+          "diagonals": true,
+          "horizontals": true,
+          "lookback": 120,
+          "max_gap": 40,
+          "min_sep": 3,
+          "origins": [
+            "UP_TIP",
+            "BODY_TOP_L",
+            "BODY_TOP_R",
+            "BODY_BOT_L",
+            "BODY_BOT_R",
+            "LOW_TIP"
+          ],
+          "spike_min": null,
+          "swing_only": true,
+          "time_basis": "VISUAL_EDGES",
+          "tol_atr": 0.15,
+          "wing": 2
+        },
+        "te03_source_sha256": "3b5ef4e04c1266c5eadd06d429deff098272e641db8283aadbc71c748344d1cb",
+        "timeframe": "M15"
+      },
+      "records": [
+        {
+          "record_type": "STRUCTURE",
+          "id": "DIAGONAL_BODY:4f8b201f9b04cdc6",
+          "type": "DIAGONAL_BODY",
+          "source": "MGCORE_SWING",
+          "engine_version": "MGCORE-0.2.0-ISOLATED_CANDIDATE",
+          "timeframe_ms": 900000,
+          "anchor_points": [
+            {
+              "bar_open": 1700008200000,
+              "origin": "BODY_TOP_R",
+              "price": 110.4,
+              "t_available": 1700010900000,
+              "t_extreme": 1700009100000
+            },
+            {
+              "bar_open": 1700021700000,
+              "origin": "BODY_TOP_R",
+              "price": 108.0,
+              "t_available": 1700024400000,
+              "t_extreme": 1700022600000
+            }
+          ],
+          "geometry": {
+            "anchor_family": "BODY",
+            "atr_ref": 1.7848214285714283,
+            "d_family": "D05",
+            "kind": "SUPPORT_OR_RESISTANCE_UNASSIGNED",
+            "p1": 110.4,
+            "p2": 108.0,
+            "slope_atr_per_bar": -0.08964482241120582,
+            "slope_per_ms": -1.777777777777782e-07,
+            "t1": 1700009100000,
+            "t2": 1700022600000,
+            "time_basis": "VISUAL_EDGES"
+          },
+          "available_at": 1700024400000,
+          "valid_from": 1700025300000,
+          "status": "CANDIDATE_UNVALIDATED",
+          "validations": [],
+          "invalidations": [],
+          "provenance": {
+            "definition_basis": "OWNER_STATEMENTS_2026-11-23_25: diagonali dal corpo/spigoli, 2 candele chiuse; sei origini = tassonomia ChatGPT (OD-05)"
+          },
+          "open_definitions": [
+            "OD-04",
+            "OD-05",
+            "OD-06",
+            "OD-08"
+          ],
+          "why": "Retta per due ancore della stessa origine (BODY_TOP_R): (110.40) e (108.00); pendenza -0.090 ATR/barra. Ciascuna ancora e' un estremo locale confermato da barre successive chiuse; nota alla chiusura della seconda conferma. Ruolo non assegnato.",
+          "definition_state": "EXPERIMENTAL_VARIANT",
+          "experimental": true,
+          "confirmation": "NOT_VALIDATED",
+          "od_registry": {
+            "OD-01": {
+              "class": "EMPIRICAL_PARAMETER",
+              "summary": "geometria: due candele il cui massimo/minimo 'combacia' (owner 2026-11-25); la tolleranza numerica e' un parametro sperimentale"
+            },
+            "OD-02": {
+              "class": "PARTIALLY_RESOLVED",
+              "summary": "spike = estremo (massimo/minimo) della candela che testa un riferimento; il rapporto minimo dell'ombra e' un parametro sperimentale (default: nessun filtro)"
+            },
+            "OD-03": {
+              "class": "SOURCE_RESOLVED",
+              "summary": "due famiglie confermate dall'owner: dal wick (linee gialle) e dal corpo (blu/rosse) (2026-11-23); si emettono entrambe, etichettate"
+            },
+            "OD-04": {
+              "class": "VISUAL_CONFIRMATION_REQUIRED",
+              "summary": "posizione orizzontale (tempo) degli ancoraggi sulla candela: non scritta; richiede conferma su immagine annotata"
+            },
+            "OD-05": {
+              "class": "PARTIALLY_RESOLVED",
+              "summary": "confermati 4 prezzi per candela (massimo=spike, massimo corpo, minimo corpo, minimo=spike; owner 2026-11-11); le 'sei' = 4 prezzi x lato sinistro/destro e' una ricostruzione (variante temporale)"
+            },
+            "OD-06": {
+              "class": "PARTIALLY_RESOLVED",
+              "summary": "confermato: 2 punti/2 candele chiuse, retta dritta per i due punti senza cambiare l'angolo; 'i primi 2 piu' vicini' resta ambiguo"
+            },
+            "OD-07": {
+              "class": "VISUAL_CONFIRMATION_REQUIRED",
+              "summary": "'prime due candele dopo un impulso' non e' nelle parole dell'owner; forse coincide con 'i primi 2 piu' vicini' (da confermare)"
+            },
+            "OD-08": {
+              "class": "OWNER_DECISION_REQUIRED",
+              "summary": "ciclo di vita qualitativo confermato (non cancellare; rotta/non recupera il ruolo/nuova struttura dominante); criterio di rottura (chiusura o wick) non dichiarato"
+            },
+            "OD-09": {
+              "class": "PARTIALLY_RESOLVED",
+              "summary": "P1 = minimo precedente di un TF superiore, P2 = minimo di un TF inferiore, 50% fra i due (owner 2026-11-16); manca la regola generale di selezione e la versione sui massimi"
+            },
+            "OD-10": {
+              "class": "VISUAL_CONFIRMATION_REQUIRED",
+              "summary": "'piccoli gap (spazi) toccati da sotto e da sopra, bastano 2 tocchi' (owner 2026-11-23): la figura di riferimento non e' disponibile; dimensione del gap non definita"
+            }
+          },
+          "params_hash": "9dd59643969b0ea81b357a0e16a752f0990439222fc6ace94b5b56f8ac13929a",
+          "overlay": "D_BODY",
+          "label": "DB1",
+          "color": "#c0392b"
+        },
+        {
+          "record_type": "STRUCTURE",
+          "id": "DIAGONAL_UPPER_SPIKE:a52517002847207a",
+          "type": "DIAGONAL_UPPER_SPIKE",
+          "source": "MGCORE_SWING",
+          "engine_version": "MGCORE-0.2.0-ISOLATED_CANDIDATE",
+          "timeframe_ms": 900000,
+          "anchor_points": [
+            {
+              "bar_open": 1700008200000,
+              "origin": "UP_TIP",
+              "price": 112.0,
+              "t_available": 1700010900000,
+              "t_extreme": 1700008650000
+            },
+            {
+              "bar_open": 1700021700000,
+              "origin": "UP_TIP",
+              "price": 109.5,
+              "t_available": 1700024400000,
+              "t_extreme": 1700022150000
+            }
+          ],
+          "geometry": {
+            "anchor_family": "UPPER_SPIKE",
+            "atr_ref": 1.7848214285714283,
+            "d_family": "D01",
+            "kind": "SUPPORT_OR_RESISTANCE_UNASSIGNED",
+            "p1": 112.0,
+            "p2": 109.5,
+            "slope_atr_per_bar": -0.09338002334500585,
+            "slope_per_ms": -1.8518518518518518e-07,
+            "t1": 1700008650000,
+            "t2": 1700022150000,
+            "time_basis": "VISUAL_EDGES"
+          },
+          "available_at": 1700024400000,
+          "valid_from": 1700025300000,
+          "status": "CANDIDATE_UNVALIDATED",
+          "validations": [],
+          "invalidations": [],
+          "provenance": {
+            "definition_basis": "OWNER_PARTIAL: diagonali dagli spike; definizione di spike non dell'owner (OD-02)"
+          },
+          "open_definitions": [
+            "OD-04",
+            "OD-05",
+            "OD-06",
+            "OD-08"
+          ],
+          "why": "Retta per due ancore della stessa origine (UP_TIP): (112.00) e (109.50); pendenza -0.093 ATR/barra. Ciascuna ancora e' un estremo locale confermato da barre successive chiuse; nota alla chiusura della seconda conferma. Ruolo non assegnato.",
+          "definition_state": "EXPERIMENTAL_VARIANT",
+          "experimental": true,
+          "confirmation": "NOT_VALIDATED",
+          "od_registry": {
+            "OD-01": {
+              "class": "EMPIRICAL_PARAMETER",
+              "summary": "geometria: due candele il cui massimo/minimo 'combacia' (owner 2026-11-25); la tolleranza numerica e' un parametro sperimentale"
+            },
+            "OD-02": {
+              "class": "PARTIALLY_RESOLVED",
+              "summary": "spike = estremo (massimo/minimo) della candela che testa un riferimento; il rapporto minimo dell'ombra e' un parametro sperimentale (default: nessun filtro)"
+            },
+            "OD-03": {
+              "class": "SOURCE_RESOLVED",
+              "summary": "due famiglie confermate dall'owner: dal wick (linee gialle) e dal corpo (blu/rosse) (2026-11-23); si emettono entrambe, etichettate"
+            },
+            "OD-04": {
+              "class": "VISUAL_CONFIRMATION_REQUIRED",
+              "summary": "posizione orizzontale (tempo) degli ancoraggi sulla candela: non scritta; richiede conferma su immagine annotata"
+            },
+            "OD-05": {
+              "class": "PARTIALLY_RESOLVED",
+              "summary": "confermati 4 prezzi per candela (massimo=spike, massimo corpo, minimo corpo, minimo=spike; owner 2026-11-11); le 'sei' = 4 prezzi x lato sinistro/destro e' una ricostruzione (variante temporale)"
+            },
+            "OD-06": {
+              "class": "PARTIALLY_RESOLVED",
+              "summary": "confermato: 2 punti/2 candele chiuse, retta dritta per i due punti senza cambiare l'angolo; 'i primi 2 piu' vicini' resta ambiguo"
+            },
+            "OD-07": {
+              "class": "VISUAL_CONFIRMATION_REQUIRED",
+              "summary": "'prime due candele dopo un impulso' non e' nelle parole dell'owner; forse coincide con 'i primi 2 piu' vicini' (da confermare)"
+            },
+            "OD-08": {
+              "class": "OWNER_DECISION_REQUIRED",
+              "summary": "ciclo di vita qualitativo confermato (non cancellare; rotta/non recupera il ruolo/nuova struttura dominante); criterio di rottura (chiusura o wick) non dichiarato"
+            },
+            "OD-09": {
+              "class": "PARTIALLY_RESOLVED",
+              "summary": "P1 = minimo precedente di un TF superiore, P2 = minimo di un TF inferiore, 50% fra i due (owner 2026-11-16); manca la regola generale di selezione e la versione sui massimi"
+            },
+            "OD-10": {
+              "class": "VISUAL_CONFIRMATION_REQUIRED",
+              "summary": "'piccoli gap (spazi) toccati da sotto e da sopra, bastano 2 tocchi' (owner 2026-11-23): la figura di riferimento non e' disponibile; dimensione del gap non definita"
+            }
+          },
+          "params_hash": "9dd59643969b0ea81b357a0e16a752f0990439222fc6ace94b5b56f8ac13929a",
+          "overlay": "D_WICK",
+          "label": "DW1",
+          "color": "#b8860b"
+        },
+        {
+          "record_type": "STRUCTURE",
+          "id": "DIAGONAL_LOWER_SPIKE:8ad0ea96d77b9ef3",
+          "type": "DIAGONAL_LOWER_SPIKE",
+          "source": "MGCORE_SWING",
+          "engine_version": "MGCORE-0.2.0-ISOLATED_CANDIDATE",
+          "timeframe_ms": 900000,
+          "anchor_points": [
+            {
+              "bar_open": 1700015400000,
+              "origin": "LOW_TIP",
+              "price": 98.0,
+              "t_available": 1700018100000,
+              "t_extreme": 1700015850000
+            },
+            {
+              "bar_open": 1700028900000,
+              "origin": "LOW_TIP",
+              "price": 99.5,
+              "t_available": 1700031600000,
+              "t_extreme": 1700029350000
+            }
+          ],
+          "geometry": {
+            "anchor_family": "LOWER_SPIKE",
+            "atr_ref": 1.655867357142858,
+            "d_family": "D09",
+            "kind": "SUPPORT_OR_RESISTANCE_UNASSIGNED",
+            "p1": 98.0,
+            "p2": 99.5,
+            "slope_atr_per_bar": 0.06039131067390962,
+            "slope_per_ms": 1.1111111111111111e-07,
+            "t1": 1700015850000,
+            "t2": 1700029350000,
+            "time_basis": "VISUAL_EDGES"
+          },
+          "available_at": 1700031600000,
+          "valid_from": 1700032500000,
+          "status": "CANDIDATE_UNVALIDATED",
+          "validations": [],
+          "invalidations": [],
+          "provenance": {
+            "definition_basis": "OWNER_PARTIAL: diagonali dagli spike; definizione di spike non dell'owner (OD-02)"
+          },
+          "open_definitions": [
+            "OD-04",
+            "OD-05",
+            "OD-06",
+            "OD-08"
+          ],
+          "why": "Retta per due ancore della stessa origine (LOW_TIP): (98.00) e (99.50); pendenza 0.060 ATR/barra. Ciascuna ancora e' un estremo locale confermato da barre successive chiuse; nota alla chiusura della seconda conferma. Ruolo non assegnato.",
+          "definition_state": "EXPERIMENTAL_VARIANT",
+          "experimental": true,
+          "confirmation": "NOT_VALIDATED",
+          "od_registry": {
+            "OD-01": {
+              "class": "EMPIRICAL_PARAMETER",
+              "summary": "geometria: due candele il cui massimo/minimo 'combacia' (owner 2026-11-25); la tolleranza numerica e' un parametro sperimentale"
+            },
+            "OD-02": {
+              "class": "PARTIALLY_RESOLVED",
+              "summary": "spike = estremo (massimo/minimo) della candela che testa un riferimento; il rapporto minimo dell'ombra e' un parametro sperimentale (default: nessun filtro)"
+            },
+            "OD-03": {
+              "class": "SOURCE_RESOLVED",
+              "summary": "due famiglie confermate dall'owner: dal wick (linee gialle) e dal corpo (blu/rosse) (2026-11-23); si emettono entrambe, etichettate"
+            },
+            "OD-04": {
+              "class": "VISUAL_CONFIRMATION_REQUIRED",
+              "summary": "posizione orizzontale (tempo) degli ancoraggi sulla candela: non scritta; richiede conferma su immagine annotata"
+            },
+            "OD-05": {
+              "class": "PARTIALLY_RESOLVED",
+              "summary": "confermati 4 prezzi per candela (massimo=spike, massimo corpo, minimo corpo, minimo=spike; owner 2026-11-11); le 'sei' = 4 prezzi x lato sinistro/destro e' una ricostruzione (variante temporale)"
+            },
+            "OD-06": {
+              "class": "PARTIALLY_RESOLVED",
+              "summary": "confermato: 2 punti/2 candele chiuse, retta dritta per i due punti senza cambiare l'angolo; 'i primi 2 piu' vicini' resta ambiguo"
+            },
+            "OD-07": {
+              "class": "VISUAL_CONFIRMATION_REQUIRED",
+              "summary": "'prime due candele dopo un impulso' non e' nelle parole dell'owner; forse coincide con 'i primi 2 piu' vicini' (da confermare)"
+            },
+            "OD-08": {
+              "class": "OWNER_DECISION_REQUIRED",
+              "summary": "ciclo di vita qualitativo confermato (non cancellare; rotta/non recupera il ruolo/nuova struttura dominante); criterio di rottura (chiusura o wick) non dichiarato"
+            },
+            "OD-09": {
+              "class": "PARTIALLY_RESOLVED",
+              "summary": "P1 = minimo precedente di un TF superiore, P2 = minimo di un TF inferiore, 50% fra i due (owner 2026-11-16); manca la regola generale di selezione e la versione sui massimi"
+            },
+            "OD-10": {
+              "class": "VISUAL_CONFIRMATION_REQUIRED",
+              "summary": "'piccoli gap (spazi) toccati da sotto e da sopra, bastano 2 tocchi' (owner 2026-11-23): la figura di riferimento non e' disponibile; dimensione del gap non definita"
+            }
+          },
+          "params_hash": "9dd59643969b0ea81b357a0e16a752f0990439222fc6ace94b5b56f8ac13929a",
+          "overlay": "D_WICK",
+          "label": "DW2",
+          "color": "#b8860b"
+        },
+        {
+          "record_type": "STRUCTURE",
+          "id": "HORIZONTAL_SPIKE_PAIR_UP:8f8e20a4a2b36694",
+          "type": "HORIZONTAL_SPIKE_PAIR_UP",
+          "source": "MGCORE_SWING",
+          "engine_version": "MGCORE-0.2.0-ISOLATED_CANDIDATE",
+          "timeframe_ms": 900000,
+          "anchor_points": [
+            {
+              "bar_open": 1700008200000,
+              "origin": "UP_TIP",
+              "price": 112.0,
+              "t_available": 1700010900000,
+              "t_extreme": 1700008650000
+            },
+            {
+              "bar_open": 1700035200000,
+              "origin": "UP_TIP",
+              "price": 112.0,
+              "t_available": 1700037900000,
+              "t_extreme": 1700035650000
+            }
+          ],
+          "geometry": {
+            "band_hi": 112.0,
+            "band_lo": 112.0,
+            "ref_mean": 112.0,
+            "ref_note": "OD-03",
+            "separation_bars": 30,
+            "swing_only": true
+          },
+          "available_at": 1700037900000,
+          "valid_from": 1700038800000,
+          "status": "CANDIDATE_UNVALIDATED",
+          "validations": [],
+          "invalidations": [],
+          "provenance": {
+            "definition_basis": "OWNER_2026-11-25(b5c4b1e1): orizzontale sul massimo/minimo dell'escursione prima dell'inversione, due candele il cui estremo combacia; EXPERIMENTAL: estremo locale con ala w, tolleranza = parametro dell'agente"
+          },
+          "open_definitions": [
+            "OD-01",
+            "OD-02",
+            "OD-04",
+            "OD-06"
+          ],
+          "why": "Due barre diverse con massimo (punta) congruente: prezzi 112.00 e 112.00, banda 112.00-112.00, separate da 30 barre. Nota alla chiusura della seconda barra. Tolleranza = parametro sperimentale (params 9dd59643).",
+          "definition_state": "EXPERIMENTAL_VARIANT",
+          "experimental": true,
+          "confirmation": "NOT_VALIDATED",
+          "od_registry": {
+            "OD-01": {
+              "class": "EMPIRICAL_PARAMETER",
+              "summary": "geometria: due candele il cui massimo/minimo 'combacia' (owner 2026-11-25); la tolleranza numerica e' un parametro sperimentale"
+            },
+            "OD-02": {
+              "class": "PARTIALLY_RESOLVED",
+              "summary": "spike = estremo (massimo/minimo) della candela che testa un riferimento; il rapporto minimo dell'ombra e' un parametro sperimentale (default: nessun filtro)"
+            },
+            "OD-03": {
+              "class": "SOURCE_RESOLVED",
+              "summary": "due famiglie confermate dall'owner: dal wick (linee gialle) e dal corpo (blu/rosse) (2026-11-23); si emettono entrambe, etichettate"
+            },
+            "OD-04": {
+              "class": "VISUAL_CONFIRMATION_REQUIRED",
+              "summary": "posizione orizzontale (tempo) degli ancoraggi sulla candela: non scritta; richiede conferma su immagine annotata"
+            },
+            "OD-05": {
+              "class": "PARTIALLY_RESOLVED",
+              "summary": "confermati 4 prezzi per candela (massimo=spike, massimo corpo, minimo corpo, minimo=spike; owner 2026-11-11); le 'sei' = 4 prezzi x lato sinistro/destro e' una ricostruzione (variante temporale)"
+            },
+            "OD-06": {
+              "class": "PARTIALLY_RESOLVED",
+              "summary": "confermato: 2 punti/2 candele chiuse, retta dritta per i due punti senza cambiare l'angolo; 'i primi 2 piu' vicini' resta ambiguo"
+            },
+            "OD-07": {
+              "class": "VISUAL_CONFIRMATION_REQUIRED",
+              "summary": "'prime due candele dopo un impulso' non e' nelle parole dell'owner; forse coincide con 'i primi 2 piu' vicini' (da confermare)"
+            },
+            "OD-08": {
+              "class": "OWNER_DECISION_REQUIRED",
+              "summary": "ciclo di vita qualitativo confermato (non cancellare; rotta/non recupera il ruolo/nuova struttura dominante); criterio di rottura (chiusura o wick) non dichiarato"
+            },
+            "OD-09": {
+              "class": "PARTIALLY_RESOLVED",
+              "summary": "P1 = minimo precedente di un TF superiore, P2 = minimo di un TF inferiore, 50% fra i due (owner 2026-11-16); manca la regola generale di selezione e la versione sui massimi"
+            },
+            "OD-10": {
+              "class": "VISUAL_CONFIRMATION_REQUIRED",
+              "summary": "'piccoli gap (spazi) toccati da sotto e da sopra, bastano 2 tocchi' (owner 2026-11-23): la figura di riferimento non e' disponibile; dimensione del gap non definita"
+            }
+          },
+          "params_hash": "9dd59643969b0ea81b357a0e16a752f0990439222fc6ace94b5b56f8ac13929a",
+          "overlay": "H_WICK",
+          "label": "HW1",
+          "color": "#b8860b"
+        }
+      ]
+    },
+    {
+      "schema": "nexus.chart.structures.v1-draft",
+      "source": "TE03",
+      "time_unit": "ms",
+      "dataset_id": "SYNTHETIC-CLAUDE-MG02",
+      "dataset_version": "f498249e2b55983cafd154744576434629585d3270affd574fc466d4fe912ff0",
+      "symbol": "GOLD",
+      "clock_basis": "UTC",
+      "epistemic_mode": "SYNTHETIC",
+      "producer_artifact_sha256": "31812ad61adf1cea3c545a3f5d02e48523242a028d54c5a9c9d36fc70cb98357",
+      "output_kind": "COMPUTED_PRODUCER",
+      "producer_provenance": {
+        "closed_bars": 100,
+        "closed_bars_sha256": "9108d6def54fa44e8ee519ad8eac81f6a00eca1d25f2d618e31541357d3bed0d",
+        "engine_version": "te03-3b5ef4e04c12",
+        "input_kind": "COMPUTED_FROM_SYNTHETIC_INPUT",
+        "input_sha256": "f498249e2b55983cafd154744576434629585d3270affd574fc466d4fe912ff0",
+        "leading_partial_minutes_excluded": 0,
+        "lock_sha256": "31812ad61adf1cea3c545a3f5d02e48523242a028d54c5a9c9d36fc70cb98357",
+        "mgcore_version": "MGCORE-0.2.0-ISOLATED_CANDIDATE",
+        "te03_source_sha256": "3b5ef4e04c1266c5eadd06d429deff098272e641db8283aadbc71c748344d1cb",
+        "timeframe": "M15"
+      },
+      "records": [
+        {
+          "record_type": "STRUCTURE",
+          "id": "HL|H|1700008740000|112.000000|WICK",
+          "type": "TE_LEVEL_WICK",
+          "source": "TE03",
+          "engine_version": "te03-3b5ef4e04c12",
+          "timeframe_ms": 900000,
+          "anchor_points": [
+            {
+              "bar_open": null,
+              "origin": "WICK",
+              "price": 112.0,
+              "t_available": 1700010900000,
+              "t_extreme": 1700008740000
+            }
+          ],
+          "geometry": {
+            "band_hi": 112.82276785714286,
+            "band_lo": 111.17723214285714
+          },
+          "available_at": 1700010900000,
+          "valid_from": 1700012700000,
+          "status": "CANDIDATE_UNVALIDATED",
+          "validations": [],
+          "invalidations": [],
+          "provenance": {
+            "definition_basis": "TE-03 level_engine: livello emesso da un singolo swing; ref_type=WICK. Non e una coppia mgcore."
+          },
+          "why": "TE-03 level_engine: livello emesso da un singolo swing; ref_type=WICK. Non e una coppia mgcore.",
+          "native_state": "VISITED",
+          "open_definitions": [
+            "TE03_SEMANTIC_UNVERIFIED"
+          ],
+          "definition_state": "PARTIALLY_SOURCE_BACKED",
+          "confirmation": "NOT_VALIDATED",
+          "experimental": true,
+          "overlay": "H_WICK"
+        },
+        {
+          "record_type": "STRUCTURE",
+          "id": "HL|H|1700008740000|112.000000|BODY",
+          "type": "TE_LEVEL_BODY",
+          "source": "TE03",
+          "engine_version": "te03-3b5ef4e04c12",
+          "timeframe_ms": 900000,
+          "anchor_points": [
+            {
+              "bar_open": null,
+              "origin": "BODY",
+              "price": 110.4,
+              "t_available": 1700010900000,
+              "t_extreme": 1700008740000
+            }
+          ],
+          "geometry": {
+            "band_hi": 111.22276785714287,
+            "band_lo": 109.57723214285714
+          },
+          "available_at": 1700010900000,
+          "valid_from": 1700012700000,
+          "status": "CANDIDATE_UNVALIDATED",
+          "validations": [],
+          "invalidations": [],
+          "provenance": {
+            "definition_basis": "TE-03 level_engine: livello emesso da un singolo swing; ref_type=BODY. Non e una coppia mgcore."
+          },
+          "why": "TE-03 level_engine: livello emesso da un singolo swing; ref_type=BODY. Non e una coppia mgcore.",
+          "native_state": "VISITED",
+          "open_definitions": [
+            "TE03_SEMANTIC_UNVERIFIED"
+          ],
+          "definition_state": "PARTIALLY_SOURCE_BACKED",
+          "confirmation": "NOT_VALIDATED",
+          "experimental": true,
+          "overlay": "H_BODY"
+        },
+        {
+          "record_type": "STRUCTURE",
+          "id": "DG|RESISTANCE_FALLING|H|1700008740000|112.000000|H|1700022240000|109.500000",
+          "type": "TE_DIAGONAL_WICK",
+          "source": "TE03",
+          "engine_version": "te03-3b5ef4e04c12",
+          "timeframe_ms": 900000,
+          "anchor_points": [
+            {
+              "bar_open": null,
+              "origin": "TE03_WICK",
+              "price": 112.0,
+              "t_available": 1700010900000,
+              "t_extreme": 1700008740000
+            },
+            {
+              "bar_open": null,
+              "origin": "TE03_WICK",
+              "price": 109.5,
+              "t_available": 1700024400000,
+              "t_extreme": 1700022240000
+            }
+          ],
+          "geometry": {
+            "p1": 112.0,
+            "p2": 109.5,
+            "slope_per_ms": -1.8518518518518518e-07,
+            "t1": 1700008740000,
+            "t2": 1700022240000
+          },
+          "available_at": 1700024400000,
+          "valid_from": 1700025300000,
+          "status": "CANDIDATE_UNVALIDATED",
+          "validations": [],
+          "invalidations": [],
+          "provenance": {
+            "definition_basis": "TE-03 geometry_engine: linea fra swing consecutivi, prezzi wick; famiglia BODY non implementata."
+          },
+          "why": "TE-03 geometry_engine: linea fra swing consecutivi, prezzi wick; famiglia BODY non implementata.",
+          "native_state": "BROKEN",
+          "open_definitions": [
+            "TE03_SEMANTIC_UNVERIFIED"
+          ],
+          "definition_state": "PARTIALLY_SOURCE_BACKED",
+          "confirmation": "NOT_VALIDATED",
+          "experimental": true,
+          "overlay": "D_WICK"
+        }
+      ]
+    }
+  ],
+  "output_kind": "COMPUTED_PRODUCER"
+}

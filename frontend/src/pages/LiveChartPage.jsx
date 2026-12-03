@@ -9,6 +9,7 @@ import { useVisiblePolling } from "@/lib/useVisiblePolling";
 import CoachLiveWidget from "@/components/CoachLiveWidget";
 import DataProvenanceBadge from "@/components/DataProvenanceBadge";
 import StructureComparison from "@/components/StructureComparison";
+import LabReplayControls from "@/components/LabReplayControls";
 import { useTheme } from "@/lib/theme";
 
 const TF_OPTIONS = ["M1", "M5", "M15", "M30", "H1", "H4", "D1", "W1", "MN1"];
@@ -816,6 +817,11 @@ export default function LiveChartPage({ embedded = false }) {
         gotoValue={gotoValue} setGotoValue={setGotoValue} onGoto={onGoto} mode={mode}
       />
       <DatasetStrip meta={meta} hasMore={hasMore} nBars={bars.length} />
+      <LabReplayControls meta={meta} tf={tf} onReload={() => loadInitial()} onHide={() => {
+        genRef.current += 1; abortAll(); barsRef.current = []; metaRef.current = null;
+        setBars([]); setMeta(null); setMarkers(EMPTY_MARKERS); setLastPrice(null);
+        setError({ kind: "REVALIDATION", text: "Rivalidazione sessione del laboratorio: dati oscurati." });
+      }} onFailure={() => setError({ kind: "REVALIDATION", text: "Transizione del laboratorio non confermata: dati oscurati, nessun fallback allo storico completo." })} />
       {gotoNote && (
         <div className={`shrink-0 px-3 py-1 text-[11px] font-mono border-b border-border ${gotoNote.kind === "error" ? "text-rose-600" : "text-amber-700"}`} data-testid="chart-goto-note" role="status">
           {gotoNote.text}
@@ -825,7 +831,7 @@ export default function LiveChartPage({ embedded = false }) {
       <div className="relative flex-1 min-h-0">
         <div ref={containerRef} className="absolute inset-x-0 top-0 bottom-1" data-testid="chart-canvas" />
         {/* CHART-GEOMETRY-01: strumenti geometrici manuali + memoria grafica persistente (non tocca dati, markers ne' guardia) */}
-        <StructureComparison key={`${source}|${symbol}|${meta?.dataset_version || "unverified"}`} chartRef={chartRef} seriesRef={candleSeriesRef} bars={bars} meta={meta} symbol={symbol} tf={tf} source={source} epoch={epoch} dark={theme === "dark"} />
+        <StructureComparison key={`${source}|${symbol}|${meta?.dataset_version || "unverified"}|${meta?.sid || ""}|${meta?.snapshot_generation || ""}`} chartRef={chartRef} seriesRef={candleSeriesRef} bars={bars} meta={meta} symbol={symbol} tf={tf} source={source} epoch={epoch} dark={theme === "dark"} />
 
         {hover && (
           <div className="absolute top-2 left-2 z-20 rounded-md bg-card/90 border border-border px-2 py-1 text-[11px] font-mono pointer-events-none" data-testid="chart-ohlc-readout">

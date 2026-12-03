@@ -3,6 +3,10 @@ import { createRoot } from "react-dom/client";
 import StructureComparison, { StructureOverlay } from "./StructureComparison";
 import { readStructureExport, structuresAt } from "@/lib/geometry/structureAdapter";
 import fixture from "@/lib/geometry/fixtures/mgcore_synthetic.json";
+import connected from "@/lib/geometry/fixtures/connected_synthetic_sample.json";
+import api from "@/lib/api";
+import LabReplayControls from "./LabReplayControls";
+jest.mock("@/lib/api", () => ({ __esModule: true, default: { get: jest.fn(), post: jest.fn() } }));
 jest.mock("./GeometryLayer", () => () => <div data-testid="existing-manual-layer" />);
 const clone = (x) => JSON.parse(JSON.stringify(x));
 const props = () => ({ meta: { dataset_id: fixture.dataset_id, dataset_version: fixture.dataset_version, clock_basis: "UTC" },
@@ -78,4 +82,61 @@ test("out-of-order imports: late A cannot overwrite a completed B import", async
  const te=clone(fixture);te.source="TE03";te.records.forEach(r=>{r.source="TE03";});
  await upload("Importa export",te);await act(async()=>resolve(JSON.stringify(fixture)));await flush();await cutoff(end);
  expect(host.textContent).toContain("TE03: 7 record importati");expect(host.textContent).not.toContain("MGCORE: 7 record importati");expect(buttons()).toHaveLength(7);
+});
+
+function connectedProps() {
+ const d=connected.batches[0];return {...props(),source:d.dataset_id,meta:{dataset_id:d.dataset_id,dataset_version:d.dataset_version,clock_basis:d.clock_basis,
+   recognizer_lab:true,lab_mode:"EXPLORE",cutoff:connected.state.cutoff,snapshot_generation:connected.state.generation},tf:"M15"};
+}
+test("connected producer call is explicit and atomically publishes all three sources", async()=>{
+ api.get.mockResolvedValue({data:connected});await render(connectedProps());
+ expect(buttons()).toHaveLength(0);await click(q('[data-testid="recognizer-calculate"]'));await flush();
+ expect(api.get.mock.calls.at(-1)[0]).toBe("/chart/lab/recognize?tf=M15");
+ expect(host.textContent).toContain("COMPUTED_PRODUCER");
+ expect(buttons()).toHaveLength(connected.batches.reduce((n,b)=>n+b.records.length,0));
+ expect(label("Cutoff overlay").disabled).toBe(true);
+});
+test("family filter hides explicitly without changing recognition counts", async()=>{
+ api.get.mockResolvedValue({data:connected});await render(connectedProps());await click(q('[data-testid="recognizer-calculate"]'));await flush();
+ const counts=q('[data-testid="recognizer-counts"]').textContent,n=buttons().length;
+ await click(label("Famiglia H_WICK"));expect(buttons().length).toBeLessThan(n);
+ expect(q('[data-testid="recognizer-counts"]').textContent).toBe(counts);
+});
+test("producer failure clears existing records and a populated inspector", async()=>{
+ api.get.mockResolvedValue({data:connected});await render(connectedProps());await click(q('[data-testid="recognizer-calculate"]'));await flush();
+ await click(buttons()[0]);expect(inspector()).not.toBeNull();api.get.mockRejectedValue(new Error("unavailable"));
+ await click(q('[data-testid="recognizer-calculate"]'));await flush();expect(buttons()).toHaveLength(0);expect(inspector()).toBeNull();
+ expect(host.textContent).toContain("UNAVAILABLE");
+});
+test("stale producer generation or partially bad batches publish nothing", async()=>{
+ const bad=clone(connected);bad.state.generation+=1;api.get.mockResolvedValue({data:bad});await render(connectedProps());
+ await click(q('[data-testid="recognizer-calculate"]'));await flush();expect(buttons()).toHaveLength(0);
+ const mixed=clone(connected);mixed.batches[1].records.push({id:"malformed"});api.get.mockResolvedValue({data:mixed});
+ await click(q('[data-testid="recognizer-calculate"]'));await flush();expect(buttons()).toHaveLength(0);
+});
+test("pending producer completion after replay session remount cannot publish old data", async()=>{
+ let resolve;const pending=new Promise(r=>{resolve=r;});api.get.mockReturnValue(pending);await render(connectedProps());
+ await click(q('[data-testid="recognizer-calculate"]'));const signal=api.get.mock.calls.at(-1)[1].signal;
+ await render({...connectedProps(),meta:{...connectedProps().meta,lab_mode:"REPLAY"}},"newReplay");
+ expect(signal.aborted).toBe(true);await act(async()=>resolve({data:connected}));await flush();
+ expect(buttons()).toHaveLength(0);expect(q('[data-testid="existing-manual-layer"]')).toBeNull();
+});
+test("switching replay authority masks existing data BEFORE waiting on HTTP", async()=>{
+ let resolve;const pending=new Promise(r=>{resolve=r;});const events=[];
+ api.post.mockImplementation(()=>{events.push("request");return pending;});
+ const onReload=jest.fn();
+ await act(async()=>root.render(<LabReplayControls meta={{recognizer_lab:true,lab_mode:"EXPLORE",start:100,cutoff:1000,snapshot_generation:1}} tf="M15" onHide={()=>events.push("masked")} onReload={onReload}/>));
+ await click(q('[data-testid="lab-new-replay"]'));expect(events).toEqual(["masked","request"]);expect(onReload).not.toHaveBeenCalled();
+ await act(async()=>resolve({data:{}}));expect(onReload).toHaveBeenCalledTimes(1);
+});
+test("failed replay transition never reloads full history as fallback", async()=>{
+ api.post.mockRejectedValue(new Error("503"));const onReload=jest.fn(),onFailure=jest.fn();
+ await act(async()=>root.render(<LabReplayControls meta={{recognizer_lab:true,lab_mode:"REPLAY",start:100,cutoff:1000,snapshot_generation:1}} tf="M15" onHide={()=>{}} onReload={onReload} onFailure={onFailure}/>));
+ await click(q('[data-testid="lab-advance"]'));await flush();expect(onReload).not.toHaveBeenCalled();expect(onFailure).toHaveBeenCalledTimes(1);
+});
+test("timeframe change aborts pending computed request and rejects the late old-TF result",async()=>{
+ let resolve;const pending=new Promise(r=>{resolve=r;});api.get.mockReturnValue(pending);await render(connectedProps());
+ await click(q('[data-testid="recognizer-calculate"]'));const signal=api.get.mock.calls.at(-1)[1].signal;
+ await render({...connectedProps(),tf:"H1"});expect(signal.aborted).toBe(true);
+ await act(async()=>resolve({data:connected}));await flush();expect(buttons()).toHaveLength(0);
 });
