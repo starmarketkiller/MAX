@@ -8,7 +8,7 @@ import api from "@/lib/api";
 import { useVisiblePolling } from "@/lib/useVisiblePolling";
 import CoachLiveWidget from "@/components/CoachLiveWidget";
 import DataProvenanceBadge from "@/components/DataProvenanceBadge";
-import GeometryLayer from "@/components/GeometryLayer";
+import StructureComparison from "@/components/StructureComparison";
 import { useTheme } from "@/lib/theme";
 
 const TF_OPTIONS = ["M1", "M5", "M15", "M30", "H1", "H4", "D1", "W1", "MN1"];
@@ -195,6 +195,7 @@ function ControlBar({ sources, source, setSource, symbol, setSymbol, tf, setTf, 
   const [openLayers, setOpenLayers] = useState(false);
   const cur = sources.find((s) => s.dataset_id === source);
   const aliases = cur?.symbol_aliases?.length ? cur.symbol_aliases : [symbol];
+  const synthetic = meta?.demo === true || /^SYNTHETIC/.test(meta?.feed_kind || "") || /^SYNTHETIC/.test(meta?.source || "");
   return (
     <div className="flex flex-wrap items-center gap-2 px-3 py-2 border-b border-border bg-card sticky top-0 z-30">
       <select
@@ -253,8 +254,8 @@ function ControlBar({ sources, source, setSource, symbol, setSymbol, tf, setTf, 
       )}
 
       <DataProvenanceBadge
-        source={meta?.source || "UNAVAILABLE"}
-        label={meta?.status === "AVAILABLE_OFFLINE" ? "REAL · HISTORICAL" : meta?.status || "UNAVAILABLE"}
+        source={synthetic ? "DEMO" : meta?.source || "UNAVAILABLE"}
+        label={synthetic ? "SYNTHETIC · TEST" : meta?.status === "AVAILABLE_OFFLINE" ? "REAL · HISTORICAL" : meta?.status || "UNAVAILABLE"}
         title={meta ? `Dataset ${meta.dataset_id || "-"} · ${meta.feed_kind || "-"}` : "Nessun dato"}
       />
 
@@ -824,7 +825,7 @@ export default function LiveChartPage({ embedded = false }) {
       <div className="relative flex-1 min-h-0">
         <div ref={containerRef} className="absolute inset-x-0 top-0 bottom-1" data-testid="chart-canvas" />
         {/* CHART-GEOMETRY-01: strumenti geometrici manuali + memoria grafica persistente (non tocca dati, markers ne' guardia) */}
-        <GeometryLayer chartRef={chartRef} seriesRef={candleSeriesRef} bars={bars} meta={meta} symbol={symbol} tf={tf} source={source} epoch={epoch} dark={theme === "dark"} />
+        <StructureComparison key={`${source}|${symbol}|${meta?.dataset_version || "unverified"}`} chartRef={chartRef} seriesRef={candleSeriesRef} bars={bars} meta={meta} symbol={symbol} tf={tf} source={source} epoch={epoch} dark={theme === "dark"} />
 
         {hover && (
           <div className="absolute top-2 left-2 z-20 rounded-md bg-card/90 border border-border px-2 py-1 text-[11px] font-mono pointer-events-none" data-testid="chart-ohlc-readout">

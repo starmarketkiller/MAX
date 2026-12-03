@@ -108,6 +108,13 @@ test("le barre PARTIAL non sono disegnate come complete", () => {
   expect(gap.borderColor).toBe("#f59e0b");
 });
 
+test("synthetic metadata never inherits the REAL HISTORICAL badge", async () => {
+  route({ ohlc: () => ({ data: envelope({ demo: true, feed_kind: "SYNTHETIC_TEST_FIXTURE", source: "SYNTHETIC_DATA" }) }) });
+  await mount();
+  expect(container.querySelector('[data-testid="provenance-demo"]').textContent).toBe("SYNTHETIC · TEST");
+  expect(container.textContent).not.toContain("REAL · HISTORICAL");
+});
+
 test("stato UNAVAILABLE: messaggio esplicito, nessuna candela, nessun fallback sintetico", async () => {
   route({ ohlc: () => ({ data: { status: "UNAVAILABLE", reason: "SOURCE_UNREACHABLE", detail: "STORE_UNREACHABLE", bars: [] } }) });
   await mount();
