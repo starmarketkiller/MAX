@@ -32,7 +32,7 @@ _EXPORT_SCHEMA = json.loads((_ROOT / "NEXUS_JV07_LOCAL_CHAT" / "JARVIS_STATUS_EX
 _RECEIPT_SCHEMA = json.loads((_ROOT / "NEXUS_JV07_LOCAL_CHAT" / "JARVIS_STATUS_READ_RECEIPT_V1.schema.json").read_text(encoding="utf-8"))
 _PATH = "/v1/jarvis/status"
 _MAX_BYTES = 8192
-FIX_VERSION = "READONLY-STATUS-FIX-01"
+FIX_VERSION = "READONLY-STATUS-FIX-02"
 CONTRACT_DEADLINE_S = 5.0
 AUTHORIZED_HOST = "127.0.0.1"
 FORBIDDEN_PORTS = frozenset({8765, 8766})
@@ -369,30 +369,64 @@ def _arm(conn: http.client.HTTPConnection, deadline: float) -> None:
         conn.sock.settimeout(left)
 
 
-def _read_bounded(response: http.client.HTTPResponse, conn: http.client.HTTPConnection, deadline: float) -> bytes:
-    """Read one byte at a time so a slow trickle cannot renew the deadline."""
-    chunks = []
-    total = 0
-    raw = getattr(getattr(response, "fp", None), "raw", None)
-    body_socket = getattr(raw, "_sock", None)
-    while total < _MAX_BYTES:
+def _recv_until(sock: socket.socket, deadline: float, limit: int, terminator: bytes | None) -> bytes:
+    """Read one byte at a time under the original monotonic deadline.
+
+    The socket timeout is always the time still left. A fragment that arrives
+    before that instant does not open a new inactivity budget.
+    """
+    data = bytearray()
+    while len(data) < limit:
         if time.monotonic() >= deadline:
             raise TimeoutError("DEADLINE")
-        left = _remaining(deadline)
-        conn.timeout = left
-        if conn.sock is not None:
-            conn.sock.settimeout(left)
-        if body_socket is not None:
-            body_socket.settimeout(left)
+        sock.settimeout(_remaining(deadline))
         try:
-            block = response.read(1)
+            block = sock.recv(1)
         except (TimeoutError, socket.timeout) as exc:
             raise TimeoutError("DEADLINE") from exc
         if not block:
             break
-        chunks.append(block)
-        total += 1
-    return b"".join(chunks)
+        data += block
+        if terminator is not None and data.endswith(terminator):
+            break
+    return bytes(data)
+
+
+def _response_from_socket(sock: socket.socket, deadline: float) -> tuple[int, bytes]:
+    raw_headers = _recv_until(sock, deadline, _MAX_BYTES, b"\r\n\r\n")
+    if b"\r\n\r\n" not in raw_headers:
+        if time.monotonic() >= deadline:
+            raise TimeoutError("DEADLINE")
+        raise http.client.HTTPException("HEADERS")
+    if time.monotonic() >= deadline:
+        raise TimeoutError("DEADLINE")
+    head = raw_headers.split(b"\r\n\r\n", 1)[0].decode("iso-8859-1", "replace")
+    lines = head.split("\r\n")
+    parts = lines[0].split(" ", 2)
+    if len(parts) < 2 or not parts[1].isdigit():
+        raise http.client.HTTPException("STATUS")
+    status = int(parts[1])
+    if status in _REDIRECTS:
+        raise DestinationRejected()
+    headers = {}
+    for line in lines[1:]:
+        if ":" not in line:
+            continue
+        name, value = line.split(":", 1)
+        headers[name.strip().lower()] = value.strip()
+    if "content-length" in headers:
+        try:
+            length = int(headers["content-length"])
+        except ValueError as exc:
+            raise http.client.HTTPException("LENGTH") from exc
+        if length < 0:
+            raise http.client.HTTPException("LENGTH")
+        length = min(length, _MAX_BYTES)
+    else:
+        length = _MAX_BYTES
+    if time.monotonic() >= deadline:
+        raise TimeoutError("DEADLINE")
+    return status, _recv_until(sock, deadline, length, None)
 
 
 def _mark(exc: BaseException, sent: bool) -> None:
@@ -405,7 +439,6 @@ def _mark(exc: BaseException, sent: bool) -> None:
 def _exchange(port: int, token: str, deadline: float) -> tuple[int, bytes]:
     """One direct connection. Proxies and redirects are not used."""
     conn = http.client.HTTPConnection(AUTHORIZED_HOST, port, timeout=_remaining(deadline))
-    response = None
     sent = False
     try:
         conn.connect()
@@ -419,11 +452,9 @@ def _exchange(port: int, token: str, deadline: float) -> tuple[int, bytes]:
             },
         )
         sent = True
-        _arm(conn, deadline)
-        response = conn.getresponse()
-        if response.status in _REDIRECTS:
-            raise DestinationRejected()
-        return response.status, _read_bounded(response, conn, deadline)
+        if conn.sock is None:
+            raise http.client.HTTPException("SOCKET")
+        return _response_from_socket(conn.sock, deadline)
     except DestinationRejected:
         raise
     except TimeoutError as exc:
@@ -434,8 +465,6 @@ def _exchange(port: int, token: str, deadline: float) -> tuple[int, bytes]:
         _mark(exc, sent)
         raise
     finally:
-        if response is not None:
-            response.close()
         conn.close()
 
 
