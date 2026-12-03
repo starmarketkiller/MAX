@@ -34,7 +34,12 @@ def format_status(packet: dict) -> str:
         if subject == "local_gateway":
             reachable = fact.get("reachable")
             ollama = fact.get("ollama_reachable")
-            lines.append("Gateway locale: " + ("raggiungibile." if reachable else "non raggiungibile."))
+            if reachable is True:
+                lines.append("Gateway locale: raggiungibile.")
+            elif reachable is False:
+                lines.append("Gateway locale: non raggiungibile.")
+            else:
+                lines.append("Gateway locale: UNKNOWN.")
             if ollama is True:
                 lines.append("Ollama: raggiungibile.")
             elif ollama is False:
