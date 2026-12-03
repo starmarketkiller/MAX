@@ -7,6 +7,7 @@ MetaTrader.
 from __future__ import annotations
 
 import json
+import socket
 import subprocess
 import threading
 import time
@@ -91,7 +92,7 @@ def running(config):
         host, port = server.server_address
         assert host == "127.0.0.1"
         assert port != 8765
-        yield f"http://{host}:{port}/v1/jarvis/status"
+        yield f"http://{host}:{port}/v1/jarvis/status", port
     finally:
         server.shutdown()
         server.server_close()
@@ -194,8 +195,8 @@ def test_injected_clock_is_the_only_expiry_clock(tmp_path):
         health_probe=lambda _timeout: {"reachable": True, "ollama_reachable": True},
         now=lambda: frozen,
     )
-    with running(config) as url:
-        result = fetch_status(url, token, timeout=5)
+    with running(config) as (url, port):
+        result = fetch_status(url, token, authorized_port=port, timeout=5)
     assert result["http_status"] == 200
     assert result["receipt"]["outcome"] == "OK"
     assert result["receipt"]["grant"]["state"] == "VALID"
@@ -224,8 +225,8 @@ def test_loopback_reads_are_scoped_and_leave_no_side_effects(tmp_path):
         source_timeout_s=2,
         overall_timeout_s=5,
     )
-    with running(config) as url:
-        result = fetch_status(url, token, timeout=5)
+    with running(config) as (url, port):
+        result = fetch_status(url, token, authorized_port=port, timeout=5)
         assert result["transport"] == "OK"
         assert result["http_status"] == 200
         assert result["retries"] == 0
@@ -240,7 +241,7 @@ def test_loopback_reads_are_scoped_and_leave_no_side_effects(tmp_path):
         assert SECRET not in json.dumps(receipt)
         assert token not in json.dumps(receipt)
         assert "ClaudeWork" not in json.dumps(receipt)
-        denied = fetch_status(url, "different-chat-token", timeout=5)
+        denied = fetch_status(url, "different-chat-token", authorized_port=port, timeout=5)
         assert denied["http_status"] == 401
         assert denied["receipt"]["outcome"] == "AUTHORIZATION_DENIED"
         query = urllib.request.Request(url + "?path=C:/secret", method="GET",
@@ -286,8 +287,8 @@ def test_degraded_revoked_expired_stale_and_unreachable(tmp_path):
         health_probe=lambda _timeout: {"reachable": False, "ollama_reachable": None},
         now=lambda: NOW,
     )
-    with running(degraded) as url:
-        result = fetch_status(url, token, timeout=5)
+    with running(degraded) as (url, port):
+        result = fetch_status(url, token, authorized_port=port, timeout=5)
         assert result["http_status"] == 200
         receipt = result["receipt"]
         assert receipt["outcome"] == "DEGRADED"
@@ -299,8 +300,8 @@ def test_degraded_revoked_expired_stale_and_unreachable(tmp_path):
         root=root, grants={token: status_grant(revoked=True)}, now=lambda: NOW,
         health_probe=lambda _timeout: (_ for _ in ()).throw(AssertionError("read after revoke")),
     )
-    with running(revoked) as url:
-        result = fetch_status(url, token, timeout=5)
+    with running(revoked) as (url, port):
+        result = fetch_status(url, token, authorized_port=port, timeout=5)
         assert result["http_status"] == 403
         assert result["receipt"]["outcome"] == "GRANT_REVOKED"
         assert result["receipt"]["export"] is None
@@ -308,8 +309,8 @@ def test_degraded_revoked_expired_stale_and_unreachable(tmp_path):
         root=root, grants={token: status_grant(expires=NOW - timedelta(seconds=5))}, now=lambda: NOW,
         health_probe=lambda _timeout: (_ for _ in ()).throw(AssertionError("read after expiry")),
     )
-    with running(expired) as url:
-        result = fetch_status(url, token, timeout=5)
+    with running(expired) as (url, port):
+        result = fetch_status(url, token, authorized_port=port, timeout=5)
         assert result["http_status"] == 403
         assert result["receipt"]["outcome"] == "GRANT_EXPIRED"
     scoped = ReadonlyStatusConfig(
@@ -318,13 +319,13 @@ def test_degraded_revoked_expired_stale_and_unreachable(tmp_path):
         now=lambda: NOW,
         health_probe=lambda _timeout: (_ for _ in ()).throw(AssertionError("mission scope read")),
     )
-    with running(scoped) as url:
-        result = fetch_status(url, token, timeout=5)
+    with running(scoped) as (url, port):
+        result = fetch_status(url, token, authorized_port=port, timeout=5)
         assert result["http_status"] == 403
         assert result["receipt"]["outcome"] == "SCOPE_REJECTED"
     absent = ReadonlyStatusConfig(root=root, grants={token: status_grant()}, health_probe=None, now=lambda: NOW)
-    with running(absent) as url:
-        result = fetch_status(url, token, timeout=5)
+    with running(absent) as (url, port):
+        result = fetch_status(url, token, authorized_port=port, timeout=5)
         assert result["receipt"]["outcome"] == "DEGRADED"
         states = {item["subject"]: item["state"] for item in result["receipt"]["observations"]}
         assert states["gateway.reachable"] == "SOURCE_ABSENT"
@@ -334,8 +335,8 @@ def test_degraded_revoked_expired_stale_and_unreachable(tmp_path):
         generated_at=NOW - timedelta(hours=2),
         health_probe=lambda _timeout: {"reachable": True, "ollama_reachable": False},
     )
-    with running(stale) as url:
-        result = fetch_status(url, token, timeout=5)
+    with running(stale) as (url, port):
+        result = fetch_status(url, token, authorized_port=port, timeout=5)
         assert result["receipt"]["snapshot"]["state"] == "SOURCE_STALE"
         assert result["receipt"]["grant"]["state"] == "VALID"
         assert result["receipt"]["outcome"] == "DEGRADED"
@@ -344,16 +345,24 @@ def test_degraded_revoked_expired_stale_and_unreachable(tmp_path):
         health_probe=lambda _timeout: {"reachable": True, "ollama_reachable": True},
         export_fn=lambda *args, **kwargs: {"schema": "BROKEN"},
     )
-    with running(incompatible) as url:
-        result = fetch_status(url, token, timeout=5)
+    with running(incompatible) as (url, port):
+        result = fetch_status(url, token, authorized_port=port, timeout=5)
         assert result["http_status"] == 422
         assert result["receipt"]["outcome"] == "INCOMPATIBLE"
         assert result["receipt"]["export"] is None
-    closed = fetch_status("http://127.0.0.1:9/v1/jarvis/status", token, timeout=2)
-    assert closed["transport"] == "TRANSPORT_ERROR"
+    closed_socket = socket.socket()
+    closed_socket.bind(("127.0.0.1", 0))
+    closed_port = closed_socket.getsockname()[1]
+    closed_socket.close()
+    closed = fetch_status(
+        f"http://127.0.0.1:{closed_port}/v1/jarvis/status", token,
+        authorized_port=closed_port, timeout=2,
+    )
+    assert closed["transport"] in {"TRANSPORT_ERROR", "TIMEOUT"}
     assert closed["http_status"] is None
     assert closed["retries"] == 0
-    assert closed["receipt"]["outcome"] == "TRANSPORT_ERROR"
+    assert closed["token_transmitted"] is False
+    assert closed["receipt"]["outcome"] == closed["transport"]
     assert peer_allowed("10.0.0.8") is False
     with pytest.raises(RuntimeError, match="LOOPBACK_ONLY"):
         serve_readonly(degraded, 8765)
@@ -377,11 +386,11 @@ def test_timeout_makes_one_attempt(tmp_path):
         root=root, grants={token: status_grant()}, health_probe=probe, now=lambda: NOW,
         source_timeout_s=2, overall_timeout_s=3,
     )
-    with running(config) as url:
+    with running(config) as (url, port):
         holder = {}
 
         def client():
-            holder["result"] = fetch_status(url, token, timeout=8)
+            holder["result"] = fetch_status(url, token, authorized_port=port, timeout=5)
 
         thread = threading.Thread(target=client)
         thread.start()

@@ -8,8 +8,12 @@ ledger path for a test perimeter.
 from __future__ import annotations
 
 import hmac
+import http.client
 import json
+import socket
 import threading
+import time
+import urllib.parse
 import uuid
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
@@ -28,6 +32,11 @@ _EXPORT_SCHEMA = json.loads((_ROOT / "NEXUS_JV07_LOCAL_CHAT" / "JARVIS_STATUS_EX
 _RECEIPT_SCHEMA = json.loads((_ROOT / "NEXUS_JV07_LOCAL_CHAT" / "JARVIS_STATUS_READ_RECEIPT_V1.schema.json").read_text(encoding="utf-8"))
 _PATH = "/v1/jarvis/status"
 _MAX_BYTES = 8192
+FIX_VERSION = "READONLY-STATUS-FIX-01"
+CONTRACT_DEADLINE_S = 5.0
+AUTHORIZED_HOST = "127.0.0.1"
+FORBIDDEN_PORTS = frozenset({8765, 8766})
+_REDIRECTS = frozenset({301, 302, 303, 307, 308})
 _HTTP = {
     "OK": 200,
     "DEGRADED": 200,
@@ -123,10 +132,24 @@ def _fit(receipt: dict) -> dict:
     return receipt
 
 
-def project_status(config: ReadonlyStatusConfig, grant: ReadGrant, request_id: str) -> dict:
+def _timeout_receipt(grant: ReadGrant, request_id: str) -> dict:
+    receipt = denied_receipt(
+        request_id=request_id, outcome="TIMEOUT", identity=grant.caller_id,
+        grant_state="VALID",
+        expires_at=grant.expires_at.isoformat(timespec="seconds") if grant.expires_at else None,
+    )
+    receipt["observations"] = [{
+        "subject": "request", "state": "UNKNOWN", "value": None,
+        "source": "loopback", "verification": "verified",
+    }]
+    return receipt
+
+
+def project_status(config: ReadonlyStatusConfig, grant: ReadGrant, request_id: str, deadline: float | None = None) -> dict:
     current = _clock(config)
     generated = config.generated_at.astimezone(timezone.utc) if config.generated_at else current
-    deadline = __import__("time").monotonic() + config.overall_timeout_s
+    if deadline is None:
+        deadline = time.monotonic() + min(float(config.overall_timeout_s), CONTRACT_DEADLINE_S)
     holder: dict = {}
 
     def work():
@@ -143,28 +166,28 @@ def project_status(config: ReadonlyStatusConfig, grant: ReadGrant, request_id: s
         except BaseException as exc:  # noqa: BLE001 - the request boundary classifies it
             holder["error"] = exc
 
+    remaining = deadline - time.monotonic()
+    if remaining <= 0:
+        config.reads.append(1)
+        return _timeout_receipt(grant, request_id)
     worker = threading.Thread(target=work, daemon=True)
     worker.start()
-    worker.join(config.overall_timeout_s)
+    worker.join(remaining)
     config.reads.append(1)
-    if worker.is_alive() or (holder.get("error") and getattr(holder["error"], "args", None) and holder["error"].args[0] == "DEADLINE"):
-        receipt = denied_receipt(
-            request_id=request_id, outcome="TIMEOUT", identity=grant.caller_id,
-            grant_state="VALID",
-            expires_at=grant.expires_at.isoformat(timespec="seconds") if grant.expires_at else None,
-        )
-        receipt["observations"] = [{
-            "subject": "request", "state": "UNKNOWN", "value": None,
-            "source": "loopback", "verification": "verified",
-        }]
-        return receipt
+    if (time.monotonic() >= deadline or worker.is_alive()
+            or (holder.get("error") and getattr(holder["error"], "args", None) and holder["error"].args[0] == "DEADLINE")):
+        return _timeout_receipt(grant, request_id)
     if "error" in holder:
         raise holder["error"]
     receipt = build_receipt(
         holder["packet"], grant, request_id=request_id, generated_at=generated, now=current,
         schema=_EXPORT_SCHEMA, export_fn=config.export_fn or status_export,
     )
+    if time.monotonic() >= deadline:
+        return _timeout_receipt(grant, request_id)
     jsonschema.validate(receipt, _RECEIPT_SCHEMA)
+    if time.monotonic() >= deadline:
+        return _timeout_receipt(grant, request_id)
     return receipt
 
 
@@ -190,6 +213,7 @@ def make_handler(config: ReadonlyStatusConfig):
             self.send_header("Content-Length", str(len(raw)))
             self.send_header("Cache-Control", "no-store")
             self.send_header("X-Request-Id", receipt["request_id"])
+            self.close_connection = True
             self.end_headers()
             self.wfile.write(raw)
 
@@ -228,6 +252,7 @@ def make_handler(config: ReadonlyStatusConfig):
 
         def _dispatch(self, method: str):
             request_id = uuid.uuid4().hex
+            deadline = time.monotonic() + min(float(config.overall_timeout_s), CONTRACT_DEADLINE_S)
             if not peer_allowed(self.client_address[0]):
                 self._malformed(request_id)
                 return
@@ -264,7 +289,10 @@ def make_handler(config: ReadonlyStatusConfig):
                 ))
                 return
             try:
-                receipt = project_status(config, grant, request_id)
+                if time.monotonic() >= deadline:
+                    self._finish(_timeout_receipt(grant, request_id))
+                    return
+                receipt = project_status(config, grant, request_id, deadline)
             except PermissionError as exc:
                 code = str(exc)
                 self._finish(denied_receipt(
@@ -296,28 +324,192 @@ def serve_readonly(config: ReadonlyStatusConfig, port: int = 0) -> ThreadingHTTP
     return server
 
 
-def fetch_status(url: str, token: str, timeout: float = 5.0) -> dict:
-    """One GET. A closed socket is a client-side transport error, not a server receipt."""
-    import urllib.error
-    import urllib.request
-    request = urllib.request.Request(url, method="GET", headers={"Authorization": f"Bearer {token}"})
+class DestinationRejected(Exception):
+    """The token was not attached to a request."""
+
+
+def validate_destination(url: str, authorized_port: int) -> str:
+    """Return the one canonical loopback URL, or reject before any socket exists.
+
+    The authorized destination is exactly
+    ``http://127.0.0.1:<authorized_port>/v1/jarvis/status``.
+    """
+    if isinstance(authorized_port, bool) or not isinstance(authorized_port, int):
+        raise DestinationRejected()
+    if authorized_port < 1 or authorized_port > 65535 or authorized_port in FORBIDDEN_PORTS:
+        raise DestinationRejected()
+    if not isinstance(url, str) or not url or url != url.strip():
+        raise DestinationRejected()
+    if any(character in url for character in " \t\r\n\\@#?%"):
+        raise DestinationRejected()
+    parts = urllib.parse.urlsplit(url)
+    canonical = f"http://{AUTHORIZED_HOST}:{authorized_port}{_PATH}"
+    if parts.scheme != "http" or parts.username is not None or parts.password is not None:
+        raise DestinationRejected()
+    if parts.hostname != AUTHORIZED_HOST or parts.netloc != f"{AUTHORIZED_HOST}:{authorized_port}":
+        raise DestinationRejected()
+    if parts.port != authorized_port or parts.path != _PATH or parts.query or parts.fragment:
+        raise DestinationRejected()
+    if url != canonical:
+        raise DestinationRejected()
+    return canonical
+
+
+def _remaining(deadline: float) -> float:
+    left = deadline - time.monotonic()
+    if left <= 0:
+        raise TimeoutError("DEADLINE")
+    return left
+
+
+def _arm(conn: http.client.HTTPConnection, deadline: float) -> None:
+    left = _remaining(deadline)
+    conn.timeout = left
+    if conn.sock is not None:
+        conn.sock.settimeout(left)
+
+
+def _read_bounded(response: http.client.HTTPResponse, conn: http.client.HTTPConnection, deadline: float) -> bytes:
+    """Read one byte at a time so a slow trickle cannot renew the deadline."""
+    chunks = []
+    total = 0
+    raw = getattr(getattr(response, "fp", None), "raw", None)
+    body_socket = getattr(raw, "_sock", None)
+    while total < _MAX_BYTES:
+        if time.monotonic() >= deadline:
+            raise TimeoutError("DEADLINE")
+        left = _remaining(deadline)
+        conn.timeout = left
+        if conn.sock is not None:
+            conn.sock.settimeout(left)
+        if body_socket is not None:
+            body_socket.settimeout(left)
+        try:
+            block = response.read(1)
+        except (TimeoutError, socket.timeout) as exc:
+            raise TimeoutError("DEADLINE") from exc
+        if not block:
+            break
+        chunks.append(block)
+        total += 1
+    return b"".join(chunks)
+
+
+def _mark(exc: BaseException, sent: bool) -> None:
     try:
-        with urllib.request.urlopen(request, timeout=timeout) as response:
-            body = json.loads(response.read().decode("utf-8"))
-            return {"transport": "OK", "http_status": response.status, "receipt": body, "retries": 0}
-    except urllib.error.HTTPError as exc:
-        body = json.loads(exc.read().decode("utf-8"))
-        return {"transport": "OK", "http_status": exc.code, "receipt": body, "retries": 0}
-    except (urllib.error.URLError, TimeoutError, OSError):
-        return {
-            "transport": "TRANSPORT_ERROR",
-            "http_status": None,
-            "retries": 0,
-            "receipt": denied_receipt(
-                request_id=uuid.uuid4().hex, outcome="TRANSPORT_ERROR",
-                identity="unauthenticated", grant_state="ABSENT",
-            ) | {"observations": [{
-                "subject": "request", "state": "TRANSPORT_ERROR", "value": None,
-                "source": "client", "verification": "verified",
-            }]},
-        }
+        exc.token_transmitted = sent  # type: ignore[attr-defined]
+    except Exception:
+        return
+
+
+def _exchange(port: int, token: str, deadline: float) -> tuple[int, bytes]:
+    """One direct connection. Proxies and redirects are not used."""
+    conn = http.client.HTTPConnection(AUTHORIZED_HOST, port, timeout=_remaining(deadline))
+    response = None
+    sent = False
+    try:
+        conn.connect()
+        _arm(conn, deadline)
+        conn.request(
+            "GET", _PATH,
+            headers={
+                "Authorization": f"Bearer {token}",
+                "Accept": "application/json",
+                "Connection": "close",
+            },
+        )
+        sent = True
+        _arm(conn, deadline)
+        response = conn.getresponse()
+        if response.status in _REDIRECTS:
+            raise DestinationRejected()
+        return response.status, _read_bounded(response, conn, deadline)
+    except DestinationRejected:
+        raise
+    except TimeoutError as exc:
+        marked = TimeoutError("DEADLINE")
+        _mark(marked, sent)
+        raise marked from exc
+    except (OSError, http.client.HTTPException) as exc:
+        _mark(exc, sent)
+        raise
+    finally:
+        if response is not None:
+            response.close()
+        conn.close()
+
+
+def _client_stop(transport: str, outcome: str) -> dict:
+    receipt = None
+    if outcome in {"TRANSPORT_ERROR", "TIMEOUT"}:
+        receipt = denied_receipt(
+            request_id=uuid.uuid4().hex, outcome=outcome,
+            identity="unauthenticated", grant_state="ABSENT",
+        )
+        receipt["observations"] = [{
+            "subject": "request",
+            "state": "TRANSPORT_ERROR" if outcome == "TRANSPORT_ERROR" else "UNKNOWN",
+            "value": None,
+            "source": "client",
+            "verification": "verified",
+        }]
+    return {
+        "transport": transport,
+        "http_status": None,
+        "receipt": receipt,
+        "retries": 0,
+        "redirect_followed": False,
+        "token_transmitted": False,
+        "fix_version": FIX_VERSION,
+    }
+
+
+def fetch_status(url: str, token: str, *, authorized_port: int, timeout: float = CONTRACT_DEADLINE_S,
+                 _transmit=None) -> dict:
+    """One GET to the explicitly authorized loopback URL.
+
+    The destination is checked before the token is attached. The whole
+    exchange shares one monotonic deadline of at most five seconds.
+    """
+    budget = CONTRACT_DEADLINE_S if not isinstance(timeout, (int, float)) or isinstance(timeout, bool) else timeout
+    if budget <= 0 or budget > CONTRACT_DEADLINE_S:
+        budget = CONTRACT_DEADLINE_S
+    deadline = time.monotonic() + budget
+    try:
+        validate_destination(url, authorized_port)
+    except DestinationRejected:
+        return _client_stop("DESTINATION_REJECTED", "DESTINATION_REJECTED")
+    transmit = _transmit or _exchange
+    try:
+        status, body = transmit(authorized_port, token, deadline)
+    except DestinationRejected:
+        stopped = _client_stop("DESTINATION_REJECTED", "DESTINATION_REJECTED")
+        stopped["token_transmitted"] = True
+        return stopped
+    except TimeoutError as exc:
+        stopped = _client_stop("TIMEOUT", "TIMEOUT")
+        stopped["token_transmitted"] = bool(getattr(exc, "token_transmitted", False))
+        return stopped
+    except (OSError, http.client.HTTPException) as exc:
+        stopped = _client_stop("TRANSPORT_ERROR", "TRANSPORT_ERROR")
+        stopped["token_transmitted"] = bool(getattr(exc, "token_transmitted", False))
+        return stopped
+    if time.monotonic() >= deadline:
+        stopped = _client_stop("TIMEOUT", "TIMEOUT")
+        stopped["token_transmitted"] = True
+        return stopped
+    try:
+        receipt = json.loads(body.decode("utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError):
+        stopped = _client_stop("TRANSPORT_ERROR", "TRANSPORT_ERROR")
+        stopped["token_transmitted"] = True
+        return stopped
+    return {
+        "transport": "OK",
+        "http_status": status,
+        "receipt": receipt,
+        "retries": 0,
+        "redirect_followed": False,
+        "token_transmitted": True,
+        "fix_version": FIX_VERSION,
+    }
