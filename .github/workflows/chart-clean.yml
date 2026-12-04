@@ -36,6 +36,7 @@ jobs:
             -e "NEXUS_GIT_SHA=$GITHUB_SHA" nexus-chart:isolated >/dev/null
           docker exec -i "$cname" python - <<'PY'
           import json, os, re, time, urllib.request, urllib.error
+          from pathlib import Path
           def request(path, headers=None, obj=None):
               req=urllib.request.Request('http://127.0.0.1:8001'+path, headers=headers or {}, data=json.dumps(obj).encode() if obj is not None else None)
               try:
