@@ -1,0 +1,80 @@
+name: Chart-only Docker isolated gate
+on:
+  push:
+    branches: [vegeta/chart-clean-01]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+      - name: Verify the exact context before starting Docker
+        run: python3 verify_context.py
+      - name: Build exact release context
+        run: docker build --pull --iidfile /tmp/nexus-chart-image.iid -f context/Dockerfile -t nexus-chart:isolated context
+      - name: Smoke without network on a disposable disk
+        shell: bash
+        run: |
+          set -euo pipefail
+          tmpvol="nexus-chart-${GITHUB_RUN_ID}"
+          cname="nexus-chart-${GITHUB_RUN_ID}"
+          trap 'docker rm -f "$cname" >/dev/null 2>&1 || true; docker volume rm "$tmpvol" >/dev/null 2>&1 || true' EXIT
+          docker volume create "$tmpvol" >/dev/null
+          export NEXUS_BRIDGE_TOKEN="$(openssl rand -hex 32)"
+          export NEXUS_JWT_SECRET="$(openssl rand -hex 32)"
+          export NEXUS_ADMIN_PASSWORD="$(openssl rand -hex 32)"
+          docker run -d --name "$cname" --network none --memory 512m \
+            -v "$tmpvol:/data" -e NEXUS_BRIDGE_TOKEN -e NEXUS_JWT_SECRET -e NEXUS_ADMIN_PASSWORD \
+            -e NEXUS_ENV=PAPER -e NEXUS_LICENSE_MODE=strict -e NEXUS_JWT_HOURS=1 \
+            -e NEXUS_ADMIN_USER=chart-ci@fixture.invalid -e NEXUS_QUEUE_DISPATCHER_ENABLED=false \
+            -e NEXUS_AUTO_MIGRATE=true \
+            -e "NEXUS_GIT_SHA=$GITHUB_SHA" nexus-chart:isolated >/dev/null
+          docker exec -i "$cname" python - <<'PY'
+          import json, os, re, time, urllib.request, urllib.error
+          def request(path, headers=None, obj=None):
+              req=urllib.request.Request('http://127.0.0.1:8001'+path, headers=headers or {}, data=json.dumps(obj).encode() if obj is not None else None)
+              try:
+                  with urllib.request.urlopen(req,timeout=2) as res:
+                      return res.status,res.headers,res.read()
+              except urllib.error.HTTPError as ex:
+                  return ex.code,ex.headers,ex.read()
+          for _ in range(40):
+              try:
+                  code,_,body=request('/api/ready')
+                  if code==200 and json.loads(body)['ok']:
+                      break
+              except (OSError,ValueError):
+                  pass
+              time.sleep(1)
+          else:
+              raise SystemExit('readiness failed')
+          workers=[]
+          for proc in Path('/proc').iterdir():
+              if not proc.name.isdigit():
+                  continue
+              try:
+                  args=(proc/'cmdline').read_bytes().split(b'\x00')
+                  if any(a.rsplit(b'/',1)[-1]==b'uvicorn' for a in args[:2]):
+                      workers.append((proc/'status').read_text())
+              except (OSError,ValueError):
+                  continue
+          assert workers and all(re.search(r'^Uid:\s+10001\s',s,re.M) for s in workers)
+          assert request('/api/chart/sources')[0]==401
+          status,hdr,_=request('/api/auth/login',{'Content-Type':'application/json'},{'email':os.environ['NEXUS_ADMIN_USER'],'password':os.environ['NEXUS_ADMIN_PASSWORD']})
+          assert status==200
+          cookie=next(v.split(';',1)[0] for v in hdr.get_all('Set-Cookie') if v.startswith('nexus_session='))
+          h={'Cookie':cookie}
+          a,heads,src=request('/api/chart/sources',h)
+          assert a==200 and 'no-store' in heads.get('Cache-Control','') and json.loads(src)['status']=='UNAVAILABLE'
+          a,_,marks=request('/api/chart/markers',h)
+          assert a==200 and json.loads(marks)['provenance']=='DISABLED_RESEARCH_ONLY'
+          assert request('/app/',h)[0]==200
+          print('Readiness, uid worker, login, Chart and /app/ passed (no real data)')
+          PY
+          cat /tmp/nexus-chart-image.iid
+
