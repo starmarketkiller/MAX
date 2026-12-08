@@ -170,9 +170,24 @@ def build_prompt(template_id, task_record, *, project_root):
             continue
     rework = (task_record.get("action_params") or {}).get("rework_instructions")
     prefix = f"{rework}\n\n" if rework else ""
+    lines = _constraint_lines(task_record)
+    rendered = "\n".join(f"- {item}" for item in lines) if lines else "- nessuno"
     return (prefix + template.instructions +
-           f"\n\nOBIETTIVO: {manifest['objective']}\n\n" +
+           f"\n\nOBIETTIVO: {manifest['objective']}\n\n"
+           f"VINCOLI:\n{rendered}\n\n" +
            "\n\n".join(blocks))
+
+
+def _constraint_lines(task_record):
+    """Constraints that must survive from the manifest into the prompt."""
+    manifest = task_record.get("manifest") or {}
+    params = task_record.get("action_params") or {}
+    lines = [str(item) for item in (params.get("constraints") or []) if str(item).strip()]
+    for item in manifest.get("files_forbidden") or []:
+        lines.append(f"file vietato: {item}")
+    if manifest.get("premium_allowed") is False:
+        lines.append("premium non autorizzato")
+    return lines
 
 
 BOUNDED_OUTPUT_PREFIX = "ministral_bounded_output_v1:"
