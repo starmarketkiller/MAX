@@ -18,6 +18,18 @@ from agents import backtest_analyst as ba  # noqa: E402
 
 FAKE_KEY = "sk-test-fake-key-123456"
 
+import functools  # noqa: E402
+import pytest  # noqa: E402
+
+# MASTER-UNIFICATION-01: il Backtest Analyst e' disabilitato di default e richiede autorizzazioni esplicite per richiesta.
+# Questi test coprono il contratto di output con client mockato: abilitazione e autorizzazioni sono parte del setup.
+_analyze = functools.partial(ba.analyze, authorize_transmission=True, authorize_spend=True)
+
+
+@pytest.fixture(autouse=True)
+def _analyst_enabled(monkeypatch):
+    monkeypatch.setenv("NEXUS_BACKTEST_ANALYST_ENABLED", "1")
+
 
 def _mock_openai_response(content: str, prompt_tokens=100, completion_tokens=50):
     """Costruisce l'oggetto-risposta minimo che analyze() legge dal client."""
@@ -54,7 +66,7 @@ def _run_analyze(mock_content=None, side_effect=None, report="PF 1.5, 120 trade"
                 create.side_effect = side_effect
             else:
                 create.return_value = _mock_openai_response(mock_content)
-            result, err = ba.analyze(report, **analyze_kwargs)
+            result, err = _analyze(report, **analyze_kwargs)
     return result, err, create
 
 
