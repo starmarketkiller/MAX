@@ -188,8 +188,10 @@ def test_verifier_timeout_digest_and_budget_do_not_complete(tmp_path):
 
 def test_bridge_allowlist_is_unchanged_by_the_department():
     assert exposed_bodies() == {PLAN_BODY}
-    bridge = Path("jarvis_v1/desktop_bridge.py").read_text(encoding="utf-8")
-    candidate = Path("jarvis_v1/desktop_candidate.py").read_text(encoding="utf-8")
+    # MASTER-UNIFICATION-01: percorso ancorato al file di test (prima relativo alla directory corrente: falliva se
+    # pytest partiva dalla radice del repository). Stesso file letto, stessa verifica.
+    bridge = (Path(__file__).resolve().parent.parent / "jarvis_v1" / "desktop_bridge.py").read_text(encoding="utf-8")
+    candidate = (Path(__file__).resolve().parent.parent / "jarvis_v1" / "desktop_candidate.py").read_text(encoding="utf-8")
     assert "engineering_department" not in bridge
     assert "system_development" not in candidate
 
