@@ -106,9 +106,9 @@ bool NXS_Profile_Get(const string name, double &slMult, double &tpMult,
    if(name == "FVG_MIT_WINDOW")    { slMult=0.0; tpMult=0.0; htf=true ; beR=0.0; trailATR=0.0; return true; }
    if(name == "ICHIMOKU")          { slMult=1.0; tpMult=4.5; htf=true ; beR=0.0; trailATR=0.0; return true; }  // 4h FORTE PF1.75 R1.13
    if(name == "IFVG")              { slMult=1.5; tpMult=4.5; htf=true ; beR=0.0; trailATR=0.0; return true; }  // 4h FORTE PF2.51 R2.0
-   if(name == "LIQ_SWEEP")         { slMult=1.5; tpMult=3.0; htf=true ; beR=0.0; trailATR=0.0; return true; }  // 1d FORTE PF2.48 R2.0
+   if(name == "LIQ_SWEEP")         { slMult=1.5; tpMult=3.0; htf=true ; beR=0.0; trailATR=0.0; return true; }  // D1 contratto; audit 12/08 fallisce TEST
    if(name == "LIQ_VOID")          { slMult=1.0; tpMult=4.5; htf=true ; beR=0.0; trailATR=0.0; return true; }  // 4h FORTE PF1.67 R0.65
-   if(name == "LONDON_BO")         { slMult=1.0; tpMult=4.5; htf=true ; beR=0.0; trailATR=0.0; return true; }  // 1d FORTE PF1.86 R0.63
+   if(name == "LONDON_BO")         { slMult=1.0; tpMult=4.5; htf=true ; beR=0.0; trailATR=0.0; return true; }  // H1: TF contrattuale session-based; edge ancora in audit staged
    // 16/07: "robusta su sito E MT5" sopra era basato su un proxy sito
    // sbagliato (incrocio MACD-line/zero, non MACD/signal+EMA200 come la
    // vera funzione qui sotto - stesso tipo di bug di SAR/BJORGUM). Proxy
@@ -584,7 +584,7 @@ double NXS_Profile_TrailActivate(const string name){
    if(name == "MALAYSIAN_SNR") return 0.5;
    if(name == "THREE_BAR_DELIVERY_BREAK")          return 0.5;
    if(name == "LONDON_BO")     return 0.5;
-   if(name == "LIQ_SWEEP")     return 0.5;
+   if(name == "LIQ_SWEEP")     return 1.0;   // catalogo; overlay corrente usa la soglia globale 1.0
    // --- TARDI 1.0 (vincita grande/trend: lascia sviluppare) ---
    if(name == "TURTLE_SOUP")   return 1.0;
    if(name == "FVG_CONT")      return 1.0;

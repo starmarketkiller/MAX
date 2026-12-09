@@ -13,7 +13,7 @@
 | Con dato surrogato | 3 |
 | Mai misurate | 45 |
 | Collisioni di implementazione | 0 |
-| Conflitti fra stato dichiarato e codice | 9 |
+| Conflitti fra stato dichiarato e codice | 12 |
 
 ## Fonti
 
@@ -56,7 +56,7 @@ Legenda: **Sel** indice di isolamento · **TF** timeframe dichiarato
 | 11 | `DISP_REBAL` | SMC | 35 | `InpUseStrat_DispRebal`=F | H4 | `sig_disp_rebal` | UNKNOWN | — |
 | 12 | `ELLIOTT` | PATTERN | 36 | `InpUseStrat_Elliott`=F | H4 | `—` | UNKNOWN | — |
 | 13 | `EMA_PULLBACK` | TREND | 11 | `InpStrat_EMA_PULLBACK`=F | H4 | `sig_ema_pullback` | UNKNOWN | — |
-| 14 | `FVG_CONT` | SMC | 8 | `InpStrat_FVG_CONT`=T | H4 | `sig_fvg_cont_core` | **MEASURED** | — |
+| 14 | `FVG_CONT` | SMC | 8 | `InpStrat_FVG_CONT`=F | H4 | `sig_fvg_cont_core` | **MEASURED** | — |
 | 15 | `FVG_MIT` | SMC | 19 | `InpStrat_FVG_Mit`=F | H4 | `sig_fvg_mit` | UNKNOWN | — |
 | 16 | `FVG_MIT_WINDOW` | UNCLASSIFIED | 39 | `InpStrat_FVG_MIT_WINDOW`=T | H4 | `sig_fvg_mit_window` | UNKNOWN | — |
 | 17 | `ICHIMOKU` | TREND | 13 | `InpStrat_ICHIMOKU`=T | H4 | `sig_ichimoku` | UNKNOWN | — |
@@ -68,12 +68,12 @@ Legenda: **Sel** indice di isolamento · **TF** timeframe dichiarato
 | 23 | `LEVEL_CONFLUENCE_M5` | UNCLASSIFIED | 51 | `InpStrat_LevelConfluenceM5`=F | M5 | `—` | UNKNOWN | — |
 | 24 | `LEVEL_REACTION` | UNCLASSIFIED | 52 | `InpStrat_LevelReaction`=F | M15 | `—` | UNKNOWN | — |
 | 25 | `LEVEL_REACTION_M5` | UNCLASSIFIED | 53 | `InpStrat_LevelReactionM5`=F | M5 | `—` | UNKNOWN | — |
-| 26 | `LIQ_SWEEP` | LIQUIDITY | 7 | `InpStrat_LIQ_SWEEP`=T | D1 | `sig_liq_sweep_ext` | **MEASURED** | — |
+| 26 | `LIQ_SWEEP` | LIQUIDITY | 7 | `InpStrat_LIQ_SWEEP`=F | D1 | `sig_liq_sweep_ext` | **MEASURED** | — |
 | 27 | `LIQ_VOID` | SMC | 34 | `InpUseStrat_LiqVoid`=F | H4 | `sig_fvg_cont_ext` | UNKNOWN | — |
 | 28 | `LONDON_BO` | TREND | 10 | `InpStrat_LONDON_BO`=T | H4 | `sig_london_bo` | UNKNOWN | — |
 | 29 | `MACD` | MOMENTUM | 3 | `InpStrat_MACD`=F | H4 | `sig_macd` | **MEASURED** | — |
 | 30 | `MACD_SMA200` | UNCLASSIFIED | 45 | `InpStrat_MacdSma200`=F | H4 | `—` | UNKNOWN | — |
-| 31 | `MALAYSIAN_SNR` | LIQUIDITY | 26 | `InpStrat_MalaysianSNR`=T | M30 | `sig_malaysian_snr` | UNKNOWN | — |
+| 31 | `MALAYSIAN_SNR` | LIQUIDITY | 26 | `InpStrat_MalaysianSNR`=F | M30 | `sig_malaysian_snr` | UNKNOWN | — |
 | 32 | `NY_REVERSAL` | SESSION | 31 | `InpUseStrat_NYReversal`=T | — | `sig_ny_reversal` | UNKNOWN | — |
 | 33 | `OB_MIT` | SMC | 20 | `InpStrat_OB_Mit`=F | D1 | `sig_ob_mit` | UNKNOWN | — |
 | 34 | `ORDER_BLOCK` | SMC | 15 | `InpStrat_ORDER_BLOCK`=T | D1 | `sig_order_block` | UNKNOWN | — |
@@ -117,8 +117,11 @@ risolti: la riconciliazione e' una decisione del proprietario.
 | `BB_SQUEEZE` | DISABLED | ACTIVE | ALLOWED |
 | `ELLIOTT` | DISABLED | ACTIVE | ALLOWED |
 | `EMA_PULLBACK` | DISABLED | ACTIVE | ALLOWED |
+| `FVG_CONT` | DISABLED | ACTIVE | ALLOWED |
 | `FVG_MIT_WINDOW` | ENABLED | EXPERIMENTAL | BLOCKED |
+| `LIQ_SWEEP` | DISABLED | ACTIVE | ALLOWED |
 | `MACD` | DISABLED | ACTIVE | ALLOWED |
+| `MALAYSIAN_SNR` | DISABLED | ACTIVE | ALLOWED |
 | `RSI_DIV` | DISABLED | ACTIVE | ALLOWED |
 | `SH_BMS_RTO` | DISABLED | ACTIVE | ALLOWED |
 | `SILVER_BULLET` | DISABLED | ACTIVE | ALLOWED |

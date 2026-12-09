@@ -1373,6 +1373,54 @@ struct SNXSTSIState {
 };
 SNXSTSIState g_tsiState;
 
+// Aggiorna lo stato con UNA barra chiusa. Tenuto separato perche' la stessa
+// identica ricorrenza serve sia al bootstrap storico sia ai nuovi close live.
+void NXS_TSI_UpdateClosedBar(const double closedPrice){
+   g_tsiState.tsiPrev = (g_tsiState.sm2Abs > 0)
+                      ? 100.0 * g_tsiState.sm2 / g_tsiState.sm2Abs : 0.0;
+   g_tsiState.signalPrev = g_tsiState.signal;
+
+   double pc  = closedPrice - g_tsiState.prevClose;
+   double apc = MathAbs(pc);
+   double aLong  = 2.0 / (InpTSI_LongPeriod  + 1.0);
+   double aShort = 2.0 / (InpTSI_ShortPeriod + 1.0);
+   double aSig   = 2.0 / (InpTSI_SignalPeriod + 1.0);
+   g_tsiState.sm1    = pc  * aLong  + g_tsiState.sm1    * (1.0 - aLong);
+   g_tsiState.sm1Abs = apc * aLong  + g_tsiState.sm1Abs * (1.0 - aLong);
+   g_tsiState.sm2    = g_tsiState.sm1    * aShort + g_tsiState.sm2    * (1.0 - aShort);
+   g_tsiState.sm2Abs = g_tsiState.sm1Abs * aShort + g_tsiState.sm2Abs * (1.0 - aShort);
+   double tsiNow = (g_tsiState.sm2Abs > 0)
+                 ? 100.0 * g_tsiState.sm2 / g_tsiState.sm2Abs : 0.0;
+   g_tsiState.signal = tsiNow * aSig + g_tsiState.signal * (1.0 - aSig);
+   g_tsiState.prevClose = closedPrice;
+   g_tsiState.barsSeen++;
+}
+
+// 06/08: prima l'EA partiva da zero e aspettava 75 NUOVE barre. Su TSI D1
+// significava circa tre mesi senza poter emettere un solo segnale dopo ogni
+// init/restart. Ricostruisce invece lo stato dalle barre chiuse disponibili,
+// in ordine cronologico, senza usare la barra corrente incompleta.
+bool NXS_TSI_Bootstrap(const ENUM_TIMEFRAMES tf, const datetime curBar0){
+   int warmBars = InpTSI_LongPeriod * 3;
+   if(warmBars < 1 || Bars(g_sym, tf) < warmBars + 2) return false;
+
+   ZeroMemory(g_tsiState);
+   double firstClose = iClose(g_sym, tf, warmBars + 1);
+   if(firstClose == 0.0) return false;
+   g_tsiState.prevClose = firstClose;
+   for(int shift = warmBars; shift >= 1; shift--){
+      double closedPrice = iClose(g_sym, tf, shift);
+      if(closedPrice == 0.0){
+         ZeroMemory(g_tsiState);
+         return false;
+      }
+      NXS_TSI_UpdateClosedBar(closedPrice);
+   }
+   g_tsiState.lastBarTime = curBar0;
+   g_tsiState.init = true;
+   return true;
+}
+
 SNXSSignal NXS_Strat_TSI(){
    SNXSSignal s; ZeroMemory(s); s.strat = STRAT_TSI; s.stratName = "TSI";
    if(!InpStrat_TSI || !NXS_SelectorAllows(5)) return s;
@@ -1380,35 +1428,18 @@ SNXSSignal NXS_Strat_TSI(){
    if(tf != NXS_Profile_TF("TSI")) return s;
    datetime curBar0 = iTime(g_sym, tf, 0);
    double c1 = iClose(g_sym, tf, 1);
+   if(curBar0 == 0 || c1 == 0.0) return s;
 
    if(!g_tsiState.init){
-      g_tsiState.init = true; g_tsiState.prevClose = iClose(g_sym, tf, 2);
-      g_tsiState.lastBarTime = 0; g_tsiState.barsSeen = 0;
+      if(!NXS_TSI_Bootstrap(tf, curBar0)) return s;
    }
    if(g_tsiState.lastBarTime != curBar0){
       // Nuova barra chiusa: aggiorna il doppio smoothing una sola volta.
-      g_tsiState.tsiPrev = (g_tsiState.sm2Abs > 0) ? 100.0 * g_tsiState.sm2 / g_tsiState.sm2Abs : 0.0;
-      g_tsiState.signalPrev = g_tsiState.signal;
-
-      double pc  = c1 - g_tsiState.prevClose;
-      double apc = MathAbs(pc);
-      double aLong  = 2.0 / (InpTSI_LongPeriod  + 1.0);
-      double aShort = 2.0 / (InpTSI_ShortPeriod + 1.0);
-      double aSig   = 2.0 / (InpTSI_SignalPeriod + 1.0);
-      g_tsiState.sm1    = pc  * aLong  + g_tsiState.sm1    * (1.0 - aLong);
-      g_tsiState.sm1Abs = apc * aLong  + g_tsiState.sm1Abs * (1.0 - aLong);
-      g_tsiState.sm2    = g_tsiState.sm1    * aShort + g_tsiState.sm2    * (1.0 - aShort);
-      g_tsiState.sm2Abs = g_tsiState.sm1Abs * aShort + g_tsiState.sm2Abs * (1.0 - aShort);
-      double tsiNow = (g_tsiState.sm2Abs > 0) ? 100.0 * g_tsiState.sm2 / g_tsiState.sm2Abs : 0.0;
-      g_tsiState.signal = tsiNow * aSig + g_tsiState.signal * (1.0 - aSig);
-
-      g_tsiState.prevClose = c1;
+      NXS_TSI_UpdateClosedBar(c1);
       g_tsiState.lastBarTime = curBar0;
-      g_tsiState.barsSeen++;
    }
-   // Warmup: serve tempo perche' il doppio EMA converga (non e' inizializzato
-   // con la media storica reale, parte da 0) - stessa logica di cautela gia'
-   // usata altrove nel file per gli indicatori con stato iterativo.
+   // Il bootstrap carica gia' il warm-up; il gate resta come difesa se lo
+   // storico del terminale cambia o lo stato viene ricostruito in futuro.
    if(g_tsiState.barsSeen < InpTSI_LongPeriod * 3) return s;
 
    double tsi    = (g_tsiState.sm2Abs > 0) ? 100.0 * g_tsiState.sm2 / g_tsiState.sm2Abs : 0.0;
@@ -1490,22 +1521,21 @@ SNXSSignal NXS_Strat_LiqSweep(SNXSSweepExt &sw){
 }
 
 //------------------------------------ H2 Displacement FVG Continuation
-// 16/07: filtro EMA50 (proxy di trend locale) sostituito col trend
-// ESTERNO vero (g_structH1, mai letta prima da nessuna strategia - vedi
-// vault NEXUS EA - Struttura Interna vs Esterna). Test A/B sul sito, config
-// reale (H4+HTF): PF 1.45->2.07, DD 18.31%->12.48%, campione ~40% piu'
-// piccolo. Non ancora validato su MT5 reale.
+// 06/08 audit di parita': su una strategia H4, g_structH1 e' un contesto
+// LOWER-timeframe fisso, non un trend HTF/"esterno". Il vecchio test Python
+// chiamava invece choch_ext (H4 aggregato x4, circa H16), quindi i risultati
+// A/B attribuiti al fixed H1 non erano confrontabili. Il contratto live H1
+// resta invariato ma disabilitato finche' non esiste storico H1 lungo.
 SNXSSignal NXS_Strat_FVG(){
    SNXSSignal s; ZeroMemory(s); s.strat = STRAT_FVG_CONT; s.stratName = "FVG_CONT";
    if(!InpStrat_FVG_CONT || !NXS_SelectorAllows(8)) return s;
-   // Gap a 3 candele (low[1]>high[3]) + trend ESTERNO (H1) concorde, non piu'
+   // Gap a 3 candele (low[1]>high[3]) + contesto H1 fisso concorde, non piu'
    // solo close vs EMA50 locale.
    ENUM_TIMEFRAMES tf = NXS_EffTF();
    double h3 = iHigh(g_sym, tf, 3);
    double l3 = iLow (g_sym, tf, 3);
    double h1 = iHigh(g_sym, tf, 1);
    double l1 = iLow (g_sym, tf, 1);
-   double c1 = iClose(g_sym, tf, 1);
    if(l1 > h3 && g_structH1.trend == 1){
       s.dir = DIR_BUY;  s.score = 70; s.reason = "FVG_cont bull (ext)";
    } else if(h1 < l3 && g_structH1.trend == -1){
@@ -2187,9 +2217,12 @@ SNXSSignal NXS_OB_UpdateSide(int dir, SNXSOBState &st, ENUM_TIMEFRAMES tf, doubl
    return s;
 }
 
-SNXSSignal NXS_Strat_OrderBlock(){
+// Core condiviso: niente toggle/selector e niente SL/TP. I wrapper applicano
+// il proprio contratto e il proprio profilo DOPO che stratName e' definitivo.
+// Questo evita che OB_MIT selector=20 venga bloccata dal selector=15 e che il
+// suo profilo venga sostituito silenziosamente da quello di ORDER_BLOCK.
+SNXSSignal NXS_Strat_OrderBlockCore(){
    SNXSSignal s; ZeroMemory(s); s.strat = STRAT_ORDER_BLOCK; s.stratName = "ORDER_BLOCK";
-   if(!InpStrat_ORDER_BLOCK || !NXS_SelectorAllows(15)) return s;
    ENUM_TIMEFRAMES tf = NXS_EffTF();
    // 27/09 - FIX Phase 7.13/7.14 (DEFECT_CONFIRMED_MATERIAL_IMPACT, validato sul trace EA reale
    // pre/post fix - vedi vault "NEXUS - Phase 7.14 ORDER_BLOCK Live Trace e Fix Adjudication"):
@@ -2216,6 +2249,16 @@ SNXSSignal NXS_Strat_OrderBlock(){
       !NXS_SMCReactionOK(NXS_EffTF(), (s.dir == DIR_BUY ? 1 : -1))){
       s.dir = DIR_NONE; s.reason = "";
    }
+   return s;
+}
+
+SNXSSignal NXS_Strat_OrderBlock(){
+   SNXSSignal s; ZeroMemory(s); s.strat = STRAT_ORDER_BLOCK; s.stratName = "ORDER_BLOCK";
+   if(!InpStrat_ORDER_BLOCK || !NXS_SelectorAllows(15)) return s;
+   // Una strategia spenta non deve consumare la zona one-shot prima che il
+   // wrapper OB_MIT abilitato possa valutarla, ne' contribuire al grouping.
+   if(InpUseStrategyProfiles && !NXS_Profile_Enabled("ORDER_BLOCK")) return s;
+   s = NXS_Strat_OrderBlockCore();
    if(s.dir != DIR_NONE) NXS_DefaultSLTP(s);
    return s;
 }

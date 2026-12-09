@@ -1650,14 +1650,17 @@ def tsi_series(closes, r=25, s=13):
 
 
 def _tsi_signal_series(tsi_vals, period=7):
-    """EMA(TSI, InpTSI_SignalPeriod) - la signal line MQL5 per il cross."""
+    """EMA(TSI, InpTSI_SignalPeriod) con stato iniziale zero come MQL5."""
     n = len(tsi_vals)
     sig = [None] * n
     k = 2.0 / (period + 1)
     seed_i = next((idx for idx, v in enumerate(tsi_vals) if v is not None), None)
     if seed_i is None:
         return sig
-    e = tsi_vals[seed_i]
+    # SNXSTSIState.signal nasce a zero e il primo update applica subito alpha.
+    # Inizializzare al primo TSI (seed classico di molte librerie) cambia i
+    # cross del warm-up e non e' la state machine dell'EA.
+    e = 0.0
     for i in range(seed_i, n):
         if tsi_vals[i] is None:
             continue
@@ -4383,14 +4386,17 @@ def _silver_bullet_sl_tp(c, ind, i, direction, entry, atr):
     return level + 0.6 * atr, entry - 2.8 * atr
 
 
-def _ob_series(candles, atr):
-    # 04/08 - fedelta' verificata riga-per-riga con NXS_OB_UpdateSide (MQL5
-    # reale, condivisa da ORDER_BLOCK e OB_MIT): un order block "vero" e'
+def _ob_series(candles, atr, *, swing_lookback=15, max_wait=20,
+               displacement_atr=1.2, origin_lookback=6,
+               zone_mode="body", retest_mode="color", require_fvg=False,
+               return_diagnostics=False):
+    # Core causale di NXS_OB_UpdateSide (MQL5 reale, condivisa da ORDER_BLOCK
+    # e OB_MIT): un order block e'
     # un impulso (body>=1.2xATR, 3-10 barre fa) che ROMPE uno swing di
     # riferimento a 15 barre pre-impulso (BOS, non un impulso qualsiasi) -
     # la zona di retest e' l'ultima candela di colore OPPOSTO prima
-    # dell'impulso (fino a 6 barre indietro, fallback l'impulso stesso se
-    # non trovata), NON il body dell'impulso come faceva il proxy
+    # dell'impulso (fino a 6 barre indietro; se non esiste, la zona NON
+    # nasce), NON il body dell'impulso come faceva il proxy
     # precedente. Poi si aspetta un ritorno nella zona (fino a
     # InpOB_MaxWaitBars=20 barre) con una candela di rejection - one-shot,
     # la zona e' consumata al primo retest valido o alla scadenza/
@@ -4398,43 +4404,69 @@ def _ob_series(candles, atr):
     # attiva ha memoria fra barre, cosa che le sig_*() stateless non
     # supportano.
     #
-    # Fedelta' PARZIALE dichiarata: il vero MQL5 applica anche
+    # Convenzione offline: i e' la barra corrente usata come proxy del
+    # prezzo BID intrabar. La validazione/rejection usa i-1, come shift 1
+    # del MQL5; il displacement shift 3..10 corrisponde a i-3..i-10. Il
+    # backtest apre poi alla open di i+1: e' causale ma piu' conservativo
+    # del fill live intrabar del vero EA.
+    #
+    # Fedelta' PARZIALE dichiarata: il vero wrapper applica anche H1 fisso e
     # NXS_SMCReactionOK (motore "reazione" globale che scansiona TUTTE le
     # zone OB/FVG attive dell'EA, NXS_Reaction.mqh) come ulteriore filtro
     # sopra la candela di rejection gia' richiesta qui - e' un sottosistema
     # separato e ampio (multi-strategia, non specifico di OB), non
     # riprodotto in questo giro. Stesso tipo di limite gia' accettato
     # esplicitamente per NY_REVERSAL (M5 cross-TF).
-    SWING_LOOKBACK = 15   # InpOB_SwingLookback
-    MAX_WAIT = 20          # InpOB_MaxWaitBars
+    if zone_mode not in ("body", "full_range"):
+        raise ValueError("zone_mode deve essere 'body' o 'full_range'")
+    if retest_mode not in ("color", "midpoint", "pin_clv"):
+        raise ValueError("retest_mode deve essere 'color', 'midpoint' o 'pin_clv'")
     n = len(candles)
     out_sig = [0] * n
+    diagnostics = Counter()
     st = {d: {"active": False, "lo": None, "hi": None, "bars_waited": 0} for d in (1, -1)}
-    for i in range(20, n):
+    warmup = max(swing_lookback + 10, 20)
+    for i in range(warmup, n):
         a = atr[i]
         if not a:
             continue
         for d in (1, -1):
             s = st[d]
             if not s["active"]:
+                diagnostics["side_scan_bars"] += 1
                 for shift in range(3, 11):
-                    idx = i - (shift - 1)
-                    if idx - SWING_LOOKBACK < 0:
+                    diagnostics["shift_checks"] += 1
+                    idx = i - shift
+                    if idx - swing_lookback < 0:
                         continue
                     cd = candles[idx]
                     body = abs(cd["close"] - cd["open"])
-                    if body < 1.2 * a:
+                    if body < displacement_atr * a:
                         continue
+                    diagnostics["displacement_body_pass"] += 1
                     right_color = (cd["close"] > cd["open"]) if d == 1 else (cd["close"] < cd["open"])
                     if not right_color:
                         continue
-                    window = candles[idx - SWING_LOOKBACK:idx]
+                    diagnostics["direction_color_pass"] += 1
+                    window = candles[idx - swing_lookback:idx]
                     swing_ref = max(x["high"] for x in window) if d == 1 else min(x["low"] for x in window)
                     bos = (cd["close"] > swing_ref) if d == 1 else (cd["close"] < swing_ref)
                     if not bos:
                         continue
-                    origin = cd
-                    for k in range(1, 7):
+                    diagnostics["bos_pass"] += 1
+                    if require_fvg:
+                        if idx - 1 < 0 or idx + 1 >= n:
+                            continue
+                        has_fvg = (
+                            candles[idx + 1]["low"] > candles[idx - 1]["high"]
+                            if d == 1 else
+                            candles[idx + 1]["high"] < candles[idx - 1]["low"]
+                        )
+                        if not has_fvg:
+                            continue
+                        diagnostics["fvg_pass"] += 1
+                    origin = None
+                    for k in range(1, origin_lookback + 1):
                         idx2 = idx - k
                         if idx2 < 0:
                             break
@@ -4443,30 +4475,69 @@ def _ob_series(candles, atr):
                         if opposite:
                             origin = ck
                             break
-                    s["lo"] = min(origin["open"], origin["close"])
-                    s["hi"] = max(origin["open"], origin["close"])
+                    if origin is None:
+                        diagnostics["origin_missing_after_bos"] += 1
+                        continue
+                    diagnostics["origin_found"] += 1
+                    if zone_mode == "full_range":
+                        s["lo"], s["hi"] = origin["low"], origin["high"]
+                    else:
+                        s["lo"] = min(origin["open"], origin["close"])
+                        s["hi"] = max(origin["open"], origin["close"])
                     s["active"], s["bars_waited"] = True, 0
+                    diagnostics["zone_activations"] += 1
                     break
                 continue
             s["bars_waited"] += 1
-            if s["bars_waited"] > MAX_WAIT:
+            if s["bars_waited"] > max_wait:
                 s["active"] = False
+                diagnostics["expired"] += 1
                 continue
-            c1 = candles[i]["close"]
+            prev = candles[i - 1]
+            c1 = prev["close"]
             if (d == 1 and c1 < s["lo"]) or (d == -1 and c1 > s["hi"]):
                 s["active"] = False
+                diagnostics["invalidated"] += 1
                 continue
             if s["hi"] is None or s["hi"] <= s["lo"]:
+                diagnostics["invalid_zone"] += 1
                 continue
             lo_b, hi_b = candles[i]["low"], candles[i]["high"]
             if hi_b < s["lo"] or lo_b > s["hi"]:
+                diagnostics["no_touch"] += 1
                 continue
-            o1 = candles[i]["open"]
+            diagnostics["zone_touches"] += 1
+            if retest_mode == "midpoint":
+                midpoint = (s["lo"] + s["hi"]) / 2.0
+                if not (lo_b <= midpoint <= hi_b):
+                    diagnostics["midpoint_not_touched"] += 1
+                    continue
+            o1 = prev["open"]
             rejection = (c1 > o1) if d == 1 else (c1 < o1)
+            if rejection and retest_mode == "pin_clv":
+                rng = prev["high"] - prev["low"]
+                body1 = abs(c1 - o1)
+                if rng <= 0:
+                    rejection = False
+                elif d == 1:
+                    lower_wick = min(o1, c1) - prev["low"]
+                    close_location = (c1 - prev["low"]) / rng
+                    rejection = lower_wick >= body1 and close_location >= 0.65
+                else:
+                    upper_wick = prev["high"] - max(o1, c1)
+                    close_location = (c1 - prev["low"]) / rng
+                    rejection = upper_wick >= body1 and close_location <= 0.35
             if not rejection:
+                diagnostics["rejection_failed"] += 1
                 continue
-            out_sig[i] = d
+            if out_sig[i] == 0:  # stesso ordine BUY -> SELL del wrapper MQL5
+                out_sig[i] = d
+                diagnostics["signals"] += 1
             s["active"] = False
+            if out_sig[i] != 0:
+                break
+    if return_diagnostics:
+        return out_sig, dict(diagnostics)
     return out_sig
 
 

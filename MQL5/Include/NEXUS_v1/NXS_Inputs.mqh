@@ -568,8 +568,8 @@ int InpTSI_SignalPeriod = 7;
 // (-8.6R reali, 5/6 anni negativi). Vedi
 // server/research_scripts/live_recipe_trailing_verify_25-08.py.
 input bool     InpStrat_BJORGUM      = false;
-input bool     InpStrat_LIQ_SWEEP    = true;
-input bool     InpStrat_FVG_CONT     = true;
+input bool     InpStrat_LIQ_SWEEP    = false;  // 12/08 staged audit d8: TEST PF0.44, stress0.41 (default OFF; MASTER-UNIFICATION-01)
+input bool     InpStrat_FVG_CONT     = false;  // 06/08 staged audit d8: TEST PF0.67; H1 lungo mancante (default OFF; MASTER-UNIFICATION-01)
 input bool     InpStrat_BREAKOUT_ACC = true;
 input bool     InpStrat_VolBreakoutConfirmed = false;  // 17/09 - Strategy Foundry Phase 3, mai verificata su MT5 - default OFF
 input bool     InpStrat_LONDON_BO    = true;
@@ -938,7 +938,7 @@ input bool     InpStrat_SMS_BMS_RTO    = true;
 input bool     InpStrat_SilverBullet   = false; // DEFECT_BLOCKED: state-machine contamination — keep off until A/B/C measured
 input bool     InpStrat_AMD_Reversal   = true;
 input bool     InpStrat_OTE_Cont       = true;
-input bool     InpStrat_MalaysianSNR   = true;
+input bool     InpStrat_MalaysianSNR   = false;  // 13/08 source audit d8: legacy D1 non replica il setup HTF->H1/M15 (default OFF; MASTER-UNIFICATION-01)
 // 24/08 - vedi NXS_Strat_SwingFalseBreak in NXS_Strategies_SMC.mqh e vault
 // "NEXUS EA - Idee da Script TradingView Esterni (17-08)", addendum 24/08.
 input bool     InpStrat_SwingFalseBreak = true;

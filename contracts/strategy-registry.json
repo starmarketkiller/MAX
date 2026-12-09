@@ -20,7 +20,7 @@
     "evidence_surrogate": 3,
     "evidence_unknown": 45,
     "implementation_collisions": 0,
-    "declaration_conflicts": 9
+    "declaration_conflicts": 12
   },
   "strategies": [
     {
@@ -734,8 +734,13 @@
       "default_enabled": true,
       "auto_disable_eligible": true,
       "code_toggle": "InpStrat_FVG_CONT",
-      "code_default_enabled": true,
-      "declaration_conflict": null,
+      "code_default_enabled": false,
+      "declaration_conflict": {
+        "code_default": "DISABLED",
+        "registry_status": "ACTIVE",
+        "dashboard_auto_disable": "ALLOWED",
+        "resolution": "PENDING_OWNER_DECISION"
+      },
       "evidence": {
         "historical_status": "MEASURED",
         "source_round": "sweep37-baseline-e6ce816",
@@ -1265,8 +1270,13 @@
       "default_enabled": true,
       "auto_disable_eligible": true,
       "code_toggle": "InpStrat_LIQ_SWEEP",
-      "code_default_enabled": true,
-      "declaration_conflict": null,
+      "code_default_enabled": false,
+      "declaration_conflict": {
+        "code_default": "DISABLED",
+        "registry_status": "ACTIVE",
+        "dashboard_auto_disable": "ALLOWED",
+        "resolution": "PENDING_OWNER_DECISION"
+      },
       "evidence": {
         "historical_status": "MEASURED",
         "source_round": "sweep37-baseline-e6ce816",
@@ -1460,8 +1470,13 @@
       "default_enabled": true,
       "auto_disable_eligible": true,
       "code_toggle": "InpStrat_MalaysianSNR",
-      "code_default_enabled": true,
-      "declaration_conflict": null,
+      "code_default_enabled": false,
+      "declaration_conflict": {
+        "code_default": "DISABLED",
+        "registry_status": "ACTIVE",
+        "dashboard_auto_disable": "ALLOWED",
+        "resolution": "PENDING_OWNER_DECISION"
+      },
       "evidence": {
         "historical_status": "UNKNOWN",
         "source_round": null,
