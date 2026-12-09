@@ -1,0 +1,9 @@
+---
+description: Consulta la conoscenza NEXUS canonica prima di una missione e rispetta riservatezza e gate
+alwaysApply: true
+---
+- Prima di iniziare una missione NEXUS esegui `python tools/nexus_knowledge_query.py "<argomento>"` (con `NEXUS_KNOWLEDGE_ROOT=C:\Users\User\ClaudeWork\MAX` se lavori in un worktree) e leggi `AGENTS.md`.
+- Per lo stato di un piano: `python tools/nexus_knowledge_query.py --plan <id>`; registro in `server/jarvis_v1/research_backlog.py`.
+- Non inviare contenuti del Vault, note locali o l'archivio ChatGPT a servizi esterni; solo estratti sanificati. Mai credenziali.
+- Gate permanenti: Render NO-GO, trading live NO-GO, F2, MetaTester, Desktop Commander, holdout, dati originali. Nessun push/merge/deploy senza autorizzazione.
+- Non creare una seconda memoria o un secondo orchestratore: riusa i registri e i moduli esistenti.

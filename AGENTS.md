@@ -1,18 +1,19 @@
-# NEXUS — istruzioni per qualunque agente (Claude, Cursor, Codex, Jarvis, GOKU, VEGETA, modelli locali)
+# NEXUS — istruzioni per qualunque agente (Claude, Cursor, Codex, Jarvis, GOKU, VEGETA, modelli locali, Aider, OpenCode)
 
-Questo file e' un **puntatore**, non una fonte di conoscenza. Non crea memoria, Vault o orchestratori nuovi. Stato: candidato di integrazione `integration/master-unification-01` (non ancora nel branch canonico; `origin/main` e' fermo al 2026-10-30).
+Questo file e' un **puntatore**, non una fonte di conoscenza: non crea memoria, Vault o orchestratori nuovi. Stato: candidato di integrazione `integration/master-unification-01` (locale, non pubblicato; `origin/main` e' fermo al 2026-10-30).
 
-## Prima di iniziare una missione
-1. Leggi i registri ESISTENTI, non ripartire da zero:
-   - Piani/stato per ricerca: `server/jarvis_v1/research_backlog.py` (`RECONCILED`, `DEPARTMENTS`, `IMPLEMENTATION_ORDER`) — una voce per ricerca con stato (IMPLEMENTED_USED / IMPLEMENTED_NOT_INTEGRATED / PARTIAL / TO_IMPLEMENT / TO_QUALIFY / SUPERSEDED / REJECTED / BLOCKED / SOURCE_INACCESSIBLE).
-   - Indice globale della ricerca: `server/jarvis_v1/global_research_index.json` (21 famiglie; **2.837 unita' di catalogo** e **5.126 righe di matrice sono granularita' diverse: non sommarle**) e `server/jarvis_v1/family_coverage.json`.
-   - Riconciliazione storica (fuori dal repository): `C:\Users\User\ClaudeWork\NEXUS_MASTER_RECONCILIATION_01\` (registro MASTER_KNOWLEDGE_REGISTRY.jsonl, matrice semantica, crosswalk implementazioni, FINAL_REVIEW_02 non applicato).
-   - Inventario dei branch e delle linee di lavoro: `C:\Users\User\ClaudeWork\NEXUS_MASTER_UNIFICATION_01\` (BRANCH_INVENTORY.csv, INTEGRATION_LOG.csv, UNCOMMITTED_WORK_PRESERVATION.csv).
-2. Conoscenza locale (Vault Obsidian): `C:\Users\User\ClaudeWork\MAX\vault`. Il repository ne traccia solo una parte: **non assumere che Vault e repository coincidano**. Le note locali non tracciate sono riservate: non pubblicarle.
-3. Recupero selettivo, mai l'intero Vault nel prompt: `jarvis_v1.vault_context.build_context_pack(query)`; lettura di un file consentito via MCP: `server/jarvis_v1/file_mcp_server.py` / `mcp_read.py`.
+## 1. Conoscenza comune (anche con worktree diversi)
+- **Vault canonico:** `C:\Users\User\ClaudeWork\MAX\vault`. Il repository ne traccia solo una parte: non assumere che coincidano. Da un worktree diverso imposta `NEXUS_KNOWLEDGE_ROOT=C:\Users\User\ClaudeWork\MAX` prima di usare Jarvis o gli strumenti sotto: cosi' leggi il Vault comune e non la copia tracciata del tuo worktree.
+- **Recupero locale in sola lettura (usalo PRIMA di ogni missione):** `python tools/nexus_knowledge_query.py "<argomento>"` — restituisce note con `id` (percorso@sha256), versione, etichetta epistemica e snippet sanificato (wrapper di `jarvis_v1.vault_context`, nessun indice nuovo). Stato di un piano: `python tools/nexus_knowledge_query.py --plan <id>`.
+- **Indice e piani:** nel Vault `04-System/Master Unification 2026-12/` (`00 INDEX`, `01 Piano di Continuazione per Priorita'`, `02 Indice Ricerca per Famiglia`, `03 Mappa Consegne di Missione`, `05 Protocollo di Accesso Agenti`); nel codice `server/jarvis_v1/research_backlog.py` (`RECONCILED`) e `server/jarvis_v1/global_research_index.json` (2.837 unita' di catalogo e 5.126 righe di matrice hanno granularita' diversa: non sommarle).
+- **File singoli via MCP:** `server/jarvis_v1/file_mcp_server.py` espone UN solo file legato dal processo padre (max 8 KB): una connessione non e' un'autorizzazione.
 
-## Regole permanenti (gate)
-Render NO-GO · trading live NO-GO · F2, MetaTester, Desktop Commander, dati originali, credenziali e holdout restano gate permanenti · nessun push, merge nel branch canonico o deploy senza autorizzazione esplicita · nessun secondo Vault, memoria o orchestratore · budget aggiuntivo 0 EUR (solo interfacce native degli abbonamenti) · una ricerca non e' validata perche' indicizzata: distingui indicizzazione, acquisizione, riconciliazione e validazione · un conteggio MISSING e' un limite superiore, non la prova di un'assenza.
+## 2. Riservatezza
+- Le note locali non tracciate e l'archivio ChatGPT originale NON vanno inviati ad agenti remoti. A Cursor/Codex/altri servizi esterni invia solo estratti sanificati richiesti dalla missione. `owner_packet` rifiuta richieste che coinvolgono Vault, holdout o trading live: non aggirarlo.
+- Nessuna credenziale nei rapporti. Un token di bridge compare in una nota storica dell'incidente 13/08: e' oscurato in questo candidato e va **ruotato**.
 
-## Al termine
-Registra l'esito nel registro esistente (`research_backlog.RECONCILED`) con stato e fonte; non creare un registro parallelo. Se aggiungi codice, non lasciarlo non tracciato: i test committati non devono dipendere da file non committati.
+## 3. Gate permanenti
+Render NO-GO · trading live NO-GO · F2, MetaTester, Desktop Commander, dati originali, credenziali e holdout restano gate permanenti · nessun push, merge nel branch canonico o deploy senza autorizzazione esplicita · budget aggiuntivo 0 EUR (solo interfacce native degli abbonamenti) · risorse del PC: nessun nuovo carico pesante se commit >= 92% o RAM disponibile < 1.500 MiB; un solo processo pesante alla volta (PC-OPT-01/02) · importare o indicizzare non e' validare; `MISSING` e' un limite superiore.
+
+## 4. Lavoro
+Leggi i registri esistenti, non ripartire da zero; registra l'esito in `research_backlog.RECONCILED`, non in registri paralleli; non lasciare codice non committato: i test committati non devono dipendere da file non tracciati. Test: raggruppa i file di test, `pytest --basetemp <cartella scrivibile>`, un gruppo alla volta.
