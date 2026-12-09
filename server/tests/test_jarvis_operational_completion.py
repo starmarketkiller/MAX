@@ -6,6 +6,7 @@ import threading
 from pathlib import Path
 
 from jarvis_v1.delivery_watcher import DeliveryWatcher
+from jarvis_v1.f2_reader_gate import next_activity
 from jarvis_v1.executor_registry import NOT_QUALIFIED, VALIDATED, state_of
 from jarvis_v1.ministral_task_compiler import build_prompt, compile_task
 from jarvis_v1.operational_cycle import (
@@ -183,6 +184,48 @@ def test_cycle_ledger_is_recovered_without_approval(tmp_path):
     assert events
     assert all(item["approved_by_watcher"] is False for item in events)
     assert DeliveryWatcher(tmp_path / "ledger.jsonl", tmp_path / "watch.json").poll() == []
+
+
+def test_reader_receipt_is_required_before_success_and_is_not_rerun(tmp_path):
+    cycle = _cycle(tmp_path)
+    spec = _spec(tmp_path, "F2")
+    accepted = cycle.run(spec)
+    assert accepted["outcome"] == "SUCCESS"
+    assert accepted["delivery_state"] == "ACCEPTED"
+    assert accepted["f2_closed"] is False
+    fresh = _cycle(tmp_path)
+    recovered = fresh.run(spec, resume=True)
+    assert recovered["delivery_state"] == "HISTORICAL_ACCEPTED"
+    assert recovered["executed_now"] is False
+    assert fresh.executions == 0
+    assert cycle.executions == 1
+    assert next_activity(recovered["delivery_state"]) == "next-mission"
+
+
+def test_reader_verified_without_seal_stays_ambiguous(tmp_path):
+    cycle = _cycle(tmp_path)
+    spec = _spec(tmp_path, "AMB", stop_after_reader="READER_VERIFIED")
+    partial = cycle.run(spec)
+    assert partial["outcome"] == "AMBIGUOUS"
+    assert partial["delivery_state"] == "READER_VERIFIED"
+    spec.pop("stop_after_reader")
+    again = _cycle(tmp_path).run(spec, resume=True)
+    assert again["outcome"] == "AMBIGUOUS"
+    assert again["executed_now"] is False
+    assert cycle.executions == 1
+    assert next_activity(again["delivery_state"]) == "hold"
+
+
+def test_reader_timeout_is_not_promoted(tmp_path):
+    cycle = _cycle(tmp_path)
+    spec = _spec(tmp_path, "LATE", reader_deadline_s=-1)
+    late = cycle.run(spec)
+    assert late["outcome"] == "TIMEOUT"
+    assert "ACCEPTED" not in (tmp_path / "consegne" / spec["mission_id"] / "FENCE.json").read_text(encoding="utf-8")
+    again = cycle.run(spec, resume=True)
+    assert again["outcome"] == "TIMEOUT"
+    assert again["executed_now"] is False
+    assert cycle.executions == 1
 
 
 def test_review_engine_has_no_synthetic_approval():

@@ -8,8 +8,10 @@ from __future__ import annotations
 import hashlib
 import json
 import threading
+import time
 from pathlib import Path
 
+from jarvis_v1.f2_reader_gate import ReaderGate
 from orchestrator_v1.core.deterministic_worker import execute as run_deterministic
 from orchestrator_v1.core.orchestrator import Orchestrator
 from orchestrator_v1.core.router import route
@@ -48,6 +50,11 @@ class OperationalCycle:
                 self._active.discard(mission_id)
 
     def _run(self, spec: dict, *, free_ram_gb: float, resume: bool) -> dict:
+        recovered = ReaderGate(self.delivery_root / spec["mission_id"]).recover()
+        if recovered in {"HISTORICAL_ACCEPTED", "AMBIGUOUS", "TIMEOUT"}:
+            outcome = "SUCCESS" if recovered == "HISTORICAL_ACCEPTED" else recovered
+            return {"mission_id": spec["mission_id"], "outcome": outcome, "executed_now": False,
+                    "delivery_state": recovered, "model_calls": 0, "premium": 0, "f2_closed": False}
         saved = self._checkpoint(spec["mission_id"]) if resume else None
         if saved and saved.get("mission_id") == spec["mission_id"] and saved.get("outcome") == "SUCCESS":
             saved["resumed"] = True
@@ -113,11 +120,21 @@ class OperationalCycle:
         record = self.orchestrator.process_task(spec["task_id"])
         state["queue_state"] = record["state"]
         state["steps"].extend(["persisted", "delivered"])
-        delivery = self._deliver(spec, state, package)
-        finished = {**state, "mission_id": spec["mission_id"], "outcome": "SUCCESS",
+        delivery, gate_state = self._deliver(spec, state, package)
+        if gate_state == "ACCEPTED":
+            outcome = "SUCCESS"
+            delivery_state = "ACCEPTED"
+        elif gate_state in {"TIMEOUT", "RESEARCH_UNCONFIRMED"}:
+            outcome = gate_state
+            delivery_state = gate_state
+        else:
+            outcome = "AMBIGUOUS"
+            delivery_state = gate_state
+        finished = {**state, "mission_id": spec["mission_id"], "outcome": outcome,
                     "executed_now": True, "model_calls": 0, "premium": 0,
-                    "delivery": str(delivery), "constraints": consumed["files_forbidden"],
-                    "resumed": bool(resume)}
+                    "delivery": str(delivery), "delivery_state": delivery_state,
+                    "constraints": consumed["files_forbidden"], "resumed": bool(resume),
+                    "f2_closed": False}
         self._save(finished)
         return finished
 
@@ -143,15 +160,16 @@ class OperationalCycle:
             self.checkpoint_path.parent.mkdir(parents=True, exist_ok=True)
             self.checkpoint_path.write_text(json.dumps(data, indent=2), encoding="utf-8")
 
-    def _deliver(self, spec: dict, state: dict, package: dict) -> Path:
+    def _deliver(self, spec: dict, state: dict, package: dict) -> tuple:
         folder = self.delivery_root / spec["mission_id"]
         folder.mkdir(parents=True, exist_ok=True)
         body = {"mission_id": spec["mission_id"], "outcome": "SUCCESS", "approved": False,
                 "review": state["review"], "context_sha256": package["sha256"],
                 "knowledge_sha256": state["knowledge_sha256"], "model_calls": 0}
-        path = folder / "HANDOFF.json"
-        path.write_text(json.dumps(body, indent=2), encoding="utf-8")
-        return path
+        deadline = time.monotonic() + float(spec.get("reader_deadline_s", 5))
+        state_name = ReaderGate(folder).seal(
+            body, deadline=deadline, stop_after=spec.get("stop_after_reader"))
+        return folder / "HANDOFF.json", state_name
 
 
 def seal(manifest: dict, knowledge: dict, skills: tuple) -> dict:
