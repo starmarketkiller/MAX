@@ -12,7 +12,7 @@
 | Misurate sul round corrente | 8 |
 | Con dato surrogato | 3 |
 | Mai misurate | 45 |
-| Collisioni di implementazione | 4 |
+| Collisioni di implementazione | 0 |
 | Conflitti fra stato dichiarato e codice | 9 |
 
 ## Fonti
@@ -50,13 +50,13 @@ Legenda: **Sel** indice di isolamento · **TF** timeframe dichiarato
 | 5 | `BAR_UPDN` | UNCLASSIFIED | 43 | `InpStrat_BarUpDn`=F | M15 | `—` | UNKNOWN | — |
 | 6 | `BB_SQUEEZE` | VOLATILITY | 12 | `InpStrat_BB_SQUEEZE`=F | D1 | `sig_bb_squeeze` | UNKNOWN | — |
 | 7 | `BJORGUM` | LIQUIDITY | 6 | `InpStrat_BJORGUM`=F | H4 | `sig_bjorgum` | **MEASURED** | — |
-| 8 | `BOLLINGER` | VOLATILITY | 2 | `InpStrat_BOLLINGER`=T | D1 | `sig_bollinger` | **MEASURED** | RANGE_FADE |
+| 8 | `BOLLINGER` | VOLATILITY | 2 | `InpStrat_BOLLINGER`=T | D1 | `sig_bollinger` | **MEASURED** | — |
 | 9 | `BREAKOUT_ACC` | TREND | 9 | `InpStrat_BREAKOUT_ACC`=T | D1 | `sig_breakout_acc` | **MEASURED** | — |
 | 10 | `CRT` | UNCLASSIFIED | 38 | `InpUseStrat_CRT`=F | M30 | `sig_crt` | UNKNOWN | — |
 | 11 | `DISP_REBAL` | SMC | 35 | `InpUseStrat_DispRebal`=T | H4 | `sig_disp_rebal` | UNKNOWN | — |
 | 12 | `ELLIOTT` | PATTERN | 36 | `InpUseStrat_Elliott`=T | H4 | `—` | UNKNOWN | — |
 | 13 | `EMA_PULLBACK` | TREND | 11 | `InpStrat_EMA_PULLBACK`=F | H4 | `sig_ema_pullback` | UNKNOWN | — |
-| 14 | `FVG_CONT` | SMC | 8 | `InpStrat_FVG_CONT`=T | H4 | `sig_fvg_cont_ext` | **MEASURED** | LIQ_VOID |
+| 14 | `FVG_CONT` | SMC | 8 | `InpStrat_FVG_CONT`=T | H4 | `sig_fvg_cont_core` | **MEASURED** | — |
 | 15 | `FVG_MIT` | SMC | 19 | `InpStrat_FVG_Mit`=F | H4 | `sig_fvg_mit` | UNKNOWN | — |
 | 16 | `FVG_MIT_WINDOW` | UNCLASSIFIED | 39 | `InpStrat_FVG_MIT_WINDOW`=T | H4 | `sig_fvg_mit_window` | UNKNOWN | — |
 | 17 | `ICHIMOKU` | TREND | 13 | `InpStrat_ICHIMOKU`=T | H4 | `sig_ichimoku` | UNKNOWN | — |
@@ -69,19 +69,19 @@ Legenda: **Sel** indice di isolamento · **TF** timeframe dichiarato
 | 24 | `LEVEL_REACTION` | UNCLASSIFIED | 52 | `InpStrat_LevelReaction`=F | M15 | `—` | UNKNOWN | — |
 | 25 | `LEVEL_REACTION_M5` | UNCLASSIFIED | 53 | `InpStrat_LevelReactionM5`=F | M5 | `—` | UNKNOWN | — |
 | 26 | `LIQ_SWEEP` | LIQUIDITY | 7 | `InpStrat_LIQ_SWEEP`=T | D1 | `sig_liq_sweep_ext` | **MEASURED** | — |
-| 27 | `LIQ_VOID` | SMC | 34 | `InpUseStrat_LiqVoid`=F | H4 | `sig_fvg_cont_ext` | UNKNOWN | FVG_CONT |
+| 27 | `LIQ_VOID` | SMC | 34 | `InpUseStrat_LiqVoid`=F | H4 | `sig_fvg_cont_ext` | UNKNOWN | — |
 | 28 | `LONDON_BO` | TREND | 10 | `InpStrat_LONDON_BO`=T | H4 | `sig_london_bo` | UNKNOWN | — |
 | 29 | `MACD` | MOMENTUM | 3 | `InpStrat_MACD`=F | H4 | `sig_macd` | **MEASURED** | — |
 | 30 | `MACD_SMA200` | UNCLASSIFIED | 45 | `InpStrat_MacdSma200`=F | H4 | `—` | UNKNOWN | — |
 | 31 | `MALAYSIAN_SNR` | LIQUIDITY | 26 | `InpStrat_MalaysianSNR`=T | M30 | `sig_malaysian_snr` | UNKNOWN | — |
 | 32 | `NY_REVERSAL` | SESSION | 31 | `InpUseStrat_NYReversal`=T | — | `sig_ny_reversal` | UNKNOWN | — |
-| 33 | `OB_MIT` | SMC | 20 | `InpStrat_OB_Mit`=F | D1 | `sig_ob_mit_ext` | UNKNOWN | — |
-| 34 | `ORDER_BLOCK` | SMC | 15 | `InpStrat_ORDER_BLOCK`=T | D1 | `sig_order_block_ext` | UNKNOWN | — |
+| 33 | `OB_MIT` | SMC | 20 | `InpStrat_OB_Mit`=F | D1 | `sig_ob_mit` | UNKNOWN | — |
+| 34 | `ORDER_BLOCK` | SMC | 15 | `InpStrat_ORDER_BLOCK`=T | D1 | `sig_order_block` | UNKNOWN | — |
 | 35 | `OTE_CONT` | SMC | 25 | `InpStrat_OTE_Cont`=T | D1 | `sig_ote_cont` | UNKNOWN | — |
 | 36 | `PIVOT_WICK` | UNCLASSIFIED | 49 | `InpStrat_PivotWick`=F | M15 | `—` | UNKNOWN | — |
 | 37 | `PMAX` | UNCLASSIFIED | 44 | `InpStrat_PMax`=F | H1 | `—` | UNKNOWN | — |
 | 38 | `PO3` | AMD | 33 | `InpUseStrat_PO3`=T | — | `sig_po3` | UNKNOWN | — |
-| 39 | `RANGE_FADE` | VOLATILITY | 37 | `InpUseStrat_RangeFade`=F | D1 | `sig_bollinger` | UNKNOWN | BOLLINGER |
+| 39 | `RANGE_FADE` | VOLATILITY | 37 | `InpUseStrat_RangeFade`=F | D1 | `sig_range_fade` | UNKNOWN | — |
 | 40 | `RSI_DIV` | MOMENTUM | 14 | `InpStrat_RSI_DIV`=F | H1 | `sig_rsi_div` | UNKNOWN | — |
 | 41 | `RSI_DIV_PINE` | UNCLASSIFIED | 46 | `InpStrat_RsiDivPine`=F | H1 | `—` | UNKNOWN | — |
 | 42 | `SAR` | MOMENTUM | 4 | `InpStrat_SAR`=T | H4 | `sig_sar` | ⚠️ SURROGATE | — |
@@ -132,8 +132,6 @@ collisione e' `UNRESOLVED`, il gruppo vale **un solo generatore di segnali**.
 
 | Gruppo | Funzione condivisa | Rappresentante | Classificazione |
 |---|---|---|---|
-| BOLLINGER ≡ RANGE_FADE | `sig_bollinger` | `BOLLINGER` | PENDING_OWNER_REVIEW |
-| FVG_CONT ≡ LIQ_VOID | `sig_fvg_cont_ext` | `FVG_CONT` | PENDING_OWNER_REVIEW |
 
 ## Proxy dichiarati
 
@@ -142,7 +140,7 @@ la funzione research usata coincide con quella del bersaglio dichiarato?
 
 | Strategia | Proxy dichiarato di | Funzione usata | Coincide col bersaglio |
 |---|---|---|---|
-| `LIQ_VOID` | `FVG_CONT` | `sig_fvg_cont_ext` | sì |
+| `LIQ_VOID` | `FVG_CONT` | `sig_fvg_cont_ext` | **no** |
 | `LONDON_BO` | `BREAKOUT_ACC` | `sig_london_bo` | **no** |
 | `SH_BMS_RTO` | `OB_MIT` | `sig_sh_bms_rto` | **no** |
 | `SMS_BMS_RTO` | `OB_MIT` | `sig_sms_bms_rto` | **no** |

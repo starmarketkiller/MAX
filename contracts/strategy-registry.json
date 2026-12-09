@@ -19,7 +19,7 @@
     "evidence_measured": 8,
     "evidence_surrogate": 3,
     "evidence_unknown": 45,
-    "implementation_collisions": 4,
+    "implementation_collisions": 0,
     "declaration_conflicts": 9
   },
   "strategies": [
@@ -307,25 +307,8 @@
       "proxy_for": null,
       "proxy_target_shares_function": null,
       "research_function": "sig_bollinger",
-      "research_shared_with": [
-        "RANGE_FADE"
-      ],
-      "implementation_collision": {
-        "kind": "IMPLEMENTATION_COLLISION",
-        "status": "UNRESOLVED",
-        "classification": "PENDING_OWNER_REVIEW",
-        "candidate_classifications": [
-          "INTENTIONAL_ALIAS",
-          "DISTINCT_CONCEPT_PROXY_IMPL",
-          "ACCIDENTAL_DUPLICATE",
-          "INCOMPLETE_PLACEHOLDER"
-        ],
-        "shared_function": "sig_bollinger",
-        "partners": [
-          "RANGE_FADE"
-        ],
-        "counts_as_independent_signal_generator": true
-      },
+      "research_shared_with": [],
+      "implementation_collision": null,
       "supported_symbols": null,
       "supported_timeframes": [
         "D1"
@@ -741,26 +724,9 @@
       "research_parity": "APPROXIMATE",
       "proxy_for": null,
       "proxy_target_shares_function": null,
-      "research_function": "sig_fvg_cont_ext",
-      "research_shared_with": [
-        "LIQ_VOID"
-      ],
-      "implementation_collision": {
-        "kind": "IMPLEMENTATION_COLLISION",
-        "status": "UNRESOLVED",
-        "classification": "PENDING_OWNER_REVIEW",
-        "candidate_classifications": [
-          "INTENTIONAL_ALIAS",
-          "DISTINCT_CONCEPT_PROXY_IMPL",
-          "ACCIDENTAL_DUPLICATE",
-          "INCOMPLETE_PLACEHOLDER"
-        ],
-        "shared_function": "sig_fvg_cont_ext",
-        "partners": [
-          "LIQ_VOID"
-        ],
-        "counts_as_independent_signal_generator": true
-      },
+      "research_function": "sig_fvg_cont_core",
+      "research_shared_with": [],
+      "implementation_collision": null,
       "supported_symbols": null,
       "supported_timeframes": [
         "H4"
@@ -1326,27 +1292,10 @@
       "research_implementation": true,
       "research_parity": "PROXY",
       "proxy_for": "FVG_CONT",
-      "proxy_target_shares_function": true,
+      "proxy_target_shares_function": false,
       "research_function": "sig_fvg_cont_ext",
-      "research_shared_with": [
-        "FVG_CONT"
-      ],
-      "implementation_collision": {
-        "kind": "IMPLEMENTATION_COLLISION",
-        "status": "UNRESOLVED",
-        "classification": "PENDING_OWNER_REVIEW",
-        "candidate_classifications": [
-          "INTENTIONAL_ALIAS",
-          "DISTINCT_CONCEPT_PROXY_IMPL",
-          "ACCIDENTAL_DUPLICATE",
-          "INCOMPLETE_PLACEHOLDER"
-        ],
-        "shared_function": "sig_fvg_cont_ext",
-        "partners": [
-          "FVG_CONT"
-        ],
-        "counts_as_independent_signal_generator": false
-      },
+      "research_shared_with": [],
+      "implementation_collision": null,
       "supported_symbols": null,
       "supported_timeframes": [
         "H4"
@@ -1791,7 +1740,7 @@
       "research_parity": "APPROXIMATE",
       "proxy_for": null,
       "proxy_target_shares_function": null,
-      "research_function": "sig_ob_mit_ext",
+      "research_function": "sig_ob_mit",
       "research_shared_with": [],
       "implementation_collision": null,
       "supported_symbols": null,
@@ -1829,7 +1778,7 @@
       "research_parity": "APPROXIMATE",
       "proxy_for": null,
       "proxy_target_shares_function": null,
-      "research_function": "sig_order_block_ext",
+      "research_function": "sig_order_block",
       "research_shared_with": [],
       "implementation_collision": null,
       "supported_symbols": null,
@@ -2089,26 +2038,9 @@
       "research_parity": "APPROXIMATE",
       "proxy_for": null,
       "proxy_target_shares_function": null,
-      "research_function": "sig_bollinger",
-      "research_shared_with": [
-        "BOLLINGER"
-      ],
-      "implementation_collision": {
-        "kind": "IMPLEMENTATION_COLLISION",
-        "status": "UNRESOLVED",
-        "classification": "PENDING_OWNER_REVIEW",
-        "candidate_classifications": [
-          "INTENTIONAL_ALIAS",
-          "DISTINCT_CONCEPT_PROXY_IMPL",
-          "ACCIDENTAL_DUPLICATE",
-          "INCOMPLETE_PLACEHOLDER"
-        ],
-        "shared_function": "sig_bollinger",
-        "partners": [
-          "BOLLINGER"
-        ],
-        "counts_as_independent_signal_generator": false
-      },
+      "research_function": "sig_range_fade",
+      "research_shared_with": [],
+      "implementation_collision": null,
       "supported_symbols": null,
       "supported_timeframes": [
         "D1"
