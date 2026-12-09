@@ -74,3 +74,45 @@ def test_both_lines_a_slow_source_is_a_source_timeout_not_a_deadline(tmp_path):
     status = get_nexus_status(grant("get_nexus_status"), root, now=NOW, health_probe=None, reader=slow,
                               deadline=time.monotonic() + 5)
     assert "SOURCE_TIMEOUT" in status["limits"]  # reported in limits (as in both source lines); not raised as a deadline
+
+
+# --- MASTER-UNIFICATION-01: scadenza complessiva unica e stale_after effettivo --------------------
+def test_single_overall_deadline_caps_every_read_and_marks_expiry(tmp_path):
+    from jarvis_v1.awareness.skills import default_reader
+    root = tree(tmp_path, blocked_queue())
+    seen = []
+
+    def slow_reader(path, timeout_s):
+        seen.append(timeout_s)
+        time.sleep(0.05)
+        return default_reader(path, timeout_s)
+
+    total = time.monotonic() + 1.0
+    result = get_mission_report(grant("get_mission_report"), root, "TASK_BLOCKED", now=NOW, reader=slow_reader,
+                                timeout_s=60, deadline=total)
+    assert len(seen) >= 2
+    assert max(seen) <= 1.0                         # il timeout per lettura non supera il tempo residuo
+    assert seen == sorted(seen, reverse=True)       # e il residuo decresce: un solo tetto, non N tetti
+    assert "DEADLINE" not in result["limits"]
+
+
+def test_expired_deadline_never_yields_a_partial_result_as_complete(tmp_path):
+    root = tree(tmp_path, blocked_queue())
+    result = get_mission_report(grant("get_mission_report"), root, "TASK_BLOCKED", now=NOW,
+                                deadline=time.monotonic() - 1)
+    assert result["state"] == "UNAVAILABLE" and "DEADLINE" in result["limits"] and result["ok"] is False
+    listing = list_active_missions(grant("list_active_missions"), root, now=NOW, deadline=time.monotonic() - 1)
+    assert listing["state"] == "UNAVAILABLE"
+
+
+def test_stale_after_is_applied_to_the_queue_entry_of_a_mission_report(tmp_path):
+    import os
+    from datetime import timedelta
+    root = tree(tmp_path, blocked_queue())
+    queue = root / "server" / "orchestrator_v1" / "runtime_state" / "task_queue_v1.json"
+    old = (NOW - timedelta(days=10)).timestamp()
+    os.utime(queue, (old, old))
+    stale = get_mission_report(grant("get_mission_report"), root, "TASK_BLOCKED", now=NOW, stale_after=timedelta(days=1))
+    assert "QUEUE_STALE" in stale["limits"] and stale["facts"][0]["stale"] is True
+    fresh = get_mission_report(grant("get_mission_report"), root, "TASK_BLOCKED", now=NOW, stale_after=timedelta(days=30))
+    assert "QUEUE_STALE" not in fresh["limits"] and not fresh["facts"][0].get("stale")

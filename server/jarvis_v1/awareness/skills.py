@@ -6,6 +6,7 @@ queue contract.
 """
 from __future__ import annotations
 
+import functools
 import hashlib
 import json
 import os
@@ -278,6 +279,38 @@ def default_reader(path: Path, timeout_s: float) -> str:
     return box.get("data", b"").decode("utf-8")
 
 
+# Scadenza COMPLESSIVA unica (correzione revisione VEGETA): `timeout_s` limita la singola lettura, ma N letture
+# sequenziali potevano sommarsi senza tetto. Ogni abilita' pubblica ora ha UN SOLO tetto assoluto (time.monotonic).
+# Il valore di default e' un limite di sicurezza documentato, NON una soglia dedotta da fonti: va tarato dall'owner.
+DEFAULT_TOTAL_DEADLINE_S = 5.0
+
+
+def _deadlined(func):
+    """Aggiunge il parametro `deadline` (istante assoluto monotonic; default: ora + DEFAULT_TOTAL_DEADLINE_S) e limita ogni
+    lettura al tempo residuo. Se la scadenza interviene, il pacchetto diventa UNAVAILABLE con limite DEADLINE: mai un
+    risultato parziale presentato come completo."""
+    @functools.wraps(func)
+    def wrapper(*args, deadline=None, reader=default_reader, **kwargs):
+        limit = time.monotonic() + DEFAULT_TOTAL_DEADLINE_S if deadline is None else deadline
+        expired = []
+
+        def bounded(path, timeout_s):
+            remaining = limit - time.monotonic()
+            if remaining <= 0:
+                expired.append(True)
+                raise TimeoutError("SOURCE_TIMEOUT")
+            return reader(path, min(float(timeout_s), remaining))
+
+        result = func(*args, reader=bounded, **kwargs)
+        if expired and isinstance(result, dict):
+            result["state"] = "UNAVAILABLE"
+            result["limits"] = list(dict.fromkeys([*(result.get("limits") or []), "DEADLINE"]))
+            if "ok" in result:
+                result["ok"] = False
+        return result
+    return wrapper
+
+
 def load_tasks(root: Path, *, reader=default_reader, timeout_s: float = 2.0):
     try:
         path = resolve_allowed(root, "server/orchestrator_v1/runtime_state/task_queue_v1.json")
@@ -315,6 +348,7 @@ def _public_task(record: dict) -> dict:
     }
 
 
+@_deadlined
 def list_active_missions(grant: ReadGrant, root: Path, *, reader=default_reader,
                          timeout_s: float = 2.0, now=None, stale_after=timedelta(hours=24)):
     grant.require("list_active_missions")
@@ -348,9 +382,11 @@ def _known_documents(root: Path, reader, timeout_s: float, registry):
     return documents, commands
 
 
+@_deadlined
 def get_mission_report(grant: ReadGrant, root: Path, mission_id, *, reader=default_reader,
                        timeout_s: float = 2.0, now=None, stale_after=timedelta(days=7)):
-    del stale_after  # report freshness is provenance-based (attestation), not mtime-based
+    # La freschezza del REPORT resta basata su attestazione (non mtime): contratto fissato da test_jv08.
+    # `stale_after` si applica pero' alla CODA dei task, come in list_active_missions: la voce di coda non e' piu' scartata.
     grant.require("get_mission_report")
     current = _now(now)
     if mission_id in (None, ""):
@@ -397,6 +433,8 @@ def get_mission_report(grant: ReadGrant, root: Path, mission_id, *, reader=defau
             queue_fact = {**_public_task(match), "source": meta["source"],
                           "read_at": meta["read_at"], "content_sha256": meta["content_sha256"],
                           "verification": "verified", "state": match.get("state")}
+            if meta["observed"] < current - stale_after:
+                queue_fact["stale"] = True
     relative = _DOC_FILES.get(mission_id)
     if relative is None and _TASK_ID.fullmatch(mission_id):
         candidate = f"NEXUS_JV07_LOCAL_CHAT/{mission_id}.md"
@@ -434,6 +472,10 @@ def get_mission_report(grant: ReadGrant, root: Path, mission_id, *, reader=defau
             limits.append("HASH_CONFLICT")
         else:
             limits.append("REPORT_UNATTESTED")
+    if queue_fact is not None and queue_fact.get("stale"):
+        limits.append("QUEUE_STALE")
+        if state == "AVAILABLE":
+            state = "STALE"
     packet = _packet("get_mission_report", state=state, source=facts[0]["source"],
                      observed_at=facts[0].get("read_at") or _iso(current), limits=limits,
                      facts=facts, ok=True)
@@ -594,6 +636,8 @@ def get_nexus_status(grant: ReadGrant, root: Path, *, reader=default_reader, tim
                      now=None, health_probe=probe_gateway, stale_after=timedelta(days=2),
                      deadline=None):
     grant.require("get_nexus_status", now=now)
+    if deadline is None:
+        deadline = time.monotonic() + DEFAULT_TOTAL_DEADLINE_S
     budget = lambda: _budget(deadline, timeout_s)  # noqa: E731 - DEADLINE propagates, SOURCE_TIMEOUT is per-source
     current = _now(now)
     limits = []
