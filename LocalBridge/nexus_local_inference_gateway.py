@@ -64,6 +64,7 @@ MEASURED_COLD_START_SECONDS = 11.98
 MEASURED_WARM_SECONDS = 0.72
 COLD_START_MARGIN_SECONDS = 18
 MODEL_BUDGET_SECONDS = 30
+SERVICE_NAME = "nexus-local-inference-gateway"
 
 #: Model-read budget for /v1/jarvis/chat only. JV-06 measured ministral-3:3b
 #: cold loads of 53–60s on this PC, with one request cut off at 60s. 90s covers

@@ -104,7 +104,12 @@ def test_an_unread_account_is_unknown_and_blocked():
 def test_trace_maps_the_new_gate_without_renumbering():
     trace = _src("NXS_Trace.mqh")
     enum = _function_body(trace, "enum ENUM_NXS_GATE_REASON")
-    assert enum.rstrip("}; \n").endswith("GATE_ACCOUNT_MODE")
+    # Later branches append gates at the END (e.g. GATE_EDGE_BOOK, "prior ordinals stay"): what must hold is that
+    # GATE_ACCOUNT_MODE keeps its ordinal, i.e. everything after it was only appended and nothing precedes it that is new.
+    names = re.findall(r"\bGATE_[A-Z_]+\b", enum)
+    assert "GATE_ACCOUNT_MODE" in names
+    assert names[:names.index("GATE_ACCOUNT_MODE") + 1][-1] == "GATE_ACCOUNT_MODE" and names.count("GATE_ACCOUNT_MODE") == 1
+    assert names[names.index("GATE_ACCOUNT_MODE") + 1:] in ([], ["GATE_EDGE_BOOK"])
     assert 'case GATE_ACCOUNT_MODE:      return "ACCOUNT_MODE";' in trace
     assert 'StringFind(r, "account_mode")' in trace
 
