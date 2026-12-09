@@ -6,7 +6,11 @@ Unknown measurement -> no start (UNKNOWN never counts as green). A lock file rec
 time; a lock whose owner is gone is reported, never silently assumed to be a confirmed stop.
 This is not an orchestrator and does not queue work: it admits, runs one command, releases.
 
-Usage:  python tools/nexus_heavy_run.py [--wait SECONDS] [--check] -- <command> [args...]
+The lock file is also the resource LEASE: while its owner is alive, server/orchestrator_v1/core/resource_lease.py makes
+other components (gateway, Jarvis, Ollama worker) refuse to load a model. The child inherits NEXUS_HEAVY_LEASE_PID so it
+(and only it) may still use the local model. --release-models unloads the models currently resident (explicit, opt-in).
+
+Usage:  python tools/nexus_heavy_run.py [--wait SECONDS] [--check] [--release-models] -- <command> [args...]
 Exit codes: 0 ok / child code, 75 busy or memory insufficient (retry later), 78 cannot measure.
 """
 from __future__ import annotations
@@ -87,6 +91,27 @@ def acquire(owner: str) -> tuple[bool, str]:
     return True, "ACQUIRED"
 
 
+def release_resident_models() -> list[dict]:
+    """Opt-in controlled unload: models listed by Ollama /api/ps get keep_alive 0. Never starts or kills a process."""
+    import urllib.request
+    out = []
+    try:
+        with urllib.request.urlopen("http://127.0.0.1:11434/api/ps", timeout=5) as resp:
+            names = [m.get("name") for m in json.loads(resp.read().decode("utf-8")).get("models", []) if m.get("name")]
+    except Exception as exc:  # noqa: BLE001
+        return [{"error": "PS_UNAVAILABLE_%s" % type(exc).__name__}]
+    for name in names:
+        try:
+            req = urllib.request.Request("http://127.0.0.1:11434/api/generate", method="POST",
+                                         data=json.dumps({"model": name, "keep_alive": 0}).encode("utf-8"),
+                                         headers={"Content-Type": "application/json"})
+            urllib.request.urlopen(req, timeout=15).read()
+            out.append({"model": name, "released": True})
+        except Exception as exc:  # noqa: BLE001
+            out.append({"model": name, "released": False, "error": type(exc).__name__})
+    return out
+
+
 def release() -> None:
     try:
         held = json.loads(LOCK_PATH.read_text(encoding="utf-8"))
@@ -99,6 +124,7 @@ def release() -> None:
 def main(argv: list[str]) -> int:
     wait = 0
     check = False
+    release_models = False
     args = list(argv)
     while args and args[0] != "--":
         flag = args.pop(0)
@@ -106,6 +132,8 @@ def main(argv: list[str]) -> int:
             wait = int(args.pop(0))
         elif flag == "--check":
             check = True
+        elif flag == "--release-models":
+            release_models = True
         else:
             print("usage: nexus_heavy_run.py [--wait S] [--check] -- command...", file=sys.stderr)
             return 2
@@ -127,7 +155,9 @@ def main(argv: list[str]) -> int:
             return 78 if why == "UNKNOWN_MEASUREMENT" else 75
         time.sleep(10)
     try:
-        return subprocess.run(command).returncode
+        if release_models:
+            print(json.dumps({"released_models": release_resident_models()}))
+        return subprocess.run(command, env={**os.environ, "NEXUS_HEAVY_LEASE_PID": str(os.getpid())}).returncode
     finally:
         release()
 

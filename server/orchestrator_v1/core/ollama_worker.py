@@ -22,6 +22,11 @@ import time
 
 import requests
 
+try:  # lease di risorse (MASTER-UNIFICATION-01): importabile sia come pacchetto sia da percorso diretto
+    from . import resource_lease
+except ImportError:  # pragma: no cover
+    import resource_lease
+
 OLLAMA_HOST = "127.0.0.1"
 OLLAMA_PORT = 11434
 OLLAMA_BASE = f"http://{OLLAMA_HOST}:{OLLAMA_PORT}"
@@ -42,6 +47,18 @@ def _unload_other_models(keep_model):
                          timeout=15)
         except Exception:  # noqa: BLE001 - best-effort, il modello potrebbe non essere caricato
             pass
+
+
+DEFAULT_KEEP_ALIVE = os.environ.get("NEXUS_OLLAMA_KEEP_ALIVE", "5m")   # finito (PC-OPT-01): mai residente a tempo indeterminato
+
+
+def release_model(model):
+    """Scarico controllato di UN modello (keep_alive 0). Best-effort, esito esplicito."""
+    try:
+        r = requests.post(f"{OLLAMA_BASE}/api/generate", json={"model": model, "keep_alive": 0}, timeout=15)
+        return {"released": r.status_code < 400, "model": model}
+    except Exception as exc:  # noqa: BLE001
+        return {"released": False, "model": model, "error": type(exc).__name__}
 
 
 def resolve_model(configured):
@@ -91,6 +108,11 @@ def call_local_model(prompt, model=DEFAULT_MODEL, num_ctx=8192, timeout=180, jso
     A model that is not already installed returns MODEL_NOT_INSTALLED before
     /api/generate. Nothing in this function downloads or substitutes a model.
     """
+    allowed, lease_reason = resource_lease.model_load_allowed()
+    if not allowed:
+        # Missione pesante in corso: nessuna chiamata a Ollama, quindi nessun (ri)caricamento del modello.
+        return {"success": False, "response_text": None, "error": lease_reason,
+               "wall_seconds": 0, "model": model}
     names, listing_error = list_installed_models(timeout=min(5, max(1, int(timeout or 1))))
     if listing_error:
         return {"success": False, "response_text": None, "error": listing_error,
@@ -101,7 +123,8 @@ def call_local_model(prompt, model=DEFAULT_MODEL, num_ctx=8192, timeout=180, jso
     if ensure_single_resident:
         _unload_other_models(model)
 
-    payload = {"model": model, "prompt": prompt, "stream": False, "options": {"num_ctx": num_ctx}}
+    payload = {"model": model, "prompt": prompt, "stream": False, "options": {"num_ctx": num_ctx},
+               "keep_alive": DEFAULT_KEEP_ALIVE}
     if json_mode:
         payload["format"] = "json"
 
