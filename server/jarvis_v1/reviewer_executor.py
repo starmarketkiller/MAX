@@ -21,6 +21,16 @@ def main() -> int:
         same = gate.recover(request["attempt_id"]) == "HISTORICAL_ACCEPTED"
         other = gate.recover("b" * 32) == "ATTEMPT_MISMATCH"
         decision = "APPROVE" if same and other else "REJECT"
+    elif request["mode"] == "status":
+        text = path.read_text(encoding="utf-8")
+        decision = "APPROVE" if all((
+            f'ROUTE = "{request["route"]}"' in text,
+            request["next_task_id"] in text,
+            request["attempt_id"] in text,
+            "MODEL_AUTHOR = False" in text,
+            "qwen3:0.6b" not in text,
+            request["knowledge_sha256"] in text,
+        )) else "REJECT"
     else:
         text = path.read_text(encoding="utf-8")
         decision = "APPROVE" if request["next_task_id"] in text and request["attempt_id"] in text else "REJECT"

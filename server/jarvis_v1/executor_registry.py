@@ -9,8 +9,20 @@ STATIC = {
     "deterministic_worker.check_file_hash": {"provider": "local", "invocation": "in-process"},
     "CLAUDE": {"provider": "anthropic", "invocation": "api-key-absent"},
     "CURSOR": {"provider": "cursor", "invocation": "real-cli-refused-by-existing-adapter"},
-    "CODEX": {"provider": "openai", "invocation": "adapter-absent"},
+    "CODEX": {"provider": "openai", "invocation": "binary-present-not-invoked",
+              "path": r"C:\Users\User\.codex\.sandbox-bin\codex.exe", "version": "0.160.1"},
     "OLLAMA": {"provider": "local", "invocation": "not-called"},
+}
+
+
+# Research-to-implementation. A studied or installed tool is not a completed one.
+TECHNOLOGIES = {
+    "aider": "SOURCE_RECOVERED",
+    "airllm": "REJECTED_WITH_EVIDENCE",
+    "ollama": "QUALIFIED",
+    "mcp_authorized_read": "USED_IN_REAL_WORKFLOW",
+    "free_coding_worker": "USED_IN_REAL_WORKFLOW",
+    "vembit": "REJECTED_WITH_EVIDENCE",
 }
 
 

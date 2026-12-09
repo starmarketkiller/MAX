@@ -7,6 +7,7 @@ import sys
 from pathlib import Path
 
 from jarvis_v1.free_coding_worker import FreeCodingWorkerHandler
+from jarvis_v1.resource_plan import render_status
 
 
 def bind_attempt(source: str) -> str:
@@ -35,6 +36,9 @@ def main() -> int:
     if request["mode"] == "bind":
         content = bind_attempt(Path(request["source"]).read_text(encoding="utf-8"))
         summary = "Bind recover() to the attempt id."
+    elif request["mode"] == "status":
+        content = render_status(request)
+        summary = "Record the route and the technology states."
     elif request["mode"] == "follow":
         content = (
             '"""Deterministic follow-up. Not a model inference."""\n'
