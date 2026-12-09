@@ -1,0 +1,155 @@
+//@version=6
+// =============================================================================
+// NEXUS EA - IFVG base (XAUUSD H4)
+// Verification engine for NXS_Strat_IFVG_Reversal with InpNXR_Enable=false.
+// The NXR path is a different M15/H1 context + M5 reaction state machine and
+// is intentionally not represented by this H4 script.
+//
+// Timing equivalence at a Pine bar close:
+//   MQL shift1 = current closed Pine bar
+//   MQL shift2 = Pine [1]
+//   MQL shift4 = Pine [3]
+// The previous script used close[1] with [2]/[4] and was one H4 bar late.
+// TradingView market orders fill at the next bar open, as in the research
+// engine's next_open mode. The EMA gate is necessarily evaluated at the
+// signal close here; a gap across EMA200 before the next open remains a small
+// platform limitation versus the live MQL gate.
+// =============================================================================
+strategy("NEXUS EA - IFVG base (XAUUSD H4)", shorttitle="NXS-IFVG", overlay=true,
+     calc_on_every_tick=false, pyramiding=0, default_qty_type=strategy.fixed,
+     default_qty_value=1, initial_capital=10000, currency=currency.USD,
+     commission_type=strategy.commission.cash_per_contract, commission_value=0,
+     slippage=0)
+
+// Inputs
+swingWing = input.int(3, "Structure pivot wing", minval=1)
+gapMinMult = input.float(0.2, "Minimum gap x ATR", minval=0.0)
+reactionBodyMult = input.float(0.3, "Reaction body x ATR", minval=0.0)
+slBufferMult = input.float(0.5, "SL buffer x ATR", minval=0.0)
+tpAtrMult = input.float(2.4, "TP distance x ATR", minval=0.1)
+useHtfFilter = input.bool(true, "Use EMA200 profile gate")
+useLiveTrail = input.bool(true, "Use live ATR overlay")
+trailAtrMult = input.float(2.5, "Trail distance x ATR", minval=0.1)
+trailActivateAtr = input.float(1.0, "Trail activation x ATR", minval=0.0)
+atrLen = input.int(14, "ATR length", minval=1)
+maxHoldBars = input.int(40, "Time exit bars", minval=1)
+startDate = input.time(timestamp("2019-01-01T00:00:00"), "Backtest from")
+endDate = input.time(timestamp("2026-12-31T00:00:00"), "Backtest to")
+
+atrVal = ta.atr(atrLen)
+ema200 = ta.ema(close, 200)
+inRange = time >= startDate and time <= endDate
+
+// Same-timeframe structure engine. ta.pivot* confirms the pivot current-3 at
+// this close when swingWing=3, equivalent to the first eligible MQL shift4.
+ph = ta.pivothigh(swingWing, swingWing)
+pl = ta.pivotlow(swingWing, swingWing)
+
+var float lastSwingHigh = na
+var float prevSwingHigh = na
+var float lastSwingLow = na
+var float prevSwingLow = na
+if not na(ph)
+    prevSwingHigh := lastSwingHigh
+    lastSwingHigh := ph
+if not na(pl)
+    prevSwingLow := lastSwingLow
+    lastSwingLow := pl
+
+var int structTrend = 0
+trendBefore = structTrend
+if not na(lastSwingHigh) and not na(prevSwingHigh) and not na(lastSwingLow) and not na(prevSwingLow)
+    hh = lastSwingHigh > prevSwingHigh
+    hl = lastSwingLow > prevSwingLow
+    lh = lastSwingHigh < prevSwingHigh
+    ll = lastSwingLow < prevSwingLow
+    if hh and hl
+        structTrend := 1
+    else if lh and ll
+        structTrend := -1
+
+c1 = close
+o1 = open
+h2 = high[1]
+l2 = low[1]
+h4 = high[3]
+l4 = low[3]
+
+chochUp = not na(lastSwingHigh) and c1 > lastSwingHigh and trendBefore == -1
+chochDown = not na(lastSwingLow) and c1 < lastSwingLow and trendBefore == 1
+bodyAbs = math.abs(c1 - o1)
+reactionBear = c1 < o1 and bodyAbs > atrVal * reactionBodyMult
+reactionBull = c1 > o1 and bodyAbs > atrVal * reactionBodyMult
+
+bullFvgInvalidatedDown = l2 > h4 + gapMinMult * atrVal and c1 < h4
+bearFvgInvalidatedUp = h2 < l4 - gapMinMult * atrVal and c1 > l4
+rawShort = bullFvgInvalidatedDown and reactionBear and chochDown
+rawLong = bearFvgInvalidatedUp and reactionBull and chochUp
+
+htfBlocksBuy = useHtfFilter and close < ema200
+htfBlocksSell = useHtfFilter and close > ema200
+longCond = inRange and rawLong and not htfBlocksBuy
+shortCond = inRange and rawShort and not htfBlocksSell
+
+// Entry/management. The profit order is expressed in ticks, so it is based
+// on TradingView's actual next-open fill rather than on the signal close.
+var float pendingSL = na
+var float pendingAtr = na
+var float slLevel = na
+var float tpLevel = na
+var int entryBarIdx = na
+
+if longCond and strategy.position_size == 0
+    pendingSL := h2 - slBufferMult * atrVal
+    pendingAtr := atrVal
+    strategy.entry("Long", strategy.long, comment="IFVG bear-to-bull + CHoCH")
+    strategy.exit("Exit Long", "Long", stop=pendingSL,
+         profit=tpAtrMult * pendingAtr / syminfo.mintick)
+
+if shortCond and strategy.position_size == 0
+    pendingSL := l2 + slBufferMult * atrVal
+    pendingAtr := atrVal
+    strategy.entry("Short", strategy.short, comment="IFVG bull-to-bear + CHoCH")
+    strategy.exit("Exit Short", "Short", stop=pendingSL,
+         profit=tpAtrMult * pendingAtr / syminfo.mintick)
+
+newPosition = strategy.position_size != 0 and strategy.position_size[1] == 0
+if newPosition
+    slLevel := pendingSL
+    tpLevel := strategy.position_avg_price + math.sign(strategy.position_size) * tpAtrMult * pendingAtr
+    entryBarIdx := bar_index
+
+if strategy.position_size > 0
+    if useLiveTrail and close - strategy.position_avg_price >= trailActivateAtr * atrVal
+        slLevel := math.max(slLevel, close - trailAtrMult * atrVal)
+    strategy.exit("Exit Long", "Long", stop=slLevel, limit=tpLevel)
+
+if strategy.position_size < 0
+    if useLiveTrail and strategy.position_avg_price - close >= trailActivateAtr * atrVal
+        slLevel := math.min(slLevel, close + trailAtrMult * atrVal)
+    strategy.exit("Exit Short", "Short", stop=slLevel, limit=tpLevel)
+
+if strategy.position_size != 0 and not na(entryBarIdx) and bar_index - entryBarIdx >= maxHoldBars
+    strategy.close_all(comment="TimeExit")
+
+if strategy.position_size == 0 and strategy.position_size[1] != 0
+    slLevel := na
+    tpLevel := na
+    entryBarIdx := na
+
+plot(ema200, title="EMA200", color=color.new(color.orange, 30))
+plot(lastSwingHigh, title="Last swing high", color=color.new(color.red, 60))
+plot(lastSwingLow, title="Last swing low", color=color.new(color.lime, 60))
+plot(slLevel, title="Active SL", color=color.new(color.red, 0), style=plot.style_linebr)
+plot(tpLevel, title="Active TP", color=color.new(color.green, 0), style=plot.style_linebr)
+plotshape(longCond, title="IFVG Buy", style=shape.triangleup,
+     location=location.belowbar, color=color.lime, size=size.tiny)
+plotshape(shortCond, title="IFVG Sell", style=shape.triangledown,
+     location=location.abovebar, color=color.red, size=size.tiny)
+
+if barstate.islast and timeframe.period != "240"
+    label.new(bar_index, high, "Set chart to H4 (240 minutes)",
+         style=label.style_label_down, color=color.red, textcolor=color.white)
+
+alertcondition(longCond, "NXS IFVG BUY", "NEXUS IFVG: bearish FVG invalidated up + CHoCH")
+alertcondition(shortCond, "NXS IFVG SELL", "NEXUS IFVG: bullish FVG invalidated down + CHoCH")

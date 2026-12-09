@@ -1,0 +1,134 @@
+//@version=6
+// =============================================================================
+// NEXUS EA - FVG_MIT base (FVG maturo + rigetto) - XAUUSD D1
+// -----------------------------------------------------------------------------
+// Verifica indipendente del SOLO percorso InpNXR_Enable=false. NXR ON usa
+// zone persistenti M15/H1 e una reaction M15: e' un contratto differente.
+//
+// Alla chiusura D1 i si conoscono rigetto e zona. Nella D1 successiva il MQL
+// vede quella candela come shift1, high/low[4] come shift5 e [6] come shift7.
+// Il live entra a mercato quando il BID visita la zona durante quella sola D1.
+// Pine lo approssima con uno stop-limit confinato ai bordi, valido una barra.
+// Questo evita look-ahead e il vecchio ritardo D1, ma non replica tick/spread.
+//
+// Zona bullish: low[6] > high[4] + 0.15 ATR -> [high[4], low[6]].
+// Zona bearish: high[6] < low[4] - 0.15 ATR -> [high[6], low[4]].
+// Rigetto: candela corrente direzionale con corpo > 0.35 ATR.
+// SL: bordo lontano +/- 0.4 ATR. TP: entry +/- 2.5 ATR, non multiplo di R.
+// Profilo: EMA200 D1; time exit 40 D1. Il trailing live e' verificato altrove.
+//
+// Audit 06/08: il vecchio Pine usava tocco e rigetto sulla stessa D1, poi
+// entrava all'open successivo. Non era il timing della funzione MQL.
+// =============================================================================
+strategy("NEXUS EA - FVG_MIT base (XAUUSD D1)", shorttitle="NXS-FVGMIT", overlay=true,
+     calc_on_every_tick=false, pyramiding=0, default_qty_type=strategy.fixed,
+     default_qty_value=1, initial_capital=10000, currency=currency.USD,
+     commission_type=strategy.commission.cash_per_contract, commission_value=0,
+     slippage=0)
+
+// ----------------------------- Input ----------------------------------------
+gapMinMult = input.float(0.15, "Gap minimo zona x ATR")
+rejectionBodyMult = input.float(0.35, "Corpo minimo rigetto x ATR")
+slBufferMult = input.float(0.4, "SL oltre bordo zona x ATR")
+tpAtrMult = input.float(2.5, "TP fisso x ATR dall'entry")
+useHtfFilter = input.bool(true, "Filtro profilo EMA200 D1")
+atrLen = input.int(14, "ATR length")
+maxHoldBars = input.int(40, "Time exit (barre)")
+startDate = input.time(timestamp("2019-01-01T00:00:00"), "Backtest da")
+endDate = input.time(timestamp("2026-12-31T00:00:00"), "Backtest a")
+
+// ----------------------------- Setup chiuso ---------------------------------
+atrVal = ta.atr(atrLen)
+ema200 = ta.ema(close, 200)
+inRange = time >= startDate and time <= endDate
+
+// Quando l'ordine sara' attivo nella prossima D1, questi offset saranno
+// rispettivamente shift5 e shift7 del MQL.
+h2 = high[4]
+l2 = low[4]
+h0 = high[6]
+l0 = low[6]
+bodyAbs = math.abs(close - open)
+rejectionBull = close > open and bodyAbs > atrVal * rejectionBodyMult
+rejectionBear = close < open and bodyAbs > atrVal * rejectionBodyMult
+
+bullZoneValid = l0 > h2 + gapMinMult * atrVal
+bullLo = h2
+bullHi = l0
+bearZoneValid = h0 < l2 - gapMinMult * atrVal
+bearLo = h0
+bearHi = l2
+
+rawLong = bullZoneValid and rejectionBull
+rawShort = bearZoneValid and rejectionBear
+htfBlocksBuy = useHtfFilter and close < ema200
+htfBlocksSell = useHtfFilter and close > ema200
+longCond = inRange and rawLong and not htfBlocksBuy
+shortCond = inRange and rawShort and not htfBlocksSell
+
+// ----------------------------- Ordine next-D1 -------------------------------
+var float pendingSL = na
+var float pendingTP = na
+var float slLevel = na
+var float tpLevel = na
+var int entryBarIdx = na
+var int pendingOrderBar = na
+
+// Al close della D1 successiva il setup a eta' fissa non esiste piu'. Se il
+// limit non e' stato riempito, viene cancellato prima di poter vivere 2 giorni.
+if not na(pendingOrderBar) and bar_index > pendingOrderBar and strategy.position_size == 0
+    strategy.cancel("Long")
+    strategy.cancel("Short")
+    pendingOrderBar := na
+
+newPosition = strategy.position_size != 0 and strategy.position_size[1] == 0
+if newPosition
+    slLevel := pendingSL
+    tpLevel := pendingTP
+    entryBarIdx := bar_index
+    pendingOrderBar := na
+
+if longCond and strategy.position_size == 0 and na(pendingOrderBar)
+    // Primo contatto di un rientro dall'alto nella zona bullish.
+    entryPx = bullHi
+    pendingSL := bullLo - slBufferMult * atrVal
+    pendingTP := entryPx + tpAtrMult * atrVal
+    slLevel := pendingSL
+    tpLevel := pendingTP
+    pendingOrderBar := bar_index
+    strategy.entry("Long", strategy.long, stop=bullLo, limit=entryPx,
+         comment="FVG_MIT base next-D1 touch")
+    strategy.exit("Exit Long", "Long", stop=pendingSL, limit=pendingTP)
+else if shortCond and strategy.position_size == 0 and na(pendingOrderBar)
+    // Primo contatto di un rientro dal basso nella zona bearish.
+    entryPx = bearLo
+    pendingSL := bearHi + slBufferMult * atrVal
+    pendingTP := entryPx - tpAtrMult * atrVal
+    slLevel := pendingSL
+    tpLevel := pendingTP
+    pendingOrderBar := bar_index
+    strategy.entry("Short", strategy.short, stop=bearHi, limit=entryPx,
+         comment="FVG_MIT base next-D1 touch")
+    strategy.exit("Exit Short", "Short", stop=pendingSL, limit=pendingTP)
+
+// ----------------------------- Gestione -------------------------------------
+if strategy.position_size != 0 and not na(entryBarIdx) and (bar_index - entryBarIdx) >= maxHoldBars
+    strategy.close_all(comment="TimeExit")
+
+if strategy.position_size > 0
+    strategy.exit("Exit Long", "Long", stop=slLevel, limit=tpLevel)
+if strategy.position_size < 0
+    strategy.exit("Exit Short", "Short", stop=slLevel, limit=tpLevel)
+
+// ----------------------------- Plot / alert ---------------------------------
+plot(bullZoneValid ? bullLo : na, "Zona bull lo next-D1", color=color.new(color.lime, 0), style=plot.style_linebr)
+plot(bullZoneValid ? bullHi : na, "Zona bull hi next-D1", color=color.new(color.lime, 0), style=plot.style_linebr)
+plot(bearZoneValid ? bearLo : na, "Zona bear lo next-D1", color=color.new(color.red, 0), style=plot.style_linebr)
+plot(bearZoneValid ? bearHi : na, "Zona bear hi next-D1", color=color.new(color.red, 0), style=plot.style_linebr)
+
+if barstate.islast and timeframe.period != "D"
+    label.new(bar_index, high, "FVG_MIT base richiede chart D1", style=label.style_label_down,
+         color=color.new(color.red, 0), textcolor=color.white)
+
+alertcondition(longCond, "NXS FVG_MIT BUY setup", "FVG_MIT base: limit BUY valido nella prossima D1")
+alertcondition(shortCond, "NXS FVG_MIT SELL setup", "FVG_MIT base: limit SELL valido nella prossima D1")

@@ -1,0 +1,226 @@
+{
+  "surface": "report",
+  "manifest": {
+    "version": 1,
+    "surface": "report",
+    "title": "Malaysian SNR su Gold: test annuale low timeframe",
+    "description": "Diagnosi delle varianti QML, Marriage e QMX su XAUUSD con un anno di dati M1/M5 BID/ASK.",
+    "generatedAt": "2026-08-13T16:45:48Z",
+    "sources": [
+      {
+        "id": "walkforward",
+        "label": "Walk-forward annuale Malaysian SNR V3",
+        "path": "server/data_cache/malaysian_snr_v3_long_walkforward_v1.json",
+        "query": {
+          "description": "Estrae il riepilogo dei tre rapporti dal walk-forward validato.",
+          "engine": "SQLite",
+          "executed_at": "2026-08-13T16:51:00Z",
+          "language": "sql",
+          "sql": "WITH scope_summary(scope_order, scope, candidate, development_trades, positive_folds, development_expectancy_r, validation_trades, validation_pf, validation_expectancy_r, verdict) AS (VALUES (1, 'H1 → M15', 'QMX lasca', 26, '1/3', 0.086808, NULL, NULL, NULL, 'FAIL sviluppo'), (2, 'M30 → M5', 'QMX lasca', 52, '3/3', 0.251596, 17, 0.55, -0.356, 'FAIL validazione'), (3, 'M15 → M1', 'QMX lasca', 123, '0/3', -0.372171, NULL, NULL, NULL, 'FAIL sviluppo')) SELECT * FROM scope_summary ORDER BY scope_order;",
+          "filters": [
+            "Sviluppo: primi tre fold fino al 60% del campione",
+            "Validazione mostrata solo quando aperta dal gate"
+          ],
+          "metric_definitions": [
+            "Expectancy R: risultato medio netto per trade in unità di rischio iniziale.",
+            "Candidato eleggibile: tre fold attivi, almeno due positivi, minimo trade ed expectancy pesata positiva."
+          ]
+        }
+      },
+      {
+        "id": "qa",
+        "label": "Validazione indipendente del walk-forward",
+        "path": "server/data_cache/malaysian_snr_v3_long_walkforward_v1_qa.json",
+        "query": {
+          "description": "Estrae la decomposizione dell'expectancy QMX lasca prima e dopo i costi.",
+          "engine": "SQLite",
+          "executed_at": "2026-08-13T16:51:00Z",
+          "language": "sql",
+          "sql": "WITH expectancy_by_scope(scope, basis, expectancy_r, candidate, trades, verdict) AS (VALUES ('H1 → M15', 'Lorda', 0.188077, 'QMX lasca', 26, 'Fallisce sviluppo'), ('H1 → M15', 'Netta', 0.086923, 'QMX lasca', 26, 'Fallisce sviluppo'), ('M30 → M5', 'Lorda', 0.4075, 'QMX lasca', 52, 'Fallisce validazione'), ('M30 → M5', 'Netta', 0.251154, 'QMX lasca', 52, 'Fallisce validazione'), ('M15 → M1', 'Lorda', 0.005041, 'QMX lasca', 123, 'Fallisce sviluppo'), ('M15 → M1', 'Netta', -0.372033, 'QMX lasca', 123, 'Fallisce sviluppo')) SELECT * FROM expectancy_by_scope;",
+          "metric_definitions": [
+            "Expectancy lorda: media di r_gross sui trade con lista completa.",
+            "Expectancy netta: media di r dopo spread, commissione e slippage."
+          ]
+        }
+      },
+      {
+        "id": "funnel_extract",
+        "label": "Funnel QMX M30→M5",
+        "path": "server/data_cache/malaysian_snr_v3_long_walkforward_v1.json",
+        "query": {
+          "description": "Estrae i contatori causali aggregati dei tre fold di sviluppo QMX lasca M5.",
+          "engine": "SQLite",
+          "executed_at": "2026-08-13T16:51:00Z",
+          "language": "sql",
+          "sql": "WITH m5_funnel(stage_order, stage, count, interpretation) AS (VALUES (1, 'Zone create', 4478, 'La strategia trova molte strutture SNR.'), (2, 'Touch della zona', 25790, 'Ogni zona può essere toccata più volte.'), (3, 'Conferma armata', 2819, 'Il touch soddisfa i prerequisiti.'), (4, 'Rottura struttura', 1485, 'Circa metà delle conferme armate rompe la struttura.'), (5, 'Confluenza QMX', 78, 'La geometria QMX è il filtro più selettivo.'), (6, 'Segnali', 55, 'Il setup completo genera il segnale.'), (7, 'Trade aperti', 52, 'Solo 3 segnali sono bloccati dall''esecuzione.')) SELECT * FROM m5_funnel ORDER BY stage_order;"
+        }
+      },
+      {
+        "id": "data_manifest",
+        "label": "Manifest dati XAUUSD M1/M5",
+        "path": "server/data_cache/dukascopy_low_tf_12m_manifest.json",
+        "href": "https://www.dukascopy.com/swiss/english/marketwatch/historical/"
+      },
+      {
+        "id": "sequence_pdf",
+        "label": "Sequence.pdf",
+        "path": "docs/sources/corpus/Sequence.pdf"
+      },
+      {
+        "id": "rare_snr_pdf",
+        "label": "My Rare SNR Course 2.pdf",
+        "path": "docs/sources/corpus/My Rare SNR Course 2.pdf"
+      }
+    ],
+    "charts": [
+      {
+        "id": "expectancy_cost_chart",
+        "title": "Expectancy lorda e netta dei candidati QMX laschi",
+        "description": "Sviluppo 0%-60% del campione annuale; R media per trade.",
+        "type": "bar",
+        "dataset": "expectancy_by_scope",
+        "encodings": {
+          "x": { "field": "scope", "type": "nominal", "title": "Rapporto setup → esecuzione" },
+          "y": { "field": "expectancy_r", "type": "quantitative", "title": "Expectancy (R/trade)" },
+          "color": { "field": "basis", "type": "nominal", "title": "Risultato" }
+        },
+        "options": {
+          "orientation": "vertical",
+          "grouping": "grouped",
+          "legend": { "position": "top" },
+          "valueLabels": true,
+          "zeroBaseline": true
+        },
+        "sourceId": "qa"
+      }
+    ],
+    "tables": [
+      {
+        "id": "scope_results_table",
+        "title": "Esito per rapporto di timeframe",
+        "description": "Sviluppo e, quando aperta dal gate, validazione fuori campione con costi base.",
+        "dataset": "scope_summary",
+        "columns": [
+          { "field": "scope_order", "label": "Ordine", "type": "number" },
+          { "field": "scope", "label": "Setup → esecuzione", "type": "text" },
+          { "field": "candidate", "label": "Candidato", "type": "text" },
+          { "field": "development_trades", "label": "Trade sviluppo", "type": "number" },
+          { "field": "positive_folds", "label": "Fold positivi", "type": "text" },
+          { "field": "development_expectancy_r", "label": "Exp. sviluppo (R)", "type": "number" },
+          { "field": "validation_trades", "label": "Trade validazione", "type": "number" },
+          { "field": "validation_pf", "label": "PF validazione", "type": "number" },
+          { "field": "validation_expectancy_r", "label": "Exp. validazione (R)", "type": "number" },
+          { "field": "verdict", "label": "Verdetto", "type": "text" }
+        ],
+        "defaultSort": { "field": "scope_order", "direction": "asc" },
+        "sourceId": "walkforward"
+      },
+      {
+        "id": "m5_funnel_table",
+        "title": "Dove si restringe QMX su M5",
+        "description": "Conteggi aggregati nei tre fold di sviluppo della variante QMX lasca.",
+        "dataset": "m5_funnel",
+        "columns": [
+          { "field": "stage_order", "label": "Ordine", "type": "number" },
+          { "field": "stage", "label": "Passaggio", "type": "text" },
+          { "field": "count", "label": "Eventi", "type": "number" },
+          { "field": "interpretation", "label": "Interpretazione", "type": "text" }
+        ],
+        "defaultSort": { "field": "stage_order", "direction": "asc" },
+        "sourceId": "funnel_extract"
+      }
+    ],
+    "blocks": [
+      {
+        "id": "title",
+        "type": "markdown",
+        "body": "# Malaysian SNR su Gold: test annuale low timeframe"
+      },
+      {
+        "id": "executive_summary",
+        "type": "markdown",
+        "sourceId": "walkforward",
+        "body": "## Executive Summary\n\n- **La strategia non è bloccata da una carenza di segnali.** La QML base apre 192 trade su M15, 453 su M5 e 1.103 su M1 nei soli fold di sviluppo.\n- **La qualità e la stabilità sono il problema.** H1→M15 e M15→M1 falliscono lo sviluppo; M30→M5 seleziona QMX lasca con +0,252R netti nello sviluppo, ma in validazione scende a -0,356R e PF 0,55.\n- **M1 è economicamente inadatto alla forma attuale.** QMX lasca è quasi piatta prima dei costi (+0,005R), ma perde -0,372R netti: spread, commissione e slippage valgono circa -0,377R per trade.\n- **Nessuna variante va abilitata live e il rischio 5% non va ancora applicato.** Il periodo finale è rimasto sigillato per tutti i rapporti."
+      },
+      {
+        "id": "quality_not_frequency",
+        "type": "markdown",
+        "sourceId": "walkforward",
+        "body": "## Il collo di bottiglia è la qualità, non la frequenza\n\nLa versione base genera abbastanza opportunità su tutti i timeframe. Su M5, 4.478 zone e 25.105 episodi di touch producono 634 segnali e 453 trade, ma nessuno dei tre fold della QML base è positivo dopo i costi. Sbloccare indiscriminatamente più trade aumenterebbe l'esposizione a segnali che il test annuale classifica già come privi di edge netto.\n\n**Implicazione:** il prossimo intervento deve cambiare la definizione del setup o la selezione del contesto; non deve semplicemente ridurre i blocchi di posizione."
+      },
+      {
+        "id": "expectancy_chart_block",
+        "type": "chart",
+        "chartId": "expectancy_cost_chart"
+      },
+      {
+        "id": "cost_interpretation",
+        "type": "markdown",
+        "sourceId": "qa",
+        "body": "## I costi spiegano M1, ma non il fallimento M5 in validazione\n\nNel campione di sviluppo, QMX lasca conserva un margine netto su M15 (+0,087R) e M5 (+0,251R), mentre su M1 i costi assorbono interamente un risultato lordo quasi nullo. Per M5, però, la validazione è negativa anche prima dei costi: -0,199R lordi per trade. Questo esclude l'ipotesi che basti un broker più economico per rendere stabile la variante.\n\n**Implicazione:** M5 resta il candidato di ricerca più interessante, ma serve una regola di contesto capace di distinguere il regime di sviluppo da quello di validazione."
+      },
+      {
+        "id": "scope_results_block",
+        "type": "table",
+        "tableId": "scope_results_table"
+      },
+      {
+        "id": "qmx_filtering",
+        "type": "markdown",
+        "sourceId": "walkforward",
+        "body": "## QMX stretta blocca troppo; QMX lasca seleziona meglio ma non generalizza\n\nLa geometria stretta produce 1 solo trade su M15, 0 su M5 e 4 su M1: è troppo rara per essere valutata. Su M5 la QMX lasca trasforma 1.485 eventi di rottura strutturale in 78 confluenze, 55 segnali e 52 trade. Nello sviluppo tutti e tre i fold sono positivi; nella validazione arrivano soltanto 17 trade, con 5 vittorie e 12 perdite.\n\n**Implicazione:** la linea d'impulso/QMX è informativa, ma le tolleranze attuali catturano una geometria che dipende dal regime. Il disegno va completato con un contesto causale, non reso soltanto più largo."
+      },
+      {
+        "id": "m5_funnel_block",
+        "type": "table",
+        "tableId": "m5_funnel_table"
+      },
+      {
+        "id": "next_steps",
+        "type": "markdown",
+        "body": "## Prossimi passi consigliati\n\n1. **Tenere Malaysian SNR disabilitata nel live.** Non modificare ancora rischio base o sizing a 5%.\n\n2. **Concentrare la V4 su M30→M5.** È l'unico rapporto che ha prodotto tre fold di sviluppo positivi; M1 va sospeso finché l'edge lordo non supera chiaramente i costi.\n\n3. **Aggiungere un filtro di contesto definito prima del nuovo test.** Le ipotesi più coerenti con i disegni sono: origine dell'impulso e fresh SNR, direzione/pendenza della trendline, qualità dell'engulf QMX, distanza dal prossimo livello opposto e sessione/volatilità. Vanno testate una alla volta.\n\n4. **Acquisire un secondo periodo fresco.** La validazione 2024 è già stata osservata; per evitare adattamento retrospettivo, la prossima versione deve usare almeno un altro anno non ancora aperto come holdout finale.\n\n5. **Confermare i finalisti col flusso tick grezzo e col contratto del broker reale.** Il feed M1 BID/ASK è adatto alla ricerca veloce; i candidati vanno poi rigiocati con tick, stop level, lotto minimo e commissioni reali."
+      },
+      {
+        "id": "further_questions",
+        "type": "markdown",
+        "body": "## Domande da risolvere nella V4\n\n- Quale proprietà distingue i 52 trade QMX positivi nello sviluppo dai 17 trade negativi della validazione?\n- Il valore del setup viene dalla QMX stessa o dal regime di volatilità/sessione in cui compare?\n- Le ancore della trendline devono essere selezionate con la regola 1/2 e Sequence più fedelmente, invece della tolleranza geometrica attuale?\n- La struttura regge su un secondo anno e su tick grezzi senza ampliare le regole dopo aver visto i risultati?"
+      },
+      {
+        "id": "caveats",
+        "type": "markdown",
+        "sourceId": "data_manifest",
+        "body": "## Caveat e assunzioni\n\n- I prezzi sono candele M1 BID/ASK Dukascopy; non rappresentano lo spread del broker offshore dell'utente.\n- Il modello base usa commissione $7/lotto e slippage $0,05; lo stress usa spread ×1,5, commissione $10/lotto e slippage $0,15.\n- La leva 1:500 non crea edge: influenza margine e fattibilità del lotto, non profit factor o expectancy.\n- Il rischio 5% è deliberatamente escluso perché nessuna configurazione ha superato sviluppo, validazione base e validazione stress.\n- La lista dettagliata dei trade M1 QML base è limitata a 200 per fold; totali e metriche del motore sono completi, ma la decomposizione trade-level lorda di quella singola variante non è certificata."
+      }
+    ]
+  },
+  "snapshot": {
+    "version": 1,
+    "status": "ready",
+    "generatedAt": "2026-08-13T16:51:00Z",
+    "datasets": {
+      "expectancy_by_scope": [
+        { "scope": "H1 → M15", "basis": "Lorda", "expectancy_r": 0.188077, "candidate": "QMX lasca", "trades": 26, "verdict": "Fallisce sviluppo" },
+        { "scope": "H1 → M15", "basis": "Netta", "expectancy_r": 0.086923, "candidate": "QMX lasca", "trades": 26, "verdict": "Fallisce sviluppo" },
+        { "scope": "M30 → M5", "basis": "Lorda", "expectancy_r": 0.4075, "candidate": "QMX lasca", "trades": 52, "verdict": "Fallisce validazione" },
+        { "scope": "M30 → M5", "basis": "Netta", "expectancy_r": 0.251154, "candidate": "QMX lasca", "trades": 52, "verdict": "Fallisce validazione" },
+        { "scope": "M15 → M1", "basis": "Lorda", "expectancy_r": 0.005041, "candidate": "QMX lasca", "trades": 123, "verdict": "Fallisce sviluppo" },
+        { "scope": "M15 → M1", "basis": "Netta", "expectancy_r": -0.372033, "candidate": "QMX lasca", "trades": 123, "verdict": "Fallisce sviluppo" }
+      ],
+      "scope_summary": [
+        { "scope_order": 1, "scope": "H1 → M15", "candidate": "QMX lasca", "development_trades": 26, "positive_folds": "1/3", "development_expectancy_r": 0.086808, "validation_trades": null, "validation_pf": null, "validation_expectancy_r": null, "verdict": "FAIL sviluppo" },
+        { "scope_order": 2, "scope": "M30 → M5", "candidate": "QMX lasca", "development_trades": 52, "positive_folds": "3/3", "development_expectancy_r": 0.251596, "validation_trades": 17, "validation_pf": 0.55, "validation_expectancy_r": -0.356, "verdict": "FAIL validazione" },
+        { "scope_order": 3, "scope": "M15 → M1", "candidate": "QMX lasca", "development_trades": 123, "positive_folds": "0/3", "development_expectancy_r": -0.372171, "validation_trades": null, "validation_pf": null, "validation_expectancy_r": null, "verdict": "FAIL sviluppo" }
+      ],
+      "m5_funnel": [
+        { "stage_order": 1, "stage": "Zone create", "count": 4478, "interpretation": "La strategia trova molte strutture SNR." },
+        { "stage_order": 2, "stage": "Touch della zona", "count": 25790, "interpretation": "Ogni zona può essere toccata più volte." },
+        { "stage_order": 3, "stage": "Conferma armata", "count": 2819, "interpretation": "Il touch soddisfa i prerequisiti." },
+        { "stage_order": 4, "stage": "Rottura struttura", "count": 1485, "interpretation": "Circa metà delle conferme armate rompe la struttura." },
+        { "stage_order": 5, "stage": "Confluenza QMX", "count": 78, "interpretation": "La geometria QMX è il filtro più selettivo." },
+        { "stage_order": 6, "stage": "Segnali", "count": 55, "interpretation": "Il setup completo genera il segnale." },
+        { "stage_order": 7, "stage": "Trade aperti", "count": 52, "interpretation": "Solo 3 segnali sono bloccati dall'esecuzione." }
+      ]
+    }
+  },
+  "sources": []
+}

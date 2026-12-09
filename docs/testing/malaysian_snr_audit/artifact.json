@@ -1,0 +1,260 @@
+{
+  "surface": "report",
+  "manifest": {
+    "version": 1,
+    "surface": "report",
+    "title": "Malaysian SNR: la linea d'impulso non basta ancora",
+    "description": "Audit tecnico del contratto, dei blocchi e delle varianti source-driven su XAUUSD.",
+    "generatedAt": "2026-08-13T16:30:00+02:00",
+    "cards": [
+      {
+        "id": "gap_pf",
+        "description": "Profit factor della variante GAP impulso con primo retest di wick sul TRAIN H4.",
+        "dataset": "summary",
+        "sourceId": "summary_sql",
+        "metrics": [
+          {"label": "PF GAP impulso", "field": "gap_pf", "format": "number"},
+          {"label": "Trade", "field": "gap_trades", "format": "number"}
+        ]
+      },
+      {
+        "id": "site_pf",
+        "description": "Il proxy sito arriva quasi a pareggio, ma misura una strategia diversa dai manuali.",
+        "dataset": "summary",
+        "sourceId": "summary_sql",
+        "metrics": [
+          {"label": "PF proxy sito", "field": "site_pf", "format": "number"},
+          {"label": "Trade", "field": "site_trades", "format": "number"}
+        ]
+      },
+      {
+        "id": "train_winners",
+        "description": "Varianti source-driven che hanno superato il gate TRAIN preregistrato.",
+        "dataset": "summary",
+        "sourceId": "summary_sql",
+        "metrics": [
+          {"label": "Varianti promosse", "field": "train_winners", "format": "number"},
+          {"label": "Varianti fonte", "field": "source_variants", "format": "number"}
+        ]
+      }
+    ],
+    "charts": [
+      {
+        "id": "pf_by_variant",
+        "title": "Profit factor per contratto di segnale",
+        "subtitle": "TRAIN H4, XAUUSD, 5 novembre 2024-19 novembre 2025; costi retail e fill next-open.",
+        "type": "bar",
+        "dataset": "variant_metrics",
+        "sourceId": "variants_sql",
+        "valueFormat": "number",
+        "layout": "full",
+        "encodings": {
+          "x": {"field": "variant", "type": "nominal", "label": "Variante"},
+          "y": {"field": "profit_factor", "type": "quantitative", "label": "Profit factor"},
+          "tooltip": [
+            {"field": "trades", "type": "quantitative", "label": "Trade"},
+            {"field": "expectancy_r", "type": "quantitative", "label": "Expectancy (R)"}
+          ]
+        }
+      },
+      {
+        "id": "trades_by_variant",
+        "title": "Trade aperti per contratto di segnale",
+        "subtitle": "Stessa finestra TRAIN; il campione si contrae quando si aggiungono le conferme.",
+        "type": "bar",
+        "dataset": "variant_metrics",
+        "sourceId": "variants_sql",
+        "valueFormat": "number",
+        "layout": "full",
+        "encodings": {
+          "x": {"field": "variant", "type": "nominal", "label": "Variante"},
+          "y": {"field": "trades", "type": "quantitative", "label": "Trade"},
+          "tooltip": [
+            {"field": "profit_factor", "type": "quantitative", "label": "Profit factor"},
+            {"field": "max_dd_pct", "type": "quantitative", "label": "Max drawdown (%)"}
+          ]
+        }
+      }
+    ],
+    "tables": [
+      {
+        "id": "variant_detail",
+        "title": "Risultati esatti delle varianti congelate",
+        "subtitle": "Metriche sul solo TRAIN; validation e test non sono stati aperti.",
+        "dataset": "variant_metrics",
+        "sourceId": "variants_sql",
+        "defaultSort": {"field": "profit_factor", "direction": "desc"},
+        "columns": [
+          {"field": "variant", "label": "Variante", "type": "text"},
+          {"field": "family", "label": "Famiglia", "type": "text"},
+          {"field": "trades", "label": "Trade", "format": "number"},
+          {"field": "profit_factor", "label": "PF", "format": "number"},
+          {"field": "expectancy_r", "label": "Exp R", "format": "number", "movement": true},
+          {"field": "return_pct", "label": "Return %", "format": "number", "movement": true},
+          {"field": "max_dd_pct", "label": "Max DD %", "format": "number"}
+        ]
+      },
+      {
+        "id": "contract_blockers",
+        "title": "Blocchi verificati nel percorso live",
+        "subtitle": "Differenze che alterano frequenza, fedelta' o possibilita' di passare il router.",
+        "dataset": "blockers",
+        "sourceId": "blockers_sql",
+        "defaultSort": {"field": "order", "direction": "asc"},
+        "columns": [
+          {"field": "order", "label": "#", "format": "number"},
+          {"field": "blocker", "label": "Blocco", "type": "text"},
+          {"field": "effect", "label": "Effetto", "type": "text"},
+          {"field": "classification", "label": "Classe", "type": "text"}
+        ]
+      },
+      {
+        "id": "data_quality",
+        "title": "Copertura e qualita' del dataset",
+        "subtitle": "Snapshot H4 congelato usato dall'audit; i gap di calendario includono i weekend.",
+        "dataset": "data_quality",
+        "sourceId": "quality_sql",
+        "defaultSort": {"field": "order", "direction": "asc"},
+        "columns": [
+          {"field": "order", "label": "#", "format": "number"},
+          {"field": "metric", "label": "Metrica", "type": "text"},
+          {"field": "value", "label": "Valore", "type": "text"},
+          {"field": "interpretation", "label": "Interpretazione", "type": "text"}
+        ]
+      }
+    ],
+    "sources": [
+      {"id": "summary_sql", "label": "Sintesi audit Malaysian SNR", "path": "docs/testing/malaysian_snr_audit/report_evidence.sqlite", "query": {"engine": "sqlite", "language": "sql", "sql": "SELECT gap_pf, gap_trades, site_pf, site_trades, train_winners, source_variants FROM report_summary", "description": "Metriche headline materializzate dall'audit congelato.", "executed_at": "2026-08-13T16:30:00+02:00", "tables_used": ["report_summary"]}},
+      {"id": "summary_contract_sql", "label": "Sintesi audit e blocchi live", "path": "docs/testing/malaysian_snr_audit/report_evidence.sqlite", "query": {"engine": "sqlite", "language": "sql", "sql": "SELECT s.gap_pf, s.gap_trades, b.sort_order, b.blocker, b.effect FROM report_summary AS s CROSS JOIN contract_blockers AS b ORDER BY b.sort_order", "description": "Unisce l'esito del retest d'impulso ai blocchi contrattuali verificati.", "executed_at": "2026-08-13T16:30:00+02:00", "tables_used": ["report_summary", "contract_blockers"]}},
+      {"id": "variants_sql", "label": "Metriche TRAIN per variante", "path": "docs/testing/malaysian_snr_audit/report_evidence.sqlite", "query": {"engine": "sqlite", "language": "sql", "sql": "SELECT variant, family, trades, profit_factor, expectancy_r, return_pct, max_dd_pct FROM variant_metrics ORDER BY profit_factor DESC", "description": "Risultati delle sette interpretazioni congelate sul TRAIN H4.", "executed_at": "2026-08-13T16:30:00+02:00", "tables_used": ["variant_metrics"]}},
+      {"id": "blockers_sql", "label": "Blocchi contrattuali live", "path": "docs/testing/malaysian_snr_audit/report_evidence.sqlite", "query": {"engine": "sqlite", "language": "sql", "sql": "SELECT sort_order AS 'order', blocker, effect, classification FROM contract_blockers ORDER BY sort_order", "description": "Differenze verificate tra legacy, NXR, sito e contratto fonte.", "executed_at": "2026-08-13T16:30:00+02:00", "tables_used": ["contract_blockers"]}},
+      {"id": "quality_sql", "label": "Qualita' e copertura dati", "path": "docs/testing/malaysian_snr_audit/report_evidence.sqlite", "query": {"engine": "sqlite", "language": "sql", "sql": "SELECT sort_order AS 'order', metric, value, interpretation FROM data_quality ORDER BY sort_order", "description": "Controlli di qualita' dello snapshot H4 e blocco M15.", "executed_at": "2026-08-13T16:30:00+02:00", "tables_used": ["data_quality"]}},
+      {"id": "scope_sql", "label": "Perimetro dell'audit", "path": "docs/testing/malaysian_snr_audit/report_evidence.sqlite", "query": {"engine": "sqlite", "language": "sql", "sql": "SELECT bars, first_bar, last_bar, coverage_days, train_bars, train_first, train_last, risk_pct, start_equity_eur, timeframe, verdict FROM audit_scope", "description": "Cohort, finestre, rischio e verdetto dell'audit.", "executed_at": "2026-08-13T16:30:00+02:00", "tables_used": ["audit_scope"]}},
+      {"id": "limitations_sql", "label": "Limitazioni dichiarate", "path": "docs/testing/malaysian_snr_audit/report_evidence.sqlite", "query": {"engine": "sqlite", "language": "sql", "sql": "SELECT sort_order, limitation FROM limitations ORDER BY sort_order", "description": "Limiti di dati, granularita' ed esecuzione del proxy.", "executed_at": "2026-08-13T16:30:00+02:00", "tables_used": ["limitations"]}},
+      {"id": "audit_json", "label": "Audit congelato Malaysian SNR", "path": "server/data_cache/malaysian_snr_potential_audit_v1.json"},
+      {"id": "source_contract", "label": "Contratto fonte e diagnosi", "path": "docs/testing/MALAYSIAN_SNR_SOURCE_CONTRACT_13-08.md"},
+      {"id": "legacy_mql", "label": "Implementazione live legacy", "path": "MQL5/Include/NEXUS_v1/NXS_Strategies_SMC.mqh"},
+      {"id": "profiles_mql", "label": "Profili e gate live", "path": "MQL5/Include/NEXUS_v1/NXS_StrategyProfiles.mqh"},
+      {"id": "alchemist_pdf", "label": "MSNR x SMC x ICT — The Alchemist", "path": "docs/sources/corpus/863955768-MSNR-x-SMC-x-ICT-the-Alchemist-Yanu-Emmanuel.pdf"},
+      {"id": "snr_malaysia_pdf", "label": "SNR Malaysia", "path": "docs/sources/corpus/SNR Malaysia.pdf"},
+      {"id": "rare_snr_pdf", "label": "My Rare SNR Course", "path": "docs/sources/corpus/My Rare SNR Course.pdf"},
+      {"id": "rare_trendline_pdf", "label": "My Rare SNR Course 2", "path": "docs/sources/corpus/My Rare SNR Course 2.pdf"}
+    ],
+    "blocks": [
+      {"id": "title", "type": "markdown", "body": "# Malaysian SNR: la linea d'impulso non basta ancora"},
+      {
+        "id": "technical_summary",
+        "type": "markdown",
+        "sourceId": "summary_contract_sql",
+        "body": "## Il problema principale e' il contratto, ma il retest diretto non ha edge\n\nIl percorso live apre pochi trade soprattutto perche' non implementa la Malaysian SNR descritta nei manuali: usa estremi di chiusura H4, un rigetto D1, un gate EMA200 e uno score nudo inferiore alla soglia. Quando la linea close→open all'origine dell'impulso viene testata da sola sul TRAIN H4, apre **16 trade** ma produce **PF 0,38** ed expectancy **-0,561R**. La lettura corretta e' quindi doppia: bisogna eliminare i blocchi estranei e, nello stesso tempo, non trasformare ogni retest in un'entrata. La strategia resta chiusa al rischio reale finche' il setup HTF→H1/M15 non e' validato su storico lungo."
+      },
+      {"id": "headline_metrics", "type": "metric-strip", "cardIds": ["gap_pf", "site_pf", "train_winners"]},
+      {
+        "id": "key_finding_pf",
+        "type": "markdown",
+        "sourceId": "variants_sql",
+        "body": "## Nessuna interpretazione fonte supera il TRAIN H4\n\nIl proxy del sito arriva a PF 0,99, ma non e' la strategia dei manuali. Tra le forme source-driven, l'engulfing e il primo retest A/V sono meno negativi, rispettivamente PF 0,79 e 0,78, ma restano sotto 1 e il primo ha soltanto sei trade. Il grafico confronta contratti congelati prima del test: non c'e' selezione post-hoc sul risultato finale."
+      },
+      {"id": "pf_chart", "type": "chart", "chartId": "pf_by_variant", "layout": "full"},
+      {"id": "variant_table", "type": "table", "tableId": "variant_detail", "layout": "full"},
+      {
+        "id": "frequency_finding",
+        "type": "markdown",
+        "sourceId": "variants_sql",
+        "body": "## Le conferme riducono il campione prima di migliorarne la qualita'\n\nL'origine GAP con primo wick genera 16 trade; storyline, engulfing e flip scendono rispettivamente a 10, 6 e 7. Su H4 queste conferme non recuperano redditivita'. Il calo di frequenza e' atteso, ma qui manca il livello esecutivo previsto dalla fonte: la conferma va osservata su H1/M15 dopo il contatto con una POI Daily/H4, non sulla stessa barra H4."
+      },
+      {"id": "trades_chart", "type": "chart", "chartId": "trades_by_variant", "layout": "full"},
+      {
+        "id": "contract_result",
+        "type": "markdown",
+        "sourceId": "blockers_sql",
+        "body": "## I pochi trade live derivano da una catena di blocchi estranei alla fonte\n\nIl legacy sostituisce la linea close→open con il massimo/minimo di dodici chiusure H4, poi pretende un rigetto D1 dentro una fascia stretta. Anche quando nasce un segnale, il punteggio base arriva al massimo a 77 contro un floor di 80; servono bonus esterni. Il motore NXR contiene reazioni M15, ma e' disabilitato e costruisce contesto solo su M15/H1, non sulla storyline Weekly/Daily/H4."
+      },
+      {"id": "blockers_table", "type": "table", "tableId": "contract_blockers", "layout": "full"},
+      {
+        "id": "scope_definitions",
+        "type": "markdown",
+        "sourceId": "scope_sql",
+        "body": "## Cosa e' stato misurato\n\nL'universo e' XAUUSD H4, 2.500 barre dal 5 novembre 2024 al 5 agosto 2026. La selezione usa soltanto il primo 60% (**1.500 barre**, fino al 19 novembre 2025); rischio 1%, equity iniziale €200, fill all'open successivo, costi retail e gestione adverse-first quando SL e TP sono entrambi possibili nella stessa barra. `Profit factor` e' il rapporto tra profitti e perdite lorde; `expectancy R` e' l'esito medio netto normalizzato per il rischio iniziale del trade."
+      },
+      {"id": "quality_table", "type": "table", "tableId": "data_quality", "layout": "full"},
+      {
+        "id": "methodology",
+        "type": "markdown",
+        "body": "## Il test preserva causalita' e conflitti tra i manuali\n\nLe zone vengono create solo dopo la chiusura della candela origine; non possono generare un segnale sulla stessa barra. Un body touch consuma la freshness, un full-body break gira supporto e resistenza, e il fill avviene sulla barra seguente. Primo retest e retest fino al terzo restano challenger separati; lo stesso vale per A/V classica, origine GAP momentum, engulfing e flip. VALIDATION e TEST rimangono sigillati se nessuna variante supera il TRAIN."
+      },
+      {
+        "id": "limitations",
+        "type": "markdown",
+        "sourceId": "limitations_sql",
+        "body": "## Il risultato negativo non chiude il setup multi-timeframe\n\nLo snapshot H4 copre circa **638 giorni** ed e' concentrato in pochi regimi. Lo snapshot H1 copre circa cinque mesi e non esiste uno storico M15 lungo; per questo non e' possibile testare fedelmente Daily/H4→H1/M15. OHLC H4 non risolve l'ordine intrabar, mentre i dati spot Yahoo non includono tick broker, spread dinamico, swap o slippage eseguibile. Il risultato boccia il retest diretto H4 e il legacy attuale; non stima ancora l'edge della conferma strutturale LTF completa."
+      },
+      {
+        "id": "next_steps",
+        "type": "markdown",
+        "body": "## La correzione richiede un solo contratto MTF e dati M15 lunghi\n\n1. Acquisire almeno tre anni di M15 XAUUSD omogenei e ricostruire H1/H4/D1/W1 dalla stessa base.\n2. Implementare `POI HTF close-open → sweep/rejection LTF → break of structure → pullback/QML → entry next-open`.\n3. Confrontare primo retest e retest 1-3, sessioni Londra/NY e profili 2R/3R/5R soltanto sul TRAIN.\n4. Aprire validation, test sigillato, stress costi e MT5 parity solo se l'edge nudo sopravvive.\n5. Eseguire fattibilita' €200/leva 1:500 e sweep rischio 1-5% soltanto dopo i gate precedenti."
+      },
+      {
+        "id": "further_questions",
+        "type": "markdown",
+        "body": "## Questioni da risolvere nel prossimo audit\n\n- Il vantaggio arriva dal primo touch fresh o dai retest successivi dopo un body touch?\n- La rottura della microstruttura, visibile nell'esempio M15, e' il filtro che separa le reazioni tradabili dai semplici rimbalzi?\n- Il lato SELL e' strutturalmente piu' debole o il campione H4 e' solo regime-concentrato?\n- Quale feed M15 replica meglio le condizioni del broker offshore scelto?"
+      }
+    ]
+  },
+  "snapshot": {
+    "version": 1,
+    "generatedAt": "2026-08-13T16:30:00+02:00",
+    "status": "ready",
+    "datasets": {
+      "summary": [
+        {"gap_pf": 0.38, "gap_trades": 16, "site_pf": 0.99, "site_trades": 105, "train_winners": 0, "source_variants": 6}
+      ],
+      "variant_metrics": [
+        {"variant": "Proxy sito: estremi 20 chiusure", "family": "Comparator", "trades": 105, "profit_factor": 0.99, "expectancy_r": 0.003, "return_pct": -0.71, "max_dd_pct": 11.30},
+        {"variant": "A/V close-open: primo wick", "family": "Classic A/V", "trades": 89, "profit_factor": 0.78, "expectancy_r": -0.160, "return_pct": -14.01, "max_dd_pct": 21.78},
+        {"variant": "A/V close-open: wick 1-3", "family": "Classic A/V", "trades": 112, "profit_factor": 0.67, "expectancy_r": -0.254, "return_pct": -25.56, "max_dd_pct": 31.30},
+        {"variant": "GAP impulso: primo wick", "family": "GAP momentum", "trades": 16, "profit_factor": 0.38, "expectancy_r": -0.561, "return_pct": -8.72, "max_dd_pct": 9.47},
+        {"variant": "GAP impulso + storyline", "family": "GAP momentum", "trades": 10, "profit_factor": 0.19, "expectancy_r": -0.811, "return_pct": -7.85, "max_dd_pct": 7.86},
+        {"variant": "GAP impulso + engulfing", "family": "GAP momentum", "trades": 6, "profit_factor": 0.79, "expectancy_r": -0.158, "return_pct": -1.01, "max_dd_pct": 3.41},
+        {"variant": "GAP impulso flip: primo wick", "family": "GAP momentum", "trades": 7, "profit_factor": 0.28, "expectancy_r": -0.694, "return_pct": -4.80, "max_dd_pct": 4.81}
+      ],
+      "blockers": [
+        {"order": 1, "blocker": "Estremi di 12 chiusure H4", "effect": "Perde le linee close-open all'origine dell'impulso", "classification": "Fedelta'"},
+        {"order": 2, "blocker": "Rigetto sul D1", "effect": "Comprime l'esecuzione che la fonte raffina su H1/M15", "classification": "Frequenza"},
+        {"order": 3, "blocker": "Touch entro ±0,4 ATR H4", "effect": "Scarta sweep profondi e reclaim", "classification": "Fedelta'"},
+        {"order": 4, "blocker": "EMA200 sullo stesso TF", "effect": "Aggiunge un gate estraneo alla storyline fonte", "classification": "Filtro"},
+        {"order": 5, "blocker": "Score 68-77 vs floor 80", "effect": "Richiede bonus esterni anche a un setup valido", "classification": "Router"},
+        {"order": 6, "blocker": "NXR disabilitato", "effect": "Il percorso close-open con reazione M15 non concorre", "classification": "Configurazione"},
+        {"order": 7, "blocker": "NXR solo M15/H1", "effect": "Manca comunque la storyline Weekly/Daily/H4", "classification": "Architettura"},
+        {"order": 8, "blocker": "Proxy sito a 20 estremi", "effect": "Backtesta una terza strategia non confrontabile", "classification": "Parita'"}
+      ],
+      "data_quality": [
+        {"order": 1, "metric": "Barre H4", "value": "2.500", "interpretation": "Sufficienti per diagnosi preliminare, non per un MTF lungo"},
+        {"order": 2, "metric": "Copertura", "value": "05/11/2024-05/08/2026", "interpretation": "637,9 giorni, regime-concentrata"},
+        {"order": 3, "metric": "TRAIN", "value": "1.500 barre", "interpretation": "60% iniziale; selection-only"},
+        {"order": 4, "metric": "Timestamp duplicati", "value": "0", "interpretation": "Nessun duplicato rilevato"},
+        {"order": 5, "metric": "OHLC invalidi", "value": "0", "interpretation": "Nessuna riga con high/low incoerenti"},
+        {"order": 6, "metric": "Range zero", "value": "0", "interpretation": "Nessuna candela piatta"},
+        {"order": 7, "metric": "Gap calendario massimo", "value": "83 ore", "interpretation": "Compatibile con weekend/chiusure, non gap intraday"},
+        {"order": 8, "metric": "Storico M15 lungo", "value": "Assente", "interpretation": "Blocco decisionale per il contratto esatto"}
+      ]
+    }
+  },
+  "sources": [
+    {"id": "summary_sql", "label": "Sintesi audit Malaysian SNR", "path": "docs/testing/malaysian_snr_audit/report_evidence.sqlite", "query": {"engine": "sqlite", "language": "sql", "sql": "SELECT gap_pf, gap_trades, site_pf, site_trades, train_winners, source_variants FROM report_summary", "description": "Metriche headline materializzate dall'audit congelato.", "executed_at": "2026-08-13T16:30:00+02:00", "tables_used": ["report_summary"]}},
+    {"id": "summary_contract_sql", "label": "Sintesi audit e blocchi live", "path": "docs/testing/malaysian_snr_audit/report_evidence.sqlite", "query": {"engine": "sqlite", "language": "sql", "sql": "SELECT s.gap_pf, s.gap_trades, b.sort_order, b.blocker, b.effect FROM report_summary AS s CROSS JOIN contract_blockers AS b ORDER BY b.sort_order", "description": "Unisce l'esito del retest d'impulso ai blocchi contrattuali verificati.", "executed_at": "2026-08-13T16:30:00+02:00", "tables_used": ["report_summary", "contract_blockers"]}},
+    {"id": "variants_sql", "label": "Metriche TRAIN per variante", "path": "docs/testing/malaysian_snr_audit/report_evidence.sqlite", "query": {"engine": "sqlite", "language": "sql", "sql": "SELECT variant, family, trades, profit_factor, expectancy_r, return_pct, max_dd_pct FROM variant_metrics ORDER BY profit_factor DESC", "description": "Risultati delle sette interpretazioni congelate sul TRAIN H4.", "executed_at": "2026-08-13T16:30:00+02:00", "tables_used": ["variant_metrics"]}},
+    {"id": "blockers_sql", "label": "Blocchi contrattuali live", "path": "docs/testing/malaysian_snr_audit/report_evidence.sqlite", "query": {"engine": "sqlite", "language": "sql", "sql": "SELECT sort_order AS 'order', blocker, effect, classification FROM contract_blockers ORDER BY sort_order", "description": "Differenze verificate tra legacy, NXR, sito e contratto fonte.", "executed_at": "2026-08-13T16:30:00+02:00", "tables_used": ["contract_blockers"]}},
+    {"id": "quality_sql", "label": "Qualita' e copertura dati", "path": "docs/testing/malaysian_snr_audit/report_evidence.sqlite", "query": {"engine": "sqlite", "language": "sql", "sql": "SELECT sort_order AS 'order', metric, value, interpretation FROM data_quality ORDER BY sort_order", "description": "Controlli di qualita' dello snapshot H4 e blocco M15.", "executed_at": "2026-08-13T16:30:00+02:00", "tables_used": ["data_quality"]}},
+    {"id": "scope_sql", "label": "Perimetro dell'audit", "path": "docs/testing/malaysian_snr_audit/report_evidence.sqlite", "query": {"engine": "sqlite", "language": "sql", "sql": "SELECT bars, first_bar, last_bar, coverage_days, train_bars, train_first, train_last, risk_pct, start_equity_eur, timeframe, verdict FROM audit_scope", "description": "Cohort, finestre, rischio e verdetto dell'audit.", "executed_at": "2026-08-13T16:30:00+02:00", "tables_used": ["audit_scope"]}},
+    {"id": "limitations_sql", "label": "Limitazioni dichiarate", "path": "docs/testing/malaysian_snr_audit/report_evidence.sqlite", "query": {"engine": "sqlite", "language": "sql", "sql": "SELECT sort_order, limitation FROM limitations ORDER BY sort_order", "description": "Limiti di dati, granularita' ed esecuzione del proxy.", "executed_at": "2026-08-13T16:30:00+02:00", "tables_used": ["limitations"]}},
+    {"id": "audit_json", "label": "Audit congelato Malaysian SNR", "path": "server/data_cache/malaysian_snr_potential_audit_v1.json"},
+    {"id": "source_contract", "label": "Contratto fonte e diagnosi", "path": "docs/testing/MALAYSIAN_SNR_SOURCE_CONTRACT_13-08.md"},
+    {"id": "legacy_mql", "label": "Implementazione live legacy", "path": "MQL5/Include/NEXUS_v1/NXS_Strategies_SMC.mqh"},
+    {"id": "profiles_mql", "label": "Profili e gate live", "path": "MQL5/Include/NEXUS_v1/NXS_StrategyProfiles.mqh"},
+    {"id": "alchemist_pdf", "label": "MSNR x SMC x ICT — The Alchemist", "path": "docs/sources/corpus/863955768-MSNR-x-SMC-x-ICT-the-Alchemist-Yanu-Emmanuel.pdf"},
+    {"id": "snr_malaysia_pdf", "label": "SNR Malaysia", "path": "docs/sources/corpus/SNR Malaysia.pdf"},
+    {"id": "rare_snr_pdf", "label": "My Rare SNR Course", "path": "docs/sources/corpus/My Rare SNR Course.pdf"},
+    {"id": "rare_trendline_pdf", "label": "My Rare SNR Course 2", "path": "docs/sources/corpus/My Rare SNR Course 2.pdf"}
+  ]
+}
