@@ -27,7 +27,11 @@ client = TestClient(nexus_app.app)
 
 
 def _login_headers():
-    r = client.post("/api/auth/login", json={"username": "testuser", "password": "testpass"})
+    # MASTER-UNIFICATION-01: app.py fissa ADMIN_USER/ADMIN_PASSWORD all'import (default admin/admin). Se un modulo
+    # precedente nello stesso processo (es. test_b03r_floor_http_status) ha importato `app` per primo, le credenziali
+    # impostate qui con setdefault arrivano tardi e "testuser/testpass" fisse davano 401. Si usano quelle effettive.
+    r = client.post("/api/auth/login", json={"username": nexus_app.ADMIN_USER,
+                                             "password": nexus_app.ADMIN_PASSWORD})
     assert r.status_code == 200, f"login fallito: {r.status_code} {r.text}"
     token = r.json().get("token") or r.cookies.get("nexus_session")
     assert token, "nessun token dalla login"
