@@ -36,6 +36,12 @@ def ollama_chunks(prompt: str, *, stream: bool, timeout: float, is_cancelled=Non
     """
     is_cancelled = is_cancelled or (lambda: False)
     holder = close_holder if close_holder is not None else {}
+    from orchestrator_v1.core import resource_lease  # coordinamento risorse
+    allowed, why = resource_lease.model_load_allowed()
+    if not allowed:
+        holder["reason"] = why
+        holder["blocked_by_lease"] = True
+        return
     payload = json.dumps({
         "model": MODEL, "prompt": prompt, "stream": stream, "options": {"num_ctx": 8192},
     }).encode("utf-8")

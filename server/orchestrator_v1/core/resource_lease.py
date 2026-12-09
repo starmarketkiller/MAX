@@ -65,6 +65,9 @@ def lease_state(path: Path | None = None, now: float | None = None) -> dict:
 
 def model_load_allowed(path: Path | None = None) -> tuple[bool, str]:
     """(allowed, reason). Il titolare del lease (o un suo discendente via env) puo' sempre caricare."""
+    if os.environ.get("NEXUS_RESOURCE_LEASE_DISABLED", "") == "1":
+        # ROLLBACK esplicito dell'operatore: disattiva il coordinamento (nessun blocco). Non e' il default.
+        return True, "LEASE_DISABLED_BY_OPERATOR"
     state = lease_state(path)
     if state["state"] == "FREE":
         return True, "LEASE_FREE"

@@ -49,6 +49,10 @@ def free_ram_gb() -> float:
 def classify_once(free_gb: float) -> dict:
     if free_gb < LOCAL_FLOOR_GB + SMALL_MODEL_GB:
         return {"called": False, "model_calls": 0, "reason": "ram-floor"}
+    from orchestrator_v1.core import resource_lease  # coordinamento risorse: una missione pesante tiene la lease
+    allowed, why = resource_lease.model_load_allowed()
+    if not allowed:
+        return {"called": False, "model_calls": 0, "reason": why}
     body = json.dumps({
         "model": "qwen3:0.6b", "stream": False, "keep_alive": 0,
         "prompt": "Rispondi con una sola parola: ATTEMPT_BINDING oppure OTHER. "

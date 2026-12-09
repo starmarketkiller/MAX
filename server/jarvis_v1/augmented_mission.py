@@ -33,6 +33,10 @@ ROOT = Path(__file__).resolve().parents[2]
 def _ask(prompt: str, free_gb: float) -> dict:
     if free_gb < 4.0 + MODEL_GB:
         return {"called": False, "model_calls": 0, "reason": "ram-floor", "payload": None}
+    from orchestrator_v1.core import resource_lease  # coordinamento risorse: una missione pesante tiene la lease
+    allowed, why = resource_lease.model_load_allowed()
+    if not allowed:
+        return {"called": False, "model_calls": 0, "reason": why, "payload": None}
     body = json.dumps({
         "model": MODEL, "stream": False, "think": False, "keep_alive": 0,
         "prompt": prompt, "options": {"temperature": 0, "num_predict": 80},

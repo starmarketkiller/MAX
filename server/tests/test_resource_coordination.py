@@ -1,0 +1,50 @@
+"""Coordinamento risorse nell'ambiente candidato (MASTER-UNIFICATION-01): sotto lease di una missione pesante NESSUN
+componente (worker, Jarvis coding path, stream gateway) ricarica il modello; rollback esplicito via NEXUS_RESOURCE_LEASE_DISABLED."""
+from __future__ import annotations
+
+import urllib.request
+
+import pytest
+
+from orchestrator_v1.core import resource_lease
+
+
+@pytest.fixture
+def leased(monkeypatch):
+    monkeypatch.delenv("NEXUS_RESOURCE_LEASE_DISABLED", raising=False)
+    monkeypatch.setattr(resource_lease, "model_load_allowed", lambda path=None: (False, "RESOURCE_LEASED_BY_HEAVY_MISSION_PID_1"))
+
+    def boom(*a, **k):
+        raise AssertionError("chiamata di rete verso Ollama durante la lease")
+    monkeypatch.setattr(urllib.request, "urlopen", boom)
+    import http.client
+    monkeypatch.setattr(http.client, "HTTPConnection", boom)
+
+
+def test_augmented_mission_does_not_call_ollama_under_lease(leased):
+    from jarvis_v1 import augmented_mission
+    out = augmented_mission._ask("x", 99.0)
+    assert out["called"] is False and out["model_calls"] == 0 and out["reason"].startswith("RESOURCE_LEASED")
+
+
+def test_multi_agent_workflow_does_not_call_ollama_under_lease(leased):
+    from jarvis_v1 import multi_agent_workflow
+    out = multi_agent_workflow.classify_once(99.0)
+    assert out["called"] is False and out["reason"].startswith("RESOURCE_LEASED")
+
+
+def test_stream_gateway_yields_nothing_and_records_the_reason_under_lease(leased):
+    from jarvis_v1.performance import temp_stream_gateway as tsg
+    holder = {}
+    assert list(tsg.ollama_chunks("x", stream=False, timeout=1, close_holder=holder)) == []
+    assert holder["blocked_by_lease"] is True and holder["reason"].startswith("RESOURCE_LEASED")
+
+
+def test_ram_floor_still_wins_before_the_lease_check(leased):
+    from jarvis_v1 import augmented_mission
+    assert augmented_mission._ask("x", 1.0)["reason"] == "ram-floor"   # il gate specifico del modello non e' sostituito
+
+
+def test_operator_rollback_switch_disables_the_coordination(monkeypatch):
+    monkeypatch.setenv("NEXUS_RESOURCE_LEASE_DISABLED", "1")
+    assert resource_lease.model_load_allowed() == (True, "LEASE_DISABLED_BY_OPERATOR")
