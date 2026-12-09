@@ -42,10 +42,11 @@ const Portal = ({ el, children }) => (el ? createPortal(children, el) : children
 /** `shared` (opzionale): stato e sessione condivisi fra piu' grafici { S, tool, setTool, snapMode, setSnapMode, selectedId, setSelectedId,
  *  activeLayer, setActiveLayer, units, setUnits, toolbarEl, panelEl, hint }. `chrome=false`: il grafico non mostra toolbar/pannello e non ascolta la tastiera.
  *  `onPick(tool, anchor, info)`: gestisce gli strumenti "pick:*" (selezione di punti per le schede evento) al posto del disegno. */
-export default function GeometryLayer({ chartRef, seriesRef, bars, meta, symbol, tf, source, epoch, dark = false, shared = null, chrome = true, onPick = null, paneId = "main" }) {
+export default function GeometryLayer({ chartRef, seriesRef, bars, meta, symbol, tf, source, epoch, dark = false, shared = null, chrome = true, onPick = null, paneId = "main", onManualSnapshot = null }) {
   const Local = useGeometrySession({ enabled: !shared });
   const S = shared ? shared.S : Local;
   const { geoms, layers } = S;
+  useEffect(() => { onManualSnapshot?.(geoms); }, [geoms, onManualSnapshot]);
   const wrapRef = useRef(null);
   const canvasRef = useRef(null);
   const [toolL, setToolL] = useState("select");

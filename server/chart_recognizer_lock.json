@@ -1,0 +1,52 @@
+{
+  "schema": "nexus.lab.producer_lock.v1",
+  "roots": {
+    "mg": "C:\\Users\\User\\ClaudeWork\\NEXUS_MARKET_GRAMMAR_RECOGNITION_02\\candidate",
+    "comparison": "C:\\Users\\User\\ClaudeWork\\NEXUS_MARKET_GRAMMAR_RECOGNITION_02\\comparison",
+    "te": "C:\\Users\\User\\ClaudeWork\\NEXUS_TE_03\\engine"
+  },
+  "files": {
+    "mg": {
+      "experiments/body_vs_spike_synthetic.py": "ad8c71dc7a8a245d72ea3379aa163958df158b464b930df8c615a4ace7a14758",
+      "mgcore/bars.py": "0502432744ae6e3410ee31de3ea422cf4ca0eb70a32345ae635c835ece6ab995",
+      "mgcore/causal.py": "747fab20ece3b89c43e7e093a1d482825b44ab4729e9a6c9001bd3cdec9e6bf5",
+      "mgcore/diagonals.py": "8000e20ac21282d00f6b895a992b3e7afd69d98ded14416821a665d2d50d9b4f",
+      "mgcore/export.py": "6a1c137357924bc5b662c98340c6c0d11850da06125f53ca9e88a698b4a5d859",
+      "mgcore/horizontals.py": "bb821859b47f91013e3a74c9c0c1dd9c59576df9647fbc3fe206b2691fc3dea7",
+      "mgcore/od_status.py": "57c00908b5193c337ab908141c3c4b82dfe60a723417ebe269d46a9bf939a444",
+      "mgcore/origins.py": "4cf9e66fc61e6c0c041ec2dd4133327a77981f4c50c812636d7bee226c445da6",
+      "mgcore/recognizer.py": "5cf96c664c997629433a3a5c17f1c7aa2cc5a700aaf4c8619ebab4645d276c7b",
+      "mgcore/records.py": "92b8a13cf871f0d3008db55c0149b733f925fa300c2c76c43e5c5fb29352a799",
+      "mgcore/synth.py": "7fb9e16035ce4a6a4d440715472feda4ea36950d5c5fe36866208a4c49a4c85c",
+      "mgcore/visual.py": "7d5d6a2ac400a3965f7fd63d6f0188bc194f4b3e4f21730cea3ba3603022de26",
+      "mgcore/zones.py": "a2d7ffd86cc5c43c2f3043b1c61055baf7d54ff22c8a439dc1493c1905e080cb",
+      "mgcore/__init__.py": "aceb6b09115d48d35545b0d4afe9ae7723c71b5a7b9701d06040aa3da5ba5afe",
+      "tests/run_all.py": "2b84cd2f3a9b853549dfc37d8de4c49c6b32478ffed4c5eee98425eb1aafd083",
+      "tests/test_mg02.py": "d18422b99ed1774ab7a94b933bb1ceda19070ee592ae39f68265892bb5baf249",
+      "tests/test_mgcore.py": "a926ee230d9fdc1fac3cdd5f6b204843291e0f91547be1f020d4903581b2674a"
+    },
+    "comparison": {
+      "compare.py": "669f98797fad078e72737caff82893f514d93ee4b4bb79d7a0ba5a4f5268daa0",
+      "fixtures.py": "03591792413f83f23a3f29ab3e0293f516596af1c9955fb9c017816390cd79f5"
+    },
+    "te": {
+      "adapters.py": "66cc57ee0f6f3ff1eaa7ad062c468c1553b9bf257ae69cef5d772a9110a51341",
+      "band_tracker.py": "07ae0c94087aeeff8bdaa8814887df0bcbdcfd4afa3a01b7f7a4eec15585fc80",
+      "core.py": "80df2b5aa2041d72a8ffa0f2e88698011fc623532d758fa6cc61cd6481c38167",
+      "geometry_engine.py": "1f29028bbd57f1e75c986ee0d3ee2382e01734e6205563330b0eb0649762d9ce",
+      "impulse_engine.py": "fdcf772e6c808c65f31a63b778b353bb1d6f2bca11a3ce5b50c979427da28833",
+      "key_levels.py": "193f4e0f4c079875378fc9eb9a2e9f4a1516d3b874133b465c10980527e30db0",
+      "level_engine.py": "09760b319fc69679851b38b847dd18848cdfecf3664f196876d29852c8ffbe39",
+      "observable_events.py": "c9358f82a86a97ef83bb33b11078931e7b614b1ff0a6002d22c952ceb0535f7c",
+      "rank_baseline.py": "1e82bf86a4e1b169a93620d1f5b43a4ede7427e913b70474bb98d4128645ac8f",
+      "reaction_events.py": "e60d2c1e83dea95bfabd4ae81a2654c03a497ddc0cdc660bfb99dcb971dda20d",
+      "research_suite.py": "829a86dfde5b787fe556f25c82438a165e6c215861832295adf2355d738add33",
+      "structure_export.py": "2835a2c402a5cddfc31470d9cb980c59f388aaaf3a801e2330029ce99887442d",
+      "structure_map.py": "31b9ca1449ccfbc3060d83e02af20ba05bc9570a85bb9de292f81bc68d08cd5c",
+      "suite.py": "a4c67a5ceb0dede83300d7b2739f7f1a38c861f18bbac3cdb32bb56084af43ea",
+      "swing_engine.py": "af9e7cabd366b9435d02b9f7191285f7b1e5ba85e95bf744e14272dfbfb5525c"
+    }
+  },
+  "mgcore_version": "MGCORE-0.2.0-ISOLATED_CANDIDATE",
+  "mgcore_manifest_sha256": "5e51628ff61413a9ee89a4e1f1dd2eedf0c70596af98d4a782055041e7b6078d"
+}

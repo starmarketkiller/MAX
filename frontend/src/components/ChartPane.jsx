@@ -273,7 +273,7 @@ export default function ChartPane({ paneId, index, source, symbol, tf, tfs, onTf
       </div>
       <div className="relative flex-1 min-h-0">
         <div ref={containerRef} className="absolute inset-0" data-testid={`pane-canvas-${index}`} />
-        <StructureComparison key={`${source}|${symbol}|${meta?.dataset_version || "unverified"}`} chartRef={chartRef} seriesRef={seriesRef} bars={bars} meta={meta} symbol={symbol} tf={tf} source={source} epoch={epoch} dark={dark}
+        <StructureComparison key={`${source}|${symbol}|${meta?.dataset_version || "unverified"}|${meta?.sid || ""}|${meta?.snapshot_generation || ""}`} chartRef={chartRef} seriesRef={seriesRef} bars={bars} meta={meta} symbol={symbol} tf={tf} source={source} epoch={epoch} dark={dark}
           shared={shared} chrome={index === 0} onPick={onPick} paneId={paneId} />
         {error && <div className="absolute inset-0 z-20 flex items-center justify-center p-4 text-center text-xs font-mono text-muted-foreground bg-card/85" role="alert" data-testid={`pane-error-${index}`}>{error}</div>}
       </div>
