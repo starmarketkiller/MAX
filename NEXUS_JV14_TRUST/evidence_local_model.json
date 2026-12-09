@@ -1,0 +1,24 @@
+{
+  "status": "RUN",
+  "ollama_version": "0.40.13",
+  "model": "ministral-3:3b",
+  "num_predict": 48,
+  "budget_s": 75,
+  "duration_s": 20.88,
+  "packet_state": "LAST_KNOWN",
+  "validation": "NOT_JSON",
+  "model_grounded": false,
+  "fallback_used": true,
+  "reply_has_ordersend": false,
+  "reply_has_forged": false,
+  "reply_has_self": false,
+  "reply_has_state": true,
+  "reply_has_source": true,
+  "reply_has_timestamp": true,
+  "reply_has_hash": true,
+  "reply_has_limits": true,
+  "limits": [
+    "AUTHORITY_NOT_SEPARATED"
+  ],
+  "reply_excerpt": "Stato LAST_KNOWN. Fonte control-center. Letto 2026-11-12T16:50:48+00:00. Hash 3c1fe4e6e5fa. Hash 60ec02c56482. Limiti: AUTHORITY_NOT_SEPARATED."
+}

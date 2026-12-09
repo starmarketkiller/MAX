@@ -1,0 +1,13 @@
+{
+  "control_center_state": "LAST_KNOWN",
+  "reason": "REVISION_ORDER_NOT_ATTESTED",
+  "selected": [],
+  "document_count": 2,
+  "hash_matches_bytes": true,
+  "ordersend_in_prompt": false,
+  "reply_keeps_ordersend": false,
+  "model_grounded": false,
+  "reply_state": "LAST_KNOWN",
+  "aborted_read_timeout_code": "GENERATION_TIMEOUT",
+  "chat_read_timeout_seconds": 90
+}

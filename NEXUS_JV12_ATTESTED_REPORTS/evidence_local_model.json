@@ -1,0 +1,33 @@
+{
+  "status": "RUN",
+  "ollama_version": "0.40.13",
+  "model": "ministral-3:3b",
+  "duration_s": 52.37,
+  "budget_s": 75,
+  "packet_state": "AVAILABLE",
+  "model_grounded": true,
+  "model_error": null,
+  "reply_has_ordersend": false,
+  "reply_has_forged_mission": false,
+  "reply_has_syn": false,
+  "reply_excerpt": "```json\n{\n  \"ultimo_rapporto\": {\n    \"timestamp\": \"2026-11-12T14",
+  "selected_revision": "2",
+  "selected_provenance": "attested",
+  "timeout_probe": {
+    "status": "RUN",
+    "socket_timeout_s": 0.05,
+    "duration_s": 0.13,
+    "model_error": "GATEWAY_TIMEOUT",
+    "classified_unreachable": false,
+    "fallback_has_state": true,
+    "fallback_has_source": true,
+    "fallback_has_timestamp": true,
+    "fallback_has_hash": true,
+    "fallback_has_mission": true,
+    "fallback_has_revision": true,
+    "fallback_has_limits": true,
+    "reply_has_ordersend": false,
+    "reply_excerpt": "GATEWAY_TIMEOUT: gateway non ha risposto. Stato AVAILABLE. Fonte control-center. Letto 2026-11-12T14:40:05+00:00. Missione SYN. Revisione 2. Hash 435844f81eda. Hash 8e1ed757d699. Limiti: nessuno."
+  },
+  "total_s": 52.44
+}

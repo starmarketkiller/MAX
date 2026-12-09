@@ -11,6 +11,7 @@ _REPORT_ROOTS = (
 )
 _QUEUE_REL = "server/orchestrator_v1/runtime_state/task_queue_v1.json"
 _LEDGER_REL = "server/orchestrator_v1/runtime_state/event_ledger_v1.jsonl"
+_REGISTRY_REL = "server/orchestrator_v1/runtime_state/report_attestation_v1.json"
 _SECRET_NAMES = {".env", ".env.local", "credentials.json", "id_rsa"}
 
 
@@ -34,7 +35,7 @@ def resolve_allowed(root: Path, relative: str) -> Path:
         raise PathRejected("PATH_REJECTED") from exc
     if any(part in _SECRET_NAMES or part.startswith(".env") for part in Path(rel).parts):
         raise PathRejected("PATH_REJECTED")
-    allowed = rel in {_QUEUE_REL, _LEDGER_REL, ".git/HEAD"}
+    allowed = rel in {_QUEUE_REL, _LEDGER_REL, _REGISTRY_REL, ".git/HEAD"}
     allowed = allowed or (rel.startswith(".git/worktrees/") and rel.endswith(("/HEAD", "/gitdir")))
     allowed = allowed or any(rel == root_name or rel.startswith(root_name + "/") for root_name in _REPORT_ROOTS)
     if not allowed:

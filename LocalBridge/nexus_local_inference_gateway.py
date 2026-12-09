@@ -175,12 +175,13 @@ def classify_chat_failure(error_text, *, probe_reachable, probe_resident):
     alone cannot tell a dead Ollama from a slow load or a slow generation.
     The returned code never includes the worker's free-form message."""
     text = (error_text or "").lower()
-    if any(marker in text for marker in _UNREACHABLE_MARKERS):
-        return "OLLAMA_UNREACHABLE"
     timed_out = "timed out" in text or "timeout" in text
-    if timed_out and "connect" in text:
+    # A read deadline can abort the socket and mention "connection aborted".
+    # That is still a read timeout. Connect failures are the ones with no read.
+    read_timeout = timed_out and ("read" in text or "connect" not in text)
+    if timed_out and not read_timeout:
         return "OLLAMA_UNREACHABLE"
-    if timed_out:
+    if read_timeout:
         try:
             resident = bool(probe_resident())
         except Exception:  # noqa: BLE001 - classification must not raise
@@ -194,6 +195,8 @@ def classify_chat_failure(error_text, *, probe_reachable, probe_resident):
         if reachable is False:
             return "OLLAMA_UNREACHABLE"
         return "MODEL_LOADING_TIMEOUT"
+    if any(marker in text for marker in _UNREACHABLE_MARKERS):
+        return "OLLAMA_UNREACHABLE"
     try:
         reachable = probe_reachable()
     except Exception:  # noqa: BLE001
