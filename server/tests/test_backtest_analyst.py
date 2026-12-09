@@ -52,17 +52,27 @@ def test_diagnostics_non_espone_segreti():
     r = client.get("/api/agents/diagnostics", headers=_login_headers())
     assert r.status_code == 200
     data = r.json()["backtest_analyst"]
-    assert set(data) == {"openai_configured", "openai_model", "sdk_available"}
+    assert set(data) == {"enabled", "openai_configured", "openai_model", "sdk_available"}
+    assert data["enabled"] is False                    # disabilitato di default
     assert data["openai_configured"] is False          # nessuna chiave nel test
     assert isinstance(data["openai_model"], str)
     # nessun valore che assomigli a una chiave nella risposta
     assert "sk-" not in r.text
 
 
-def test_analysis_senza_chiave_errore_controllato():
+CONFIRM = {"X-Nexus-Confirm": "backtest-analysis"}
+AUTH = {"authorize_transmission": True, "authorize_spend": True}
+
+
+def _hdr(extra=None):
+    h = dict(_login_headers()); h.update(CONFIRM if extra is None else extra); return h
+
+
+def test_analysis_senza_chiave_errore_controllato(monkeypatch):
+    monkeypatch.setenv("NEXUS_BACKTEST_ANALYST_ENABLED", "1")
     r = client.post("/api/agents/backtest-analysis",
-                    headers=_login_headers(),
-                    json={"report": "PF 1.5, WR 40%, DD 8%, 120 trade"})
+                    headers=_hdr(),
+                    json={"report": "PF 1.5, WR 40%, DD 8%, 120 trade", **AUTH})
     assert r.status_code == 503
     assert "OPENAI_API_KEY" in r.json()["detail"]
 
@@ -71,3 +81,74 @@ def test_analysis_richiede_auth():
     with TestClient(nexus_app.app) as fresh:
         r = fresh.post("/api/agents/backtest-analysis", json={"report": "x"})
     assert r.status_code == 401
+
+
+# --- MASTER-UNIFICATION-01: correzioni della revisione VEGETA -------------------------------------
+def test_disabilitato_di_default_anche_con_chiave_e_autorizzazioni(monkeypatch):
+    monkeypatch.delenv("NEXUS_BACKTEST_ANALYST_ENABLED", raising=False)
+    monkeypatch.setattr("agents.backtest_analyst.OPENAI_API_KEY", "sk-test-not-real", raising=False)
+    r = client.post("/api/agents/backtest-analysis", headers=_hdr(), json={"report": "x", **AUTH})
+    assert r.status_code == 403 and "disabilitato" in r.json()["detail"]
+
+
+def test_post_senza_header_di_conferma_rifiutato(monkeypatch):
+    monkeypatch.setenv("NEXUS_BACKTEST_ANALYST_ENABLED", "1")
+    r = client.post("/api/agents/backtest-analysis", headers=_hdr({}), json={"report": "x", **AUTH})
+    assert r.status_code == 403 and "conferma" in r.json()["detail"].lower()
+
+
+def test_post_con_content_type_non_json_rifiutato(monkeypatch):
+    monkeypatch.setenv("NEXUS_BACKTEST_ANALYST_ENABLED", "1")
+    h = _hdr(); h["Content-Type"] = "text/plain"
+    r = client.post("/api/agents/backtest-analysis", headers=h, content='{"report":"x"}')
+    assert r.status_code == 415
+
+
+def test_post_troppo_grande_rifiutato(monkeypatch):
+    monkeypatch.setenv("NEXUS_BACKTEST_ANALYST_ENABLED", "1")
+    r = client.post("/api/agents/backtest-analysis", headers=_hdr(), json={"report": "x" * (300 * 1024), **AUTH})
+    assert r.status_code == 413
+
+
+def test_trasmissione_e_spesa_vanno_autorizzate_esplicitamente(monkeypatch):
+    monkeypatch.setenv("NEXUS_BACKTEST_ANALYST_ENABLED", "1")
+    for body in ({"report": "x"}, {"report": "x", "authorize_transmission": True},
+                 {"report": "x", "authorize_spend": True}, {"report": "x", "authorize_transmission": "true", "authorize_spend": "true"}):
+        r = client.post("/api/agents/backtest-analysis", headers=_hdr(), json=body)
+        assert r.status_code == 403 and r.json()["detail"].startswith("Autorizzazione"), body
+
+
+def test_nessuna_chiamata_esterna_senza_autorizzazione(monkeypatch):
+    import sys, types
+    called = []
+    fake = types.ModuleType("openai"); fake.OpenAI = lambda **k: called.append(k) or (_ for _ in ()).throw(AssertionError("chiamata esterna"))
+    monkeypatch.setitem(sys.modules, "openai", fake)
+    monkeypatch.setenv("NEXUS_BACKTEST_ANALYST_ENABLED", "1")
+    monkeypatch.setattr("agents.backtest_analyst.OPENAI_API_KEY", "sk-test-not-real", raising=False)
+    r = client.post("/api/agents/backtest-analysis", headers=_hdr(), json={"report": "x"})
+    assert r.status_code == 403 and called == []
+
+
+def test_telemetria_non_viene_persistita(monkeypatch, tmp_path):
+    """Evidenza: l'analisi restituisce la telemetria nella risposta e la stampa su stdout, ma NON scrive su DB ne' su file."""
+    import sys, types, sqlite3
+    from agents import backtest_analyst as ba
+    class _Msg: content = '{"sintesi":"ok","punti_di_forza":[],"rischi":[],"anomalie":[],"raccomandazioni":[],"confidenza":50}'
+    class _Resp:
+        choices = [types.SimpleNamespace(message=_Msg())]; usage = types.SimpleNamespace(prompt_tokens=10, completion_tokens=5)
+    class _Client:
+        def __init__(self, **k): self.chat = types.SimpleNamespace(completions=types.SimpleNamespace(create=lambda **kw: _Resp()))
+    fake = types.ModuleType("openai"); fake.OpenAI = _Client
+    monkeypatch.setitem(sys.modules, "openai", fake)
+    monkeypatch.setenv("NEXUS_BACKTEST_ANALYST_ENABLED", "1")
+    monkeypatch.setattr(ba, "OPENAI_API_KEY", "sk-test-not-real")
+    monkeypatch.chdir(tmp_path)
+    db = os.environ["NEXUS_DB_PATH"]
+    def _snapshot():
+        con = sqlite3.connect(db); tabs = [r[0] for r in con.execute("select name from sqlite_master where type='table'")]
+        out = {n: con.execute(f'select count(*) from "{n}"').fetchone()[0] for n in tabs}; con.close(); return out
+    before = _snapshot()
+    out, err = ba.analyze("PF 1.5", authorize_transmission=True, authorize_spend=True)
+    assert err is None and out["telemetry"]["input_tokens"] == 10
+    assert _snapshot() == before                 # nessuna riga scritta
+    assert list(tmp_path.iterdir()) == []        # nessun file scritto nella cwd

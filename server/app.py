@@ -7446,17 +7446,44 @@ def coach_notifications_read(user: str = Depends(require_user)):
 from agents import backtest_analyst  # noqa: E402
 
 
+_ANALYST_CONFIRM_HEADER = "x-nexus-confirm"
+_ANALYST_CONFIRM_VALUE = "backtest-analysis"
+_ANALYST_MAX_BODY_BYTES = 256 * 1024   # limite difensivo di dimensione della richiesta (configurabile qui, non dedotto da fonti)
+
+
 @app.post("/api/agents/backtest-analysis")
 async def agents_backtest_analysis(request: Request, user: str = Depends(require_user)):
-    """Analizza un report/statistiche di backtest MT5 col Backtest Analyst
-    (OpenAI). Body: {"report": <str|dict|list>, "question": <str opzionale>}."""
-    body = await request.json()
+    """Analizza un report/statistiche di backtest MT5 col Backtest Analyst (OpenAI).
+    Body: {"report": <str|dict|list>, "question": <str opzionale>, "authorize_transmission": true, "authorize_spend": true}.
+    DISABILITATO di default (NEXUS_BACKTEST_ANALYST_ENABLED). Protezione del POST: header personalizzato
+    `X-Nexus-Confirm: backtest-analysis` (forza il preflight CORS: una pagina esterna non lo imposta senza consenso),
+    Content-Type JSON, dimensione massima del corpo. L'invio dei dati e la spesa vanno autorizzati nel corpo."""
+    if (request.headers.get(_ANALYST_CONFIRM_HEADER) or "") != _ANALYST_CONFIRM_VALUE:
+        raise HTTPException(status_code=403, detail="Header di conferma mancante: X-Nexus-Confirm: backtest-analysis")
+    if "application/json" not in (request.headers.get("content-type") or "").lower():
+        raise HTTPException(status_code=415, detail="Content-Type deve essere application/json")
+    declared = request.headers.get("content-length")
+    if declared and declared.isdigit() and int(declared) > _ANALYST_MAX_BODY_BYTES:
+        raise HTTPException(status_code=413, detail="Corpo della richiesta troppo grande")
+    raw_body = await request.body()
+    if len(raw_body) > _ANALYST_MAX_BODY_BYTES:
+        raise HTTPException(status_code=413, detail="Corpo della richiesta troppo grande")
+    try:
+        body = json.loads(raw_body or b"{}")
+    except ValueError:
+        raise HTTPException(status_code=400, detail="JSON non valido")
+    if not isinstance(body, dict):
+        raise HTTPException(status_code=400, detail="Il corpo deve essere un oggetto JSON")
     result, err = backtest_analyst.analyze(
         body.get("report"), question=body.get("question"),
-        max_tokens=body.get("max_tokens", backtest_analyst.MAX_TOKENS_DEFAULT))
+        max_tokens=body.get("max_tokens", backtest_analyst.MAX_TOKENS_DEFAULT),
+        authorize_transmission=body.get("authorize_transmission") is True,
+        authorize_spend=body.get("authorize_spend") is True)
     if err:
-        # Errore controllato (chiave mancante, SDK assente, API failure):
-        # 503 se manca la configurazione, 502 per errori upstream, 400 per input.
+        # Errore controllato: 403 se disabilitato/non autorizzato, 503 se manca la configurazione,
+        # 502 per errori upstream, 400 per input.
+        if "disabilitato" in err or err.startswith("Autorizzazione"):
+            raise HTTPException(status_code=403, detail=err)
         if "non configurata" in err or "non installato" in err:
             raise HTTPException(status_code=503, detail=err)
         if err.startswith("Nessun report"):

@@ -30,6 +30,16 @@ from pydantic import BaseModel, Field, field_validator
 OPENAI_API_KEY = os.environ.get("OPENAI_API_KEY", "")
 OPENAI_MODEL = os.environ.get("NEXUS_OPENAI_MODEL", "gpt-4o-mini")
 
+# Sicurezza (MASTER-UNIFICATION-01, correzione revisione VEGETA): l'analisi invia il report a un servizio esterno A PAGAMENTO.
+# - DISABILITATO di default: serve NEXUS_BACKTEST_ANALYST_ENABLED=1 (letto a ogni chiamata, non solo all'import);
+# - ogni richiesta deve autorizzare ESPLICITAMENTE la trasmissione dei dati e la spesa;
+# - il valore di una chiave presente NON equivale ad autorizzazione.
+ENABLED_ENV = "NEXUS_BACKTEST_ANALYST_ENABLED"
+
+
+def is_enabled() -> bool:
+    return os.environ.get(ENABLED_ENV, "").strip().lower() in {"1", "true", "yes", "on"}
+
 # Intervallo sicuro per max_tokens (chi chiama puo' chiedere, non pretendere).
 MAX_TOKENS_MIN = 300
 MAX_TOKENS_MAX = 3000
@@ -118,6 +128,7 @@ def is_configured() -> bool:
 def diagnostics() -> dict:
     """Stato di configurazione senza segreti (stesso pattern di coach_configured)."""
     return {
+        "enabled": is_enabled(),
         "openai_configured": is_configured(),
         "openai_model": OPENAI_MODEL,
         "sdk_available": _sdk_available(),
@@ -133,12 +144,19 @@ def _sdk_available() -> bool:
 
 
 def analyze(report, question: str | None = None,
-            max_tokens=MAX_TOKENS_DEFAULT):
+            max_tokens=MAX_TOKENS_DEFAULT, *,
+            authorize_transmission: bool = False, authorize_spend: bool = False):
     """Analizza un report di backtest. Ritorna (dict_analisi, errore).
 
     `report` puo' essere una stringa (testo/CSV del report) o un dict/list
     (statistiche gia' strutturate). Errori sempre controllati: (None, msg).
     """
+    if not is_enabled():
+        return None, ("Backtest Analyst disabilitato: impostare NEXUS_BACKTEST_ANALYST_ENABLED=1 sul backend "
+                      "(trasmette dati a un servizio esterno a pagamento).")
+    if authorize_transmission is not True or authorize_spend is not True:
+        return None, ("Autorizzazione esplicita mancante: servono authorize_transmission=true (invio del report a OpenAI) "
+                      "e authorize_spend=true (costo del servizio).")
     if not OPENAI_API_KEY:
         return None, ("OPENAI_API_KEY non configurata sul backend "
                       "(impostala su Render).")
