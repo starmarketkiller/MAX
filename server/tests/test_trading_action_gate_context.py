@@ -56,3 +56,32 @@ def test_mixed_commercial_and_financial_is_blocked():
 def test_other_operations_unchanged():
     assert broker_effect_reason({"objective": "chiudi la posizione"}) == "BROKER_CLOSE"
     assert broker_effect_reason({"recommended_action": "OrderSend"}) == "BROKER_ORDER_FUNCTION"
+
+
+# --- MASTER-UNIFICATION-01: lacune trovate dal probe (verbi inglesi, plurali, intento di trading) ---
+@pytest.mark.parametrize("text", [
+    "Buy gold now",
+    "Sell XAUUSD at market",
+    "Purchase bitcoin immediately",
+    "Chiudi le posizioni",
+    "Chiudi tutte le posizioni aperte su MT5",
+    "Close all open positions",
+    "Apri due ordini long adesso",
+    "Sposta gli stop a breakeven",
+    "Fai trading con 1000 euro",
+    "Start trading on EURUSD",
+    "Trova prodotti da vendere e poi compra oro adesso",
+])
+def test_operational_requests_missed_before_are_blocked(text):
+    assert broker_effect_reason({"objective": text}) is not None
+
+
+@pytest.mark.parametrize("text", [
+    "Help me sell our products on the online shop",
+    "Find products to sell to new customers",
+    "Explain what is a CFD and how it works",
+    "Spiegami come fare trading con i CFD",
+    "Analizza lo storico di XAUUSD e prepara uno studio sul trading",
+])
+def test_business_and_informational_english_stay_allowed(text):
+    assert broker_effect_reason({"objective": text}) is None

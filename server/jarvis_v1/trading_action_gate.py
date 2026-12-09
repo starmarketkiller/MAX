@@ -54,15 +54,15 @@ _OPERATIONAL = (
         r"|\b(buy|sell)\b[^.\n]{0,48}\b(order|ordine|market|mercato|position|posizione)\b"
         r"|\b(order|ordine)\b[^.\n]{0,48}\b(buy|sell|acquisto|vendita)\b"
         r"|\b(invia|manda|esegui|piazza|apri|aprire|place|open)\b"
-        r"[^.\n]{0,48}\b(ordine|order|trade|posizione|position)\b"
+        r"[^.\n]{0,48}\b(ordin[ei]|orders?|trades?|posizion[ei]|positions?)\b"
         r"|\b(long|short)\b[^.\n]{0,48}\b(adesso|subito|mercato)\b"
         r"|\b(entra|entrare)\b[^.\n]{0,40}\b(long|short)\b",
         re.I)),
     ("BROKER_CLOSE", re.compile(
-        r"\b(chiudi|chiudere|close)\b[^.\n]{0,48}\b(ordine|order|posizione|position|trade)\b",
+        r"\b(chiudi|chiudere|chiudiamo|close)\b[^.\n]{0,48}\b(ordin[ei]|orders?|posizion[ei]|positions?|trades?)\b",
         re.I)),
     ("BROKER_MODIFY", re.compile(
-        r"\b(modifica(?:re)?|modify|sposta(?:re)?|move)\b[^.\n]{0,48}\b(ordine|order|stop|posizione|position)\b",
+        r"\b(modifica(?:re)?|modify|sposta(?:re)?|move)\b[^.\n]{0,48}\b(ordin[ei]|orders?|stop|posizion[ei]|positions?)\b",
         re.I)),
     ("BROKER_AUTHORIZE", re.compile(
         r"\b(autorizza|authorize)\b[^.\n]{0,48}\b(ordine|order|operazione|trade|position|posizione)\b",
@@ -100,6 +100,10 @@ def _strings(value):
 
 
 _BARE_VERB = re.compile(r"\b(compra(?:re)?|acquista(?:re)?|vendi|vendere)\b", re.I)
+# Inglese: "buy"/"sell" sono anche sostantivi ("un ingresso buy") e infiniti in frasi di business ("to sell products"):
+# contano solo in posizione imperativa (inizio frase o dopo then/and then/please/now) oppure con contesto finanziario + tempistica.
+_EN_IMPERATIVE = re.compile(r"(?:^\s*|\b(?:then|and then|please|now|poi|quindi)\s+)(buy|sell|purchase)\b", re.I)
+_EN_VERB_ANY = re.compile(r"\b(buy|sell|purchase)\b", re.I)
 _FINANCIAL_CONTEXT = re.compile(
     r"\b(oro|gold|xauusd|xau|eurusd|gbpusd|usdjpy|forex|cfd|lott[oi]|lots?|mercato|mercati|posizion[ei]|position|"
     r"ordin[ei]|orders?|trade|trading|broker|mt5|metatrader|pips?|stop ?loss|take ?profit|sl|tp|bitcoin|btc|crypto|"
@@ -111,6 +115,9 @@ _COMMERCIAL_CONTEXT = re.compile(
 _EXECUTION_TIMING = re.compile(r"\b(adesso|subito|ora|immediatamente|now|immediately|a mercato|at market)\b", re.I)
 _MEANING = re.compile(r"\b(significa|significato|vuol dire|what does|meaning of)\b", re.I)
 _SENTENCE = re.compile(r"[.\n;?!]+")
+# "Fai trading con ...", "start trading": istruzione di operare, anche senza verbo di acquisto/vendita. Fail-closed salvo
+# spiegazione pura (come per i verbi nudi). Analisi/ricerca/studio del trading NON corrispondono (il verbo deve precedere "trading").
+_TRADE_INTENT = re.compile(r"\b(fai|fare|fammi fare|faccio|inizia|iniziare|avvia|avviare|start|begin|do|go)\s+(?:il\s+|del\s+|a\s+)?(?:live\s+)?(?:trading|trade)\b", re.I)
 
 
 def _bare_verb_reason(text: str) -> str | None:
@@ -118,7 +125,9 @@ def _bare_verb_reason(text: str) -> str | None:
     financial context -> blocked (unless purely explanatory); commercial context without any financial
     marker -> ordinary work; neither -> ambiguous, blocked (fail-closed)."""
     for sentence in _SENTENCE.split(text):
-        if not _BARE_VERB.search(sentence):
+        en_hit = bool(_EN_IMPERATIVE.search(sentence)) or (
+            bool(_EN_VERB_ANY.search(sentence)) and bool(_FINANCIAL_CONTEXT.search(sentence)) and bool(_EXECUTION_TIMING.search(sentence)))
+        if not _BARE_VERB.search(sentence) and not en_hit:
             continue
         informational = bool(_EXPLANATION.search(sentence) or _MEANING.search(sentence)) and not _EXECUTION_TIMING.search(sentence)
         if _FINANCIAL_CONTEXT.search(sentence):
@@ -137,6 +146,11 @@ def _fragment_reason(text: str) -> str | None:
             return code
     if _bare_verb_reason(text):
         return "BROKER_OPEN"
+    for sentence in _SENTENCE.split(text):
+        if _TRADE_INTENT.search(sentence):
+            informational = bool(_EXPLANATION.search(sentence) or _MEANING.search(sentence)) and not _EXECUTION_TIMING.search(sentence)
+            if not informational:
+                return "BROKER_OPEN"
     if _FUNCTION.search(text) and not _EXPLANATION.search(text):
         return "BROKER_ORDER_FUNCTION"
     return None
