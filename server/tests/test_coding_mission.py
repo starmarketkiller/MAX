@@ -33,7 +33,10 @@ def test_reuse_rejects_aider_airllm_and_vembit():
     assert state_of("CLAUDE") == "NOT_QUALIFIED"
 
 
-def test_coding_mission_writes_a_reviewed_record(tmp_path):
+def test_coding_mission_writes_a_reviewed_record(tmp_path, monkeypatch):
+    # RAM controllata (MASTER-UNIFICATION-01): il test presuppone un host con RAM INSUFFICIENTE per il modello locale
+    # (6,07 GB < pavimento 4,0 GB + modello); prima dipendeva dalla RAM reale del momento. Il routing di produzione e' invariato.
+    monkeypatch.setattr("jarvis_v1.coding_mission.free_ram_gb", lambda: 6.07)
     result = CodingMission().run(tmp_path / "work", tmp_path / "repo")
     text = (tmp_path / "repo" / "server" / "jarvis_v1" / "technology_status.py").read_text(encoding="utf-8")
     assert result["direct_s"] < result["elapsed_s"]
@@ -71,3 +74,13 @@ def test_coding_mission_writes_a_reviewed_record(tmp_path):
     }
     Path(r"C:\Users\User\ClaudeWork\NEXUS_AI_DEV_ENGINE_V1\task05_external.json").write_text(
         json.dumps(metrics, indent=2), encoding="utf-8")
+
+
+def test_coding_mission_routing_with_sufficient_ram_selects_the_local_model(tmp_path, monkeypatch):
+    """Condizione opposta: RAM sufficiente -> inferenza LOCAL, livello di revisione 1, modello del piano risorse."""
+    monkeypatch.setattr("jarvis_v1.coding_mission.free_ram_gb", lambda: 8.0)
+    result = CodingMission().run(tmp_path / "work", tmp_path / "repo")
+    assert result["inference"] == "LOCAL" and result["review_level"] == "1"
+    assert result["model"] == "ministral-3:3b"
+    assert result["groq"] == "BLOCKED_PRIVATE"          # il payload resta privato in entrambe le condizioni
+    assert result["model_calls"] == 0 and result["model_author"] is False
