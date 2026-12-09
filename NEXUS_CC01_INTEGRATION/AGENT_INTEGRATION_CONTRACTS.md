@@ -1,0 +1,22 @@
+# CC-01 · Contratti di integrazione fra agenti
+
+Proposta da convalidare con i proprietari prima di collegare dati protetti. Il MVP isolato usa fixture compatibili e può procedere anche in assenza di un feed produttivo.
+
+| Proprietario | Fonte autorevole e interfaccia futura | Confine operativo |
+|---|---|---|
+| Claude · Trading e ricerca | Proiezione redatta di disponibilità EA e feed, timestamp telemetria, modalità dichiarata, copertura storica, ID e link di evidenza autorizzati. Approva mapping, freschezza e semantica dei campi | Claude mantiene EA, bridge Trading, dataset, pipeline Research e gestione operativa. CC legge export o read model approvato. Account, posizioni, ordini, dataset riservati, holdout e settings esclusi. [Read model](https://github.com/starmarketkiller/MAX/blob/16eff18/server/execution_read_model.py), [bridge](https://github.com/starmarketkiller/MAX/blob/16eff18/MQL5/Include/NEXUS_v1/NXS_WebBridge.mqh) |
+| Cursor · Jarvis | Proiezione per utente e tenant di missione, task, trace, result packet redatto, errore e registry/heartbeat. Approva scope, campi esposti e interpretazione degli stati | Cursor mantiene queue, ledger, dispatcher, autorizzazioni, workflow, approvazioni, resume e Telegram. CC riceve viste o export approvati, con risoluzione dei dettagli nel sistema proprietario. [Trace](https://github.com/starmarketkiller/MAX/blob/111431a/server/jarvis_v1/floor_workflow.py), [schema Jarvis](https://github.com/starmarketkiller/MAX/tree/111431a/contracts), [scope](https://github.com/starmarketkiller/MAX/pull/34) |
+| Codex · Control Center | Adapter, modello UI, validazione di schema, provenienza, freschezza, display e test di non interferenza | Codex gestisce soltanto gli artefatti CC nel workspace isolato. Dipendenze proprietarie cambiate dal rispettivo agente su autorizzazione distinta. Attivazione di dati protetti o rollout richiede una revisione separata. [Architettura](CONTROL_CENTER_INTEGRATION_ARCHITECTURE.md), [matrice](ENDPOINT_SAFETY_MATRIX.md) |
+
+## Contratto dati proposto
+
+- **Busta comune** con `schema_version`, `source`, `source_revision`, `record_id`, `observed_at`, `event_at` quando la sorgente lo attesta, `valid_until`, `scope`, `evidence_ref`, `availability` e `reason_code`. Orari ISO 8601 UTC. ID opachi con namespace della sorgente. Lo scope viene convalidato dal produttore o dal lettore fidato prima della cache. Il contratto CC è derivato, con compatibilità per versione e rifiuto esplicito dello schema ignoto.
+- **Trading** con `telemetry_age_seconds`, modalità attestata opzionale, `feed_kind` e data copertura per storico. Assenza di campione distinta da offline attestato. Soglia dell’EA ereditata dalla sorgente quando confermata da Claude. [EA live](https://github.com/starmarketkiller/MAX/blob/16eff18/server/app.py#L4519).
+- **Jarvis** con `task_id`, eventuale `mission_id` attestato, `state`, `step`, `progress` opzionale con numeratore/denominatore e revisione criterio, `owner_role`, `result_ref` e `error_code` redatto. Registry dichiarativo e heartbeat distinti. L’associazione task–missione richiede un ID fornito dal produttore. [Ledger live](https://github.com/starmarketkiller/MAX/blob/16eff18/server/orchestrator_v1/core/ledger.py), [precedente progress T05](https://github.com/starmarketkiller/MAX/blob/3aa6670/contracts/nexus-nucleus-progress-v1.schema.json).
+- **Rapporti e azioni** con riferimento autorizzato, tipo, esito e revisione. Le prossime azioni sono testo attribuito a un proprietario, eventualmente con link al sistema che gestisce l’azione. Nessuna attivazione automatica. Gli URL devono essere validati rispetto a origini autorizzate. Un riferimento mancante rimane indisponibile.
+
+## Consegna e verifiche di confine
+
+Ogni produttore può consegnare una fixture, un export redatto o, dopo autorizzazione, un endpoint già autorizzato e privo di effetti. Per una fixture di test, usare timestamp controllabili, marcatura sintetica e assenza di dati reali. Per un export operativo, attestare origine, revisione, timestamp e scope. La disponibilità della fonte va valutata per fatto e non per dashboard.
+
+Accettazione fra agenti con esempi validi, campi mancanti, schema sconosciuto, revoca, tenant diverso, heartbeat scaduto e riferimenti ad artefatti non accessibili. In caso di revoca o mismatch scope, scartare cache e valore per quell’identità. I cambi di schema e semantica passano per conferma del proprietario della fonte. [MVP](MVP_IMPLEMENTATION_PLAN.md).
