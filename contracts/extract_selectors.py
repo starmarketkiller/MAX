@@ -52,6 +52,9 @@ _NAME_RE = re.compile(r'\.stratName\s*=\s*"([A-Z0-9_]+)"')
 _SEL_RE = re.compile(r"NXS_SelectorAllows\s*\(\s*(\d+)\s*\)")
 _CALL_RE = re.compile(r"(NXS_Strat_\w+)\s*\(")
 _ANYCALL_RE = re.compile(r"(\w+)\s*\(")
+_ANYFUNC_RE = re.compile(r"^[A-Za-z_][\w<>:\s&*]*?\b(\w+)\s*\([^{};]*\)\s*\{", re.M)
+_ASSIGN_NAME_RE = re.compile(r'\bstratName\s*=\s*"([A-Z0-9_]+)"')
+_FAMILY_RE = re.compile(r"^_?(NXS_[A-Za-z0-9]+)_")
 _TOGGLE_RE = re.compile(r"\b(Inp(?:Strat|UseStrat|Use)\w*)\b")
 _INPUT_DEF_RE = re.compile(
     r"^\s*(?:input\s+)?bool\s+(Inp\w+)\s*=\s*(true|false)\s*;", re.M)
@@ -116,6 +119,27 @@ def _bodies(text: str):
         yield m.group(1), open_brace, i
 
 
+def _any_bodies(text: str):
+    """(nome, inizio, fine) per OGNI funzione, qualunque tipo di ritorno."""
+    for m in _ANYFUNC_RE.finditer(text):
+        open_brace = m.end() - 1
+        depth, i, n = 0, open_brace, len(text)
+        while i < n:
+            if text[i] == "{":
+                depth += 1
+            elif text[i] == "}":
+                depth -= 1
+                if depth == 0:
+                    break
+            i += 1
+        yield m.group(1), open_brace, i
+
+
+def _family(fn: str):
+    m = _FAMILY_RE.match(fn)
+    return m.group(1) if m else None
+
+
 def extract():
     """Ritorna (mappa, secondari, conflitti).
 
@@ -153,6 +177,19 @@ def extract():
         if len(found) == 1:
             func_name[fn] = found.pop()
     func_name = {k: v for k, v in func_name.items() if v}
+
+    # Strategie a MACCHINA A STATI (es. WICK_SWEEP_RECLAIM): la guardia sta in una funzione di
+    # stato (spesso void, es. NXS_WickReclaim_Detect) e l'identita' e' dichiarata (`x.stratName = "ID"`)
+    # in un'altra funzione della STESSA famiglia di nome (prefisso NXS_<Famiglia>_). Vale solo se la
+    # famiglia dichiara UNA identita' sola, e solo per guardie che il modello SNXSSignal non risolve:
+    # i selettori gia' risolti non cambiano.
+    family_names = {}
+    for path, txt in files.items():
+        for fn, a, b in _any_bodies(txt):
+            fam = _family(fn)
+            if fam:
+                family_names.setdefault(fam, set()).update(_ASSIGN_NAME_RE.findall(txt[a:b]))
+    any_owners = {path: [(a, b, fn) for fn, a, b in _any_bodies(txt)] for path, txt in files.items()}
 
     mapping, secondary, conflicts = {}, [], []
 
@@ -201,6 +238,13 @@ def extract():
             if len(called) == 1:
                 claim(idx, func_name[called[0]], f"{rel}:{lineno}",
                       "guardia al punto di chiamata", toggle)
+                continue
+
+            sm_fn = next((fn for a, b, fn in any_owners[path] if a <= pos <= b), None)
+            sm_ids = family_names.get(_family(sm_fn) or "", set()) if sm_fn else set()
+            if len(sm_ids) == 1:
+                claim(idx, next(iter(sm_ids)), f"{rel}:{lineno}",
+                      f"guardia interna (macchina a stati, famiglia {_family(sm_fn)})", toggle)
                 continue
 
             secondary.append({"selector_index": idx, "source": f"{rel}:{lineno}",

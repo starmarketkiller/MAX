@@ -3,7 +3,7 @@
 #define __NXS_STRATEGY_REGISTRY_MQH__
 
 #define NXS_STRATEGY_REGISTRY_SCHEMA 1
-#define NXS_LIVE_STRATEGY_COUNT 53
+#define NXS_LIVE_STRATEGY_COUNT 56
 
 string NXS_StrategyCanonicalId(string strategyId){
    string id=strategyId;
@@ -24,11 +24,13 @@ bool NXS_StrategyKnown(string strategyId){
           id=="BJORGUM" ||
           id=="BOLLINGER" ||
           id=="BREAKOUT_ACC" ||
+          id=="CRT" ||
           id=="DISP_REBAL" ||
           id=="ELLIOTT" ||
           id=="EMA_PULLBACK" ||
           id=="FVG_CONT" ||
           id=="FVG_MIT" ||
+          id=="FVG_MIT_WINDOW" ||
           id=="ICHIMOKU" ||
           id=="ICHIMOKU_HULL_MACD" ||
           id=="IFVG" ||
@@ -56,6 +58,7 @@ bool NXS_StrategyKnown(string strategyId){
           id=="RSI_DIV_PINE" ||
           id=="SAR" ||
           id=="SH_BMS_RTO" ||
+          id=="SH_BMS_RTO_V2" ||
           id=="SILVER_BULLET" ||
           id=="SMS_BMS_RTO" ||
           id=="STRUCT_REACT" ||
@@ -83,50 +86,53 @@ string NXS_StrategyIdAt(int i){
    if(i==6) return "BJORGUM";
    if(i==7) return "BOLLINGER";
    if(i==8) return "BREAKOUT_ACC";
-   if(i==9) return "DISP_REBAL";
-   if(i==10) return "ELLIOTT";
-   if(i==11) return "EMA_PULLBACK";
-   if(i==12) return "FVG_CONT";
-   if(i==13) return "FVG_MIT";
-   if(i==14) return "ICHIMOKU";
-   if(i==15) return "ICHIMOKU_HULL_MACD";
-   if(i==16) return "IFVG";
-   if(i==17) return "JUDAS_SWING";
-   if(i==18) return "LDN_REVERSAL";
-   if(i==19) return "LEVEL_CONFLUENCE";
-   if(i==20) return "LEVEL_CONFLUENCE_M5";
-   if(i==21) return "LEVEL_REACTION";
-   if(i==22) return "LEVEL_REACTION_M5";
-   if(i==23) return "LIQ_SWEEP";
-   if(i==24) return "LIQ_VOID";
-   if(i==25) return "LONDON_BO";
-   if(i==26) return "MACD";
-   if(i==27) return "MACD_SMA200";
-   if(i==28) return "MALAYSIAN_SNR";
-   if(i==29) return "NY_REVERSAL";
-   if(i==30) return "OB_MIT";
-   if(i==31) return "ORDER_BLOCK";
-   if(i==32) return "OTE_CONT";
-   if(i==33) return "PIVOT_WICK";
-   if(i==34) return "PMAX";
-   if(i==35) return "PO3";
-   if(i==36) return "RANGE_FADE";
-   if(i==37) return "RSI_DIV";
-   if(i==38) return "RSI_DIV_PINE";
-   if(i==39) return "SAR";
-   if(i==40) return "SH_BMS_RTO";
-   if(i==41) return "SILVER_BULLET";
-   if(i==42) return "SMS_BMS_RTO";
-   if(i==43) return "STRUCT_REACT";
-   if(i==44) return "SWING_FALSEBREAK";
-   if(i==45) return "THREE_BAR_DELIVERY_BREAK";
-   if(i==46) return "TSI";
-   if(i==47) return "TURTLE_SOUP";
-   if(i==48) return "VOLATILITY_BREAKOUT_CONFIRMED";
-   if(i==49) return "WEEKLY_EXP";
-   if(i==50) return "WICK_SWEEP_RECLAIM";
-   if(i==51) return "WICK_SWEEP_REV";
-   if(i==52) return "Z_SCORE_BREAKOUT";
+   if(i==9) return "CRT";
+   if(i==10) return "DISP_REBAL";
+   if(i==11) return "ELLIOTT";
+   if(i==12) return "EMA_PULLBACK";
+   if(i==13) return "FVG_CONT";
+   if(i==14) return "FVG_MIT";
+   if(i==15) return "FVG_MIT_WINDOW";
+   if(i==16) return "ICHIMOKU";
+   if(i==17) return "ICHIMOKU_HULL_MACD";
+   if(i==18) return "IFVG";
+   if(i==19) return "JUDAS_SWING";
+   if(i==20) return "LDN_REVERSAL";
+   if(i==21) return "LEVEL_CONFLUENCE";
+   if(i==22) return "LEVEL_CONFLUENCE_M5";
+   if(i==23) return "LEVEL_REACTION";
+   if(i==24) return "LEVEL_REACTION_M5";
+   if(i==25) return "LIQ_SWEEP";
+   if(i==26) return "LIQ_VOID";
+   if(i==27) return "LONDON_BO";
+   if(i==28) return "MACD";
+   if(i==29) return "MACD_SMA200";
+   if(i==30) return "MALAYSIAN_SNR";
+   if(i==31) return "NY_REVERSAL";
+   if(i==32) return "OB_MIT";
+   if(i==33) return "ORDER_BLOCK";
+   if(i==34) return "OTE_CONT";
+   if(i==35) return "PIVOT_WICK";
+   if(i==36) return "PMAX";
+   if(i==37) return "PO3";
+   if(i==38) return "RANGE_FADE";
+   if(i==39) return "RSI_DIV";
+   if(i==40) return "RSI_DIV_PINE";
+   if(i==41) return "SAR";
+   if(i==42) return "SH_BMS_RTO";
+   if(i==43) return "SH_BMS_RTO_V2";
+   if(i==44) return "SILVER_BULLET";
+   if(i==45) return "SMS_BMS_RTO";
+   if(i==46) return "STRUCT_REACT";
+   if(i==47) return "SWING_FALSEBREAK";
+   if(i==48) return "THREE_BAR_DELIVERY_BREAK";
+   if(i==49) return "TSI";
+   if(i==50) return "TURTLE_SOUP";
+   if(i==51) return "VOLATILITY_BREAKOUT_CONFIRMED";
+   if(i==52) return "WEEKLY_EXP";
+   if(i==53) return "WICK_SWEEP_RECLAIM";
+   if(i==54) return "WICK_SWEEP_REV";
+   if(i==55) return "Z_SCORE_BREAKOUT";
    return "";
 }
 

@@ -131,7 +131,7 @@ def evidence_of(entry):
     - `UNKNOWN`    nessuna passata isolata: assenza di misura, non misura di
                    assenza.
     """
-    sweep = entry.get("ultimo_sweep") or {}
+    sweep = _sweep(entry)
     trades = entry.get("trade")
     if trades is None:
         status, current = "UNKNOWN", "MISSING"
@@ -143,7 +143,9 @@ def evidence_of(entry):
         status, current = "SURROGATE", "MISSING"
         source_round = (sweep.get("round")
                         or (f"round precedente (file {sweep['data_file']})"
-                            if sweep.get("data_file") else "non registrato"))
+                            if sweep.get("data_file") else None)
+                        or (f"data storica non strutturata ({sweep['legacy_date']}), senza run_id/round"
+                            if sweep.get("legacy_date") else "non registrato"))
     return {
         "historical_status": status,
         "source_round": source_round,
@@ -166,6 +168,22 @@ def status_from_stato(stato):
     return "EXPERIMENTAL"
 
 
+def _sweep(entry):
+    """Normalizza `ultimo_sweep` senza perdere informazione.
+
+    Contratto (knowledge/schema/01_entities.md): e' un campo run-derived scritto dall'import engine come
+    oggetto {run_id, round, completed, ...}. Alcune voci curate a mano (es. WICK_SWEEP_RECLAIM) lo riportano
+    come semplice data in stringa: e' un dato STORICO (data dell'ultima passata) privo di run_id/round, quindi
+    non attribuibile a un round e non confermato come completato. Non e' 'nessuna passata': viene preservato
+    come `legacy_date`, mai trasformato in round o in `completed`."""
+    s = entry.get("ultimo_sweep")
+    if isinstance(s, dict):
+        return s
+    if isinstance(s, str) and s.strip():
+        return {"legacy_date": s.strip()}
+    return {}
+
+
 def build():
     global CURRENT_ROUND
     kb = json.load(open(os.path.join(ROOT, "knowledge/strategy_database.json"),
@@ -179,8 +197,8 @@ def build():
     # Il round corrente non e' una costante scritta a mano: e' il round citato
     # dalle passate dichiarate completate. Se le passate non concordano, la
     # nozione stessa di "round corrente" non esiste e il generatore si ferma.
-    rounds = {(s.get("ultimo_sweep") or {}).get("round")
-              for s in kn if (s.get("ultimo_sweep") or {}).get("completed") is True}
+    rounds = {_sweep(s).get("round")
+              for s in kn if _sweep(s).get("completed") is True}
     rounds.discard(None)
     if len(rounds) > 1:
         raise SystemExit(f"passate completate su round diversi: {sorted(rounds)}")

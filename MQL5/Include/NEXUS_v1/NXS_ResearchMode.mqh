@@ -104,6 +104,7 @@ string NXS_ResearchSelectorName(int sel){
       case 35: return "DISP_REBAL";   case 36: return "ELLIOTT";
       case 37: return "RANGE_FADE";   case 39: return "FVG_MIT_WINDOW";
       case 54: return "WICK_SWEEP_REV";
+      case 55: return "WICK_SWEEP_RECLAIM";   // etichetta di log; nome gia' usato come source_strategy (NXS_ReactionEngine)
       default: return StringFormat("selector_%d", sel);
    }
 }

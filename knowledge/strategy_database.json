@@ -2,7 +2,7 @@
   "generato": "2026-07-19",
   "fonte_sweep": "results/reports/sweep37 (file stats piu' recente per passata)",
   "baseline": "e6ce816 / branch baseline-post-infra-audit",
-  "totale_strategie": 53,
+  "totale_strategie": 56,
   "avvertenza": "PF/WR/expectancy del round corrente: strategia ISOLATA, lotto fisso 0.01, DataCollectionMode - misurano il comportamento del trigger, non il P&L di portafoglio",
   "strategie": [
     {
@@ -1343,6 +1343,48 @@
         "17/09 (Phase 4 sec.0 preflight) - stato corretto da 'attiva' a 'sperimentale': InpStrat_VolBreakoutConfirmed=false nel codice EA (mai verificata su MT5, default OFF), ma stato=attiva faceva calcolare default_enabled=true/research_parity=APPROXIMATE nella registry - mismatch fra metadata e comportamento reale. Verdetto resta HOLD_NEEDS_MORE_EVIDENCE."
       ],
       "ultimo_sweep": null
+    },
+    {
+      "nome": "CRT",
+      "selector_index": 38,
+      "versione": null,
+      "stato": "sperimentale",
+      "implementata": "si",
+      "redesign_effettuati": [],
+      "bug_storici": [],
+      "fix_applicati": [],
+      "ultimo_sweep": null,
+      "nota_sweep": null,
+      "decisione_corrente": "VOCE MINIMA aggiunta dalla riconciliazione MASTER-UNIFICATION-01: l'implementazione esiste nel codice MQL5 (selector letto dal codice) ma mancava nel knowledge canonico. Stato di edge dalle fonti gia' nel repo: FAILED (25-08, costi dominanti, nessuna evidenza in conflitto). Nessun numero di test attribuito. Da curare.",
+      "note": "Fonti: docs/TRADING_EDGE_STATUS_RECONCILIATION_V1.md; docs/STRATEGY_IDENTITY_ATTRIBUTION_PREAUDIT_V1.md; contracts/edge-validation-registry.json. Non e' una decisione di abilitazione: la presenza nel codice non autorizza il trading."
+    },
+    {
+      "nome": "FVG_MIT_WINDOW",
+      "selector_index": 39,
+      "versione": null,
+      "stato": "sperimentale",
+      "implementata": "si",
+      "redesign_effettuati": [],
+      "bug_storici": [],
+      "fix_applicati": [],
+      "ultimo_sweep": null,
+      "nota_sweep": null,
+      "decisione_corrente": "VOCE MINIMA aggiunta dalla riconciliazione MASTER-UNIFICATION-01: l'implementazione esiste nel codice MQL5 (selector letto dal codice) ma mancava nel knowledge canonico. Stato di edge dalle fonti gia' nel repo: UNVALIDATED; chiamata dall'EA (NEXUS_EA_v2.mq5), tracker proprio, non passa per NXR. Nessun numero di test attribuito. Da curare.",
+      "note": "Fonti: docs/TRADING_EDGE_STATUS_RECONCILIATION_V1.md; docs/STRATEGY_IDENTITY_ATTRIBUTION_PREAUDIT_V1.md; contracts/edge-validation-registry.json. Non e' una decisione di abilitazione: la presenza nel codice non autorizza il trading."
+    },
+    {
+      "nome": "SH_BMS_RTO_V2",
+      "selector_index": 40,
+      "versione": null,
+      "stato": "sperimentale",
+      "implementata": "si",
+      "redesign_effettuati": [],
+      "bug_storici": [],
+      "fix_applicati": [],
+      "ultimo_sweep": null,
+      "nota_sweep": null,
+      "decisione_corrente": "VOCE MINIMA aggiunta dalla riconciliazione MASTER-UNIFICATION-01: l'implementazione esiste nel codice MQL5 (selector letto dal codice) ma mancava nel knowledge canonico. Stato di edge dalle fonti gia' nel repo: UNVALIDATED, DEFECT_BLOCKED (Phase 7.10, contaminazione state machine). Nessun numero di test attribuito. Da curare.",
+      "note": "Fonti: docs/TRADING_EDGE_STATUS_RECONCILIATION_V1.md; docs/STRATEGY_IDENTITY_ATTRIBUTION_PREAUDIT_V1.md; contracts/edge-validation-registry.json. Non e' una decisione di abilitazione: la presenza nel codice non autorizza il trading."
     }
   ],
   "aggiornato_da_importer": "2026-07-20T21:33:30Z"
