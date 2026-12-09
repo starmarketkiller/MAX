@@ -109,12 +109,16 @@ def _candles(n=12):
     } for i in range(n)]
 
 
+# MASTER-UNIFICATION-01: dal candidato `_prep(candles, intraday_ref=None, snr_ref=None, timeframe=None)` riceve
+# argomenti nominali (sessione intraday e livelli MALAYSIAN_SNR). Gli stub dei test che passano da run_backtest
+# accettano quindi **_kw: adeguamento al contratto esteso, non una riduzione della verifica.
+
 def test_flip_closes_and_reopens_on_opposite_signal(monkeypatch):
     candles = _candles()
     signals = {2: 1, 3: -1}
 
     monkeypatch.setattr(bt, "_fetch_real", lambda *args, **kwargs: (candles, "fixture"))
-    monkeypatch.setattr(bt, "_prep", lambda c: {
+    monkeypatch.setattr(bt, "_prep", lambda c, **_kw: {
         "atr": [1.0] * len(c),
         "sess": {"session": ["NY"] * len(c)},
     })
@@ -163,7 +167,7 @@ def test_trailing_activation_gate_matches_live_overlay_semantics(monkeypatch):
     candles[3].update({"high": 100.6, "low": 99.4, "close": 100.5})
     candles[4].update({"high": 100.6, "low": 100.4, "close": 100.5})
     monkeypatch.setattr(bt, "_fetch_real", lambda *args, **kwargs: (candles, "fixture"))
-    monkeypatch.setattr(bt, "_prep", lambda c: {
+    monkeypatch.setattr(bt, "_prep", lambda c, **_kw: {
         "atr": [1.0] * len(c), "sess": {"session": ["NY"] * len(c)},
     })
     monkeypatch.setitem(bt.STRATEGIES, "ADX_RSI",
@@ -187,7 +191,7 @@ def test_next_open_entry_uses_executable_price_and_manages_entry_bar(monkeypatch
     candles[3].update({"open": 105.0, "high": 105.5,
                        "low": 103.5, "close": 104.5})
     monkeypatch.setattr(bt, "_fetch_real", lambda *args, **kwargs: (candles, "fixture"))
-    monkeypatch.setattr(bt, "_prep", lambda c: {
+    monkeypatch.setattr(bt, "_prep", lambda c, **_kw: {
         "atr": [1.0] * len(c), "sess": {"session": ["NY"] * len(c)},
     })
     monkeypatch.setitem(bt.STRATEGIES, "ADX_RSI",

@@ -5,7 +5,13 @@ Rollback: delete this file.
 """
 from __future__ import annotations
 
+import os
+import sys
 from datetime import datetime, timedelta, timezone
+
+# MASTER-UNIFICATION-01: il test importava `core.*` contando su un sys.path preparato da altri moduli di test
+# (fallisce da solo con ModuleNotFoundError). Percorso reso esplicito: stesso import, stessa verifica.
+sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "orchestrator_v1")))
 
 import core.task_queue as task_queue
 from core.task_queue import new_task_id
