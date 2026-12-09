@@ -252,18 +252,13 @@ def test_passing_both_alias_and_canonical_id_does_not_run_it_twice():
 
 # ---------------------------------------------- MM-02 conflitti dichiarati --
 def test_disp_rebal_conflict_is_recorded_not_resolved():
-    """Il proprietario ha chiesto di REGISTRARE il conflitto, non di deciderlo."""
+    """Storia: il proprietario aveva chiesto di REGISTRARE il conflitto (default ENABLED vs registro DISABLED).
+    MASTER-UNIFICATION-01: il proprietario ha poi AUTORIZZATO il ripristino del default a false nel candidato isolato,
+    coerente con lo stato DISABLED. Il conflitto e' quindi risolto per decisione esplicita; l'implementazione resta."""
     r = sr.resolve("DISP_REBAL")
-    assert r["declaration_conflict"] == {
-        "code_default": "ENABLED",
-        "registry_status": "DISABLED",
-        "dashboard_auto_disable": "BLOCKED",
-        "resolution": "PENDING_OWNER_DECISION",
-    }
-    # comportamento invariato: il default del codice non e' stato toccato
-    assert r["code_default_enabled"] is True
-    assert r["auto_disable_eligible"] is False
-
+    assert r["declaration_conflict"] is None
+    assert r["code_default_enabled"] is False
+    assert r["auto_disable_eligible"] is False   # invariato: nessuna auto-disabilitazione dal dashboard
 
 def test_elliott_conflict_is_recorded_too():
     # MASTER-UNIFICATION-01: nel candidato il default del codice e lo stato del knowledge ELLIOTT concordano (nessun conflitto);
@@ -285,9 +280,10 @@ def test_code_defaults_come_from_the_mql_inputs(live):
 def test_only_two_declaration_conflicts_exist(reg):
     conflicting = sorted(r["strategy_id"] for r in reg["strategies"]
                          if r["declaration_conflict"])
-    # MASTER-UNIFICATION-01: nel candidato i conflitti dichiarazione (default del codice vs stato nel knowledge) sono 10, tutti
+    # MASTER-UNIFICATION-01: nel candidato i conflitti dichiarazione (default del codice vs stato nel knowledge) sono 9, tutti
     # PENDING_OWNER_DECISION; nessuno e' risolto automaticamente. L'insieme e' fissato per rilevare derive.
-    assert conflicting == ['BB_SQUEEZE', 'DISP_REBAL', 'ELLIOTT', 'EMA_PULLBACK', 'FVG_MIT_WINDOW', 'MACD', 'RSI_DIV', 'SH_BMS_RTO', 'SILVER_BULLET', 'TSI']
+    assert conflicting == ["BB_SQUEEZE", "ELLIOTT", "EMA_PULLBACK", "FVG_MIT_WINDOW", "MACD", "RSI_DIV",
+                           "SH_BMS_RTO", "SILVER_BULLET", "TSI"]   # DISP_REBAL risolto: default OFF (autorizzato dal proprietario)
     assert all(r["declaration_conflict"]["resolution"] == "PENDING_OWNER_DECISION" for r in reg["strategies"] if r["declaration_conflict"])
 
 

@@ -975,7 +975,7 @@ input bool     InpUseStrat_PO3           = true;
 // SL/TP/trailing). Nessun backtest necessario: e' irraggiungibile per
 // costruzione, non un caso di scarsa profittabilita'.
 input bool     InpUseStrat_LiqVoid       = false;
-input bool     InpUseStrat_DispRebal     = true;
+input bool     InpUseStrat_DispRebal     = false;  // MASTER-UNIFICATION-01: default OFF (registro DISABLED; v2.3.1 test reale -102$). Implementazione invariata; abilitazione solo per decisione del proprietario.
 // 11/08 - CRT (Candle Range Theory): promettente all'inizio (walk-forward
 // 5/5 su 3 timeframe) ma la riverifica costi del 24/08 l'ha confermata
 // definitivamente rotta (saga costi-dominanti mai risolta) - esclusa dal
