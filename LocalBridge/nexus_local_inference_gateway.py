@@ -58,6 +58,13 @@ MAX_TEXT_LENGTH = 4000
 RATE_LIMIT_PER_MINUTE = int(os.environ.get("NEXUS_LOCAL_INFERENCE_GATEWAY_RATE_LIMIT", "30"))
 #: Single-number budget kept for /interpret. Chat uses the split budgets below.
 DEFAULT_TIMEOUT_SECONDS = int(os.environ.get("NEXUS_LOCAL_INFERENCE_GATEWAY_TIMEOUT_SECONDS", "60"))
+#: Misure del ramo local-coding (T04, modello installato): avvio a freddo 11,98 s, a caldo 0,72 s, margine 18 s -> budget minimo 30 s.
+#: DEFAULT_TIMEOUT_SECONDS del candidato (JV-07) resta piu' ampio e non viene ridotto.
+MEASURED_COLD_START_SECONDS = 11.98
+MEASURED_WARM_SECONDS = 0.72
+COLD_START_MARGIN_SECONDS = 18
+MODEL_BUDGET_SECONDS = 30
+
 #: Model-read budget for /v1/jarvis/chat only. JV-06 measured ministral-3:3b
 #: cold loads of 53–60s on this PC, with one request cut off at 60s. 90s covers
 #: that load. Warm calls return as soon as the model does.
@@ -314,15 +321,18 @@ def interpret(text, context_packet, *, model=None, timeout=None, call_local_mode
     text = (text or "")[:MAX_TEXT_LENGTH]
     context_packet = context_packet if isinstance(context_packet, dict) else {}
     candidate_ids = set(context_packet.get("candidate_task_ids") or [])
+    selected = prepare_model(model)
+    if not selected["ok"]:
+        return selected
     prompt = build_prompt(text, context_packet)
     try:
-        call = call_local_model(prompt, model=model or ollama_worker.DEFAULT_MODEL,
+        call = call_local_model(prompt, model=selected["model"],
                                 timeout=timeout or DEFAULT_TIMEOUT_SECONDS,
                                 json_mode=True, ensure_single_resident=False)
     except Exception as exc:  # noqa: BLE001 - never leak an unhandled error to the caller
         return {"ok": False, "error": f"MODEL_CALL_FAILED: {type(exc).__name__}", "status": 502}
     if not call.get("success"):
-        return {"ok": False, "error": f"MODEL_CALL_FAILED: {call.get('error')}", "status": 502}
+        return _model_failure(call)
     parsed = ollama_worker.try_parse_json(call.get("response_text") or "")
     if not isinstance(parsed, dict):
         return {"ok": False, "error": "OUTPUT_NOT_JSON_OBJECT", "status": 422}
@@ -391,7 +401,13 @@ class GatewayHandler(BaseHTTPRequestHandler):
         if self.path != "/v1/jarvis/health":
             self._json(404, {"ok": False, "error": "NOT_FOUND"})
             return
-        self._json(200, {"ok": True, "ollama_reachable": ollama_worker.is_ollama_reachable(timeout=2)})
+        self._json(200, {
+            "ok": True,
+            "liveness": True,
+            "service": SERVICE_NAME,
+            "ollama_reachable": ollama_worker.is_ollama_reachable(timeout=2),
+            "inference_verified": False,
+        })
 
     def do_POST(self):  # noqa: N802 - stdlib handler naming
         if self.path not in ("/v1/jarvis/interpret", "/v1/jarvis/chat"):
@@ -428,21 +444,27 @@ class GatewayHandler(BaseHTTPRequestHandler):
 
 
 def _warmup_model():
-    """LOCAL_INFERENCE_CONNECTIVITY_V1: a cold call to Ollama (model not yet
-    resident) measured ~49s on this machine vs ~6s warm - without this, the
-    first real /interpret or /chat request after the gateway starts (or
-    after Ollama's keep_alive window expires) was the one most likely to
-    time out. Best-effort, non-fatal, never blocks the server from accepting
-    connections (runs in a background thread) - a failed/slow warmup just
-    means the first real request pays the cold-start cost instead."""
+    """Warm the process-selected model once. "ok" requires a non-empty reply.
+
+    A missing model, a timeout, an error, or an empty body is "failed".
+    This never blocks the listening socket and never retries.
+    """
     try:
+        selected = prepare_model(None)
+        if not selected["ok"]:
+            print(f"[gateway] warmup failed ({selected['error']})", flush=True)
+            return
         result = ollama_worker.call_local_model(
-            "ciao", model=ollama_worker.DEFAULT_MODEL, timeout=90, json_mode=False,
-            ensure_single_resident=False)
-        print(f"[gateway] warmup {'ok' if result.get('success') else 'failed'} "
-             f"({result.get('wall_seconds')}s)", flush=True)
+            "ciao", model=selected["model"], timeout=DEFAULT_TIMEOUT_SECONDS,
+            json_mode=False, ensure_single_resident=False)
+        reply = (result.get("response_text") or "").strip()
+        if result.get("success") and reply:
+            print(f"[gateway] warmup ok ({result.get('wall_seconds')}s)", flush=True)
+        else:
+            print(f"[gateway] warmup failed ({result.get('error') or 'EMPTY_MODEL_RESPONSE'})",
+                  flush=True)
     except Exception as exc:  # noqa: BLE001 - warmup is best-effort, never fatal
-        print(f"[gateway] warmup raised {type(exc).__name__} (non-fatal)", flush=True)
+        print(f"[gateway] warmup failed ({type(exc).__name__})", flush=True)
 
 
 def run(port=None):

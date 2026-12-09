@@ -1,16 +1,16 @@
 {
   "schema_version": 1,
-  "generated_at": "2026-10-06T00:01:09+02:00",
+  "generated_at": "2026-10-29T20:30:00+02:00",
   "base_registry": {
     "source": "contracts/strategy-registry.json",
-    "sha256": "0bd410ab58daec9aadd4336f0dbea3d588bae2c5a3d5ea2be92bf34bc84cc7cf",
+    "sha256": "79614503e3189ec8465f5f722d60643508028489088bbcd316bd70f2c8b0aa5f",
     "strategy_count": 83,
     "runtime_behavior_changed": false,
     "reconciliation_input": {
       "name": "TRADING_EDGE_STATUS_RECONCILIATION_V1",
       "artifact_availability": "CANONICAL_SOURCE_VISIBLE",
       "source": "docs/TRADING_EDGE_STATUS_RECONCILIATION_V1.md",
-      "source_sha256": "458c09b7fba852322966a490daea87ace6ab20361b5815cdf8cb9902b957e6b1",
+      "source_sha256": "fc052f39e3609ca833456a28993cd28f6c9f5ce92a30bfa6095a7617a0320507",
       "source_commit": "364deec32476d35509dbc97d5a8d3263cd9d44e1",
       "handling": "Part 4 final table is authoritative; AMBIGUOUS is conservatively represented as UNVALIDATED with an explicit note."
     }
@@ -62,7 +62,7 @@
         "docs/TRADING_EDGE_STATUS_RECONCILIATION_V1.md"
       ],
       "edge_validation_sha": [
-        "458c09b7fba852322966a490daea87ace6ab20361b5815cdf8cb9902b957e6b1"
+        "fc052f39e3609ca833456a28993cd28f6c9f5ce92a30bfa6095a7617a0320507"
       ],
       "edge_validation_evidence_grade": null,
       "known_defects": [],
@@ -118,7 +118,7 @@
         "docs/TRADING_EDGE_STATUS_RECONCILIATION_V1.md"
       ],
       "edge_validation_sha": [
-        "458c09b7fba852322966a490daea87ace6ab20361b5815cdf8cb9902b957e6b1"
+        "fc052f39e3609ca833456a28993cd28f6c9f5ce92a30bfa6095a7617a0320507"
       ],
       "edge_validation_evidence_grade": null,
       "known_defects": [],
@@ -143,7 +143,7 @@
         "docs/TRADING_EDGE_STATUS_RECONCILIATION_V1.md"
       ],
       "edge_validation_sha": [
-        "458c09b7fba852322966a490daea87ace6ab20361b5815cdf8cb9902b957e6b1"
+        "fc052f39e3609ca833456a28993cd28f6c9f5ce92a30bfa6095a7617a0320507"
       ],
       "edge_validation_evidence_grade": null,
       "known_defects": [],
@@ -168,7 +168,7 @@
         "docs/TRADING_EDGE_STATUS_RECONCILIATION_V1.md"
       ],
       "edge_validation_sha": [
-        "458c09b7fba852322966a490daea87ace6ab20361b5815cdf8cb9902b957e6b1"
+        "fc052f39e3609ca833456a28993cd28f6c9f5ce92a30bfa6095a7617a0320507"
       ],
       "edge_validation_evidence_grade": null,
       "known_defects": [],
@@ -193,7 +193,7 @@
         "docs/TRADING_EDGE_STATUS_RECONCILIATION_V1.md"
       ],
       "edge_validation_sha": [
-        "458c09b7fba852322966a490daea87ace6ab20361b5815cdf8cb9902b957e6b1"
+        "fc052f39e3609ca833456a28993cd28f6c9f5ce92a30bfa6095a7617a0320507"
       ],
       "edge_validation_evidence_grade": null,
       "known_defects": [
@@ -224,7 +224,7 @@
         "docs/TRADING_EDGE_STATUS_RECONCILIATION_V1.md"
       ],
       "edge_validation_sha": [
-        "458c09b7fba852322966a490daea87ace6ab20361b5815cdf8cb9902b957e6b1"
+        "fc052f39e3609ca833456a28993cd28f6c9f5ce92a30bfa6095a7617a0320507"
       ],
       "edge_validation_evidence_grade": null,
       "known_defects": [
@@ -256,7 +256,7 @@
         "docs/TRADING_EDGE_STATUS_RECONCILIATION_V1.md"
       ],
       "edge_validation_sha": [
-        "458c09b7fba852322966a490daea87ace6ab20361b5815cdf8cb9902b957e6b1"
+        "fc052f39e3609ca833456a28993cd28f6c9f5ce92a30bfa6095a7617a0320507"
       ],
       "edge_validation_evidence_grade": null,
       "known_defects": [],
@@ -281,7 +281,7 @@
         "docs/TRADING_EDGE_STATUS_RECONCILIATION_V1.md"
       ],
       "edge_validation_sha": [
-        "458c09b7fba852322966a490daea87ace6ab20361b5815cdf8cb9902b957e6b1"
+        "fc052f39e3609ca833456a28993cd28f6c9f5ce92a30bfa6095a7617a0320507"
       ],
       "edge_validation_evidence_grade": null,
       "known_defects": [
@@ -312,7 +312,7 @@
         "docs/TRADING_EDGE_STATUS_RECONCILIATION_V1.md"
       ],
       "edge_validation_sha": [
-        "458c09b7fba852322966a490daea87ace6ab20361b5815cdf8cb9902b957e6b1"
+        "fc052f39e3609ca833456a28993cd28f6c9f5ce92a30bfa6095a7617a0320507"
       ],
       "edge_validation_evidence_grade": null,
       "known_defects": [
@@ -343,7 +343,7 @@
         "docs/TRADING_EDGE_STATUS_RECONCILIATION_V1.md"
       ],
       "edge_validation_sha": [
-        "458c09b7fba852322966a490daea87ace6ab20361b5815cdf8cb9902b957e6b1"
+        "fc052f39e3609ca833456a28993cd28f6c9f5ce92a30bfa6095a7617a0320507"
       ],
       "edge_validation_evidence_grade": null,
       "known_defects": [],
@@ -368,7 +368,7 @@
         "docs/TRADING_EDGE_STATUS_RECONCILIATION_V1.md"
       ],
       "edge_validation_sha": [
-        "458c09b7fba852322966a490daea87ace6ab20361b5815cdf8cb9902b957e6b1"
+        "fc052f39e3609ca833456a28993cd28f6c9f5ce92a30bfa6095a7617a0320507"
       ],
       "edge_validation_evidence_grade": null,
       "known_defects": [],
@@ -391,7 +391,7 @@
         "docs/TRADING_EDGE_STATUS_RECONCILIATION_V1.md"
       ],
       "edge_validation_sha": [
-        "458c09b7fba852322966a490daea87ace6ab20361b5815cdf8cb9902b957e6b1"
+        "fc052f39e3609ca833456a28993cd28f6c9f5ce92a30bfa6095a7617a0320507"
       ],
       "edge_validation_evidence_grade": null,
       "known_defects": [],
@@ -416,7 +416,7 @@
         "docs/TRADING_EDGE_STATUS_RECONCILIATION_V1.md"
       ],
       "edge_validation_sha": [
-        "458c09b7fba852322966a490daea87ace6ab20361b5815cdf8cb9902b957e6b1"
+        "fc052f39e3609ca833456a28993cd28f6c9f5ce92a30bfa6095a7617a0320507"
       ],
       "edge_validation_evidence_grade": null,
       "known_defects": [],
@@ -441,7 +441,7 @@
         "docs/TRADING_EDGE_STATUS_RECONCILIATION_V1.md"
       ],
       "edge_validation_sha": [
-        "458c09b7fba852322966a490daea87ace6ab20361b5815cdf8cb9902b957e6b1"
+        "fc052f39e3609ca833456a28993cd28f6c9f5ce92a30bfa6095a7617a0320507"
       ],
       "edge_validation_evidence_grade": null,
       "known_defects": [],
@@ -466,7 +466,7 @@
         "docs/TRADING_EDGE_STATUS_RECONCILIATION_V1.md"
       ],
       "edge_validation_sha": [
-        "458c09b7fba852322966a490daea87ace6ab20361b5815cdf8cb9902b957e6b1"
+        "fc052f39e3609ca833456a28993cd28f6c9f5ce92a30bfa6095a7617a0320507"
       ],
       "edge_validation_evidence_grade": null,
       "known_defects": [],
@@ -491,7 +491,7 @@
         "docs/TRADING_EDGE_STATUS_RECONCILIATION_V1.md"
       ],
       "edge_validation_sha": [
-        "458c09b7fba852322966a490daea87ace6ab20361b5815cdf8cb9902b957e6b1"
+        "fc052f39e3609ca833456a28993cd28f6c9f5ce92a30bfa6095a7617a0320507"
       ],
       "edge_validation_evidence_grade": null,
       "known_defects": [],
@@ -514,7 +514,7 @@
         "docs/TRADING_EDGE_STATUS_RECONCILIATION_V1.md"
       ],
       "edge_validation_sha": [
-        "458c09b7fba852322966a490daea87ace6ab20361b5815cdf8cb9902b957e6b1"
+        "fc052f39e3609ca833456a28993cd28f6c9f5ce92a30bfa6095a7617a0320507"
       ],
       "edge_validation_evidence_grade": null,
       "known_defects": [],
@@ -539,7 +539,7 @@
         "docs/TRADING_EDGE_STATUS_RECONCILIATION_V1.md"
       ],
       "edge_validation_sha": [
-        "458c09b7fba852322966a490daea87ace6ab20361b5815cdf8cb9902b957e6b1"
+        "fc052f39e3609ca833456a28993cd28f6c9f5ce92a30bfa6095a7617a0320507"
       ],
       "edge_validation_evidence_grade": null,
       "known_defects": [],
@@ -585,7 +585,7 @@
         "docs/EDGE_CREDIT_SAFE_OPERATING_LOOP_V1.md"
       ],
       "edge_validation_sha": [
-        "458c09b7fba852322966a490daea87ace6ab20361b5815cdf8cb9902b957e6b1"
+        "fc052f39e3609ca833456a28993cd28f6c9f5ce92a30bfa6095a7617a0320507"
       ],
       "edge_validation_evidence_grade": null,
       "known_defects": [
@@ -619,7 +619,7 @@
         "docs/TRADING_EDGE_STATUS_RECONCILIATION_V1.md"
       ],
       "edge_validation_sha": [
-        "458c09b7fba852322966a490daea87ace6ab20361b5815cdf8cb9902b957e6b1"
+        "fc052f39e3609ca833456a28993cd28f6c9f5ce92a30bfa6095a7617a0320507"
       ],
       "edge_validation_evidence_grade": null,
       "known_defects": [],
@@ -644,7 +644,7 @@
         "docs/TRADING_EDGE_STATUS_RECONCILIATION_V1.md"
       ],
       "edge_validation_sha": [
-        "458c09b7fba852322966a490daea87ace6ab20361b5815cdf8cb9902b957e6b1"
+        "fc052f39e3609ca833456a28993cd28f6c9f5ce92a30bfa6095a7617a0320507"
       ],
       "edge_validation_evidence_grade": null,
       "known_defects": [],
@@ -669,7 +669,7 @@
         "docs/TRADING_EDGE_STATUS_RECONCILIATION_V1.md"
       ],
       "edge_validation_sha": [
-        "458c09b7fba852322966a490daea87ace6ab20361b5815cdf8cb9902b957e6b1"
+        "fc052f39e3609ca833456a28993cd28f6c9f5ce92a30bfa6095a7617a0320507"
       ],
       "edge_validation_evidence_grade": null,
       "known_defects": [],
@@ -694,7 +694,7 @@
         "docs/TRADING_EDGE_STATUS_RECONCILIATION_V1.md"
       ],
       "edge_validation_sha": [
-        "458c09b7fba852322966a490daea87ace6ab20361b5815cdf8cb9902b957e6b1"
+        "fc052f39e3609ca833456a28993cd28f6c9f5ce92a30bfa6095a7617a0320507"
       ],
       "edge_validation_evidence_grade": null,
       "known_defects": [],
@@ -717,7 +717,7 @@
         "docs/TRADING_EDGE_STATUS_RECONCILIATION_V1.md"
       ],
       "edge_validation_sha": [
-        "458c09b7fba852322966a490daea87ace6ab20361b5815cdf8cb9902b957e6b1"
+        "fc052f39e3609ca833456a28993cd28f6c9f5ce92a30bfa6095a7617a0320507"
       ],
       "edge_validation_evidence_grade": null,
       "known_defects": [],
@@ -742,7 +742,7 @@
         "docs/TRADING_EDGE_STATUS_RECONCILIATION_V1.md"
       ],
       "edge_validation_sha": [
-        "458c09b7fba852322966a490daea87ace6ab20361b5815cdf8cb9902b957e6b1"
+        "fc052f39e3609ca833456a28993cd28f6c9f5ce92a30bfa6095a7617a0320507"
       ],
       "edge_validation_evidence_grade": null,
       "known_defects": [],
@@ -767,7 +767,7 @@
         "docs/TRADING_EDGE_STATUS_RECONCILIATION_V1.md"
       ],
       "edge_validation_sha": [
-        "458c09b7fba852322966a490daea87ace6ab20361b5815cdf8cb9902b957e6b1"
+        "fc052f39e3609ca833456a28993cd28f6c9f5ce92a30bfa6095a7617a0320507"
       ],
       "edge_validation_evidence_grade": null,
       "known_defects": [],
@@ -792,7 +792,7 @@
         "docs/TRADING_EDGE_STATUS_RECONCILIATION_V1.md"
       ],
       "edge_validation_sha": [
-        "458c09b7fba852322966a490daea87ace6ab20361b5815cdf8cb9902b957e6b1"
+        "fc052f39e3609ca833456a28993cd28f6c9f5ce92a30bfa6095a7617a0320507"
       ],
       "edge_validation_evidence_grade": null,
       "known_defects": [],
@@ -815,7 +815,7 @@
         "docs/TRADING_EDGE_STATUS_RECONCILIATION_V1.md"
       ],
       "edge_validation_sha": [
-        "458c09b7fba852322966a490daea87ace6ab20361b5815cdf8cb9902b957e6b1"
+        "fc052f39e3609ca833456a28993cd28f6c9f5ce92a30bfa6095a7617a0320507"
       ],
       "edge_validation_evidence_grade": null,
       "known_defects": [],
@@ -840,7 +840,7 @@
         "docs/TRADING_EDGE_STATUS_RECONCILIATION_V1.md"
       ],
       "edge_validation_sha": [
-        "458c09b7fba852322966a490daea87ace6ab20361b5815cdf8cb9902b957e6b1"
+        "fc052f39e3609ca833456a28993cd28f6c9f5ce92a30bfa6095a7617a0320507"
       ],
       "edge_validation_evidence_grade": null,
       "known_defects": [],
@@ -865,7 +865,7 @@
         "docs/TRADING_EDGE_STATUS_RECONCILIATION_V1.md"
       ],
       "edge_validation_sha": [
-        "458c09b7fba852322966a490daea87ace6ab20361b5815cdf8cb9902b957e6b1"
+        "fc052f39e3609ca833456a28993cd28f6c9f5ce92a30bfa6095a7617a0320507"
       ],
       "edge_validation_evidence_grade": null,
       "known_defects": [],
@@ -890,7 +890,7 @@
         "docs/TRADING_EDGE_STATUS_RECONCILIATION_V1.md"
       ],
       "edge_validation_sha": [
-        "458c09b7fba852322966a490daea87ace6ab20361b5815cdf8cb9902b957e6b1"
+        "fc052f39e3609ca833456a28993cd28f6c9f5ce92a30bfa6095a7617a0320507"
       ],
       "edge_validation_evidence_grade": null,
       "known_defects": [],
@@ -915,7 +915,7 @@
         "docs/TRADING_EDGE_STATUS_RECONCILIATION_V1.md"
       ],
       "edge_validation_sha": [
-        "458c09b7fba852322966a490daea87ace6ab20361b5815cdf8cb9902b957e6b1"
+        "fc052f39e3609ca833456a28993cd28f6c9f5ce92a30bfa6095a7617a0320507"
       ],
       "edge_validation_evidence_grade": null,
       "known_defects": [],
@@ -964,7 +964,7 @@
         "server/research_scripts/phase7/phase7_29_liq_sweep_oos_failure/liq_sweep_oos_failure_decision_card_v1.json"
       ],
       "edge_validation_sha": [
-        "458c09b7fba852322966a490daea87ace6ab20361b5815cdf8cb9902b957e6b1"
+        "fc052f39e3609ca833456a28993cd28f6c9f5ce92a30bfa6095a7617a0320507"
       ],
       "edge_validation_evidence_grade": null,
       "known_defects": [],
@@ -991,7 +991,7 @@
         "docs/TRADING_EDGE_STATUS_RECONCILIATION_V1.md"
       ],
       "edge_validation_sha": [
-        "458c09b7fba852322966a490daea87ace6ab20361b5815cdf8cb9902b957e6b1"
+        "fc052f39e3609ca833456a28993cd28f6c9f5ce92a30bfa6095a7617a0320507"
       ],
       "edge_validation_evidence_grade": null,
       "known_defects": [],
@@ -1016,7 +1016,7 @@
         "docs/TRADING_EDGE_STATUS_RECONCILIATION_V1.md"
       ],
       "edge_validation_sha": [
-        "458c09b7fba852322966a490daea87ace6ab20361b5815cdf8cb9902b957e6b1"
+        "fc052f39e3609ca833456a28993cd28f6c9f5ce92a30bfa6095a7617a0320507"
       ],
       "edge_validation_evidence_grade": null,
       "known_defects": [],
@@ -1062,7 +1062,7 @@
         "docs/TRADING_EDGE_STATUS_RECONCILIATION_V1.md"
       ],
       "edge_validation_sha": [
-        "458c09b7fba852322966a490daea87ace6ab20361b5815cdf8cb9902b957e6b1"
+        "fc052f39e3609ca833456a28993cd28f6c9f5ce92a30bfa6095a7617a0320507"
       ],
       "edge_validation_evidence_grade": null,
       "known_defects": [],
@@ -1087,7 +1087,7 @@
         "docs/TRADING_EDGE_STATUS_RECONCILIATION_V1.md"
       ],
       "edge_validation_sha": [
-        "458c09b7fba852322966a490daea87ace6ab20361b5815cdf8cb9902b957e6b1"
+        "fc052f39e3609ca833456a28993cd28f6c9f5ce92a30bfa6095a7617a0320507"
       ],
       "edge_validation_evidence_grade": null,
       "known_defects": [],
@@ -1112,7 +1112,7 @@
         "docs/TRADING_EDGE_STATUS_RECONCILIATION_V1.md"
       ],
       "edge_validation_sha": [
-        "458c09b7fba852322966a490daea87ace6ab20361b5815cdf8cb9902b957e6b1"
+        "fc052f39e3609ca833456a28993cd28f6c9f5ce92a30bfa6095a7617a0320507"
       ],
       "edge_validation_evidence_grade": null,
       "known_defects": [],
@@ -1135,7 +1135,7 @@
         "docs/TRADING_EDGE_STATUS_RECONCILIATION_V1.md"
       ],
       "edge_validation_sha": [
-        "458c09b7fba852322966a490daea87ace6ab20361b5815cdf8cb9902b957e6b1"
+        "fc052f39e3609ca833456a28993cd28f6c9f5ce92a30bfa6095a7617a0320507"
       ],
       "edge_validation_evidence_grade": null,
       "known_defects": [],
@@ -1160,7 +1160,7 @@
         "docs/TRADING_EDGE_STATUS_RECONCILIATION_V1.md"
       ],
       "edge_validation_sha": [
-        "458c09b7fba852322966a490daea87ace6ab20361b5815cdf8cb9902b957e6b1"
+        "fc052f39e3609ca833456a28993cd28f6c9f5ce92a30bfa6095a7617a0320507"
       ],
       "edge_validation_evidence_grade": null,
       "known_defects": [],
@@ -1185,7 +1185,7 @@
         "docs/TRADING_EDGE_STATUS_RECONCILIATION_V1.md"
       ],
       "edge_validation_sha": [
-        "458c09b7fba852322966a490daea87ace6ab20361b5815cdf8cb9902b957e6b1"
+        "fc052f39e3609ca833456a28993cd28f6c9f5ce92a30bfa6095a7617a0320507"
       ],
       "edge_validation_evidence_grade": null,
       "known_defects": [],
@@ -1210,7 +1210,7 @@
         "docs/TRADING_EDGE_STATUS_RECONCILIATION_V1.md"
       ],
       "edge_validation_sha": [
-        "458c09b7fba852322966a490daea87ace6ab20361b5815cdf8cb9902b957e6b1"
+        "fc052f39e3609ca833456a28993cd28f6c9f5ce92a30bfa6095a7617a0320507"
       ],
       "edge_validation_evidence_grade": null,
       "known_defects": [],
@@ -1235,7 +1235,7 @@
         "docs/TRADING_EDGE_STATUS_RECONCILIATION_V1.md"
       ],
       "edge_validation_sha": [
-        "458c09b7fba852322966a490daea87ace6ab20361b5815cdf8cb9902b957e6b1"
+        "fc052f39e3609ca833456a28993cd28f6c9f5ce92a30bfa6095a7617a0320507"
       ],
       "edge_validation_evidence_grade": null,
       "known_defects": [],
@@ -1260,7 +1260,7 @@
         "docs/TRADING_EDGE_STATUS_RECONCILIATION_V1.md"
       ],
       "edge_validation_sha": [
-        "458c09b7fba852322966a490daea87ace6ab20361b5815cdf8cb9902b957e6b1"
+        "fc052f39e3609ca833456a28993cd28f6c9f5ce92a30bfa6095a7617a0320507"
       ],
       "edge_validation_evidence_grade": null,
       "known_defects": [],
@@ -1283,7 +1283,7 @@
         "docs/TRADING_EDGE_STATUS_RECONCILIATION_V1.md"
       ],
       "edge_validation_sha": [
-        "458c09b7fba852322966a490daea87ace6ab20361b5815cdf8cb9902b957e6b1"
+        "fc052f39e3609ca833456a28993cd28f6c9f5ce92a30bfa6095a7617a0320507"
       ],
       "edge_validation_evidence_grade": null,
       "known_defects": [],
@@ -1308,7 +1308,7 @@
         "docs/TRADING_EDGE_STATUS_RECONCILIATION_V1.md"
       ],
       "edge_validation_sha": [
-        "458c09b7fba852322966a490daea87ace6ab20361b5815cdf8cb9902b957e6b1"
+        "fc052f39e3609ca833456a28993cd28f6c9f5ce92a30bfa6095a7617a0320507"
       ],
       "edge_validation_evidence_grade": null,
       "known_defects": [],
@@ -1355,7 +1355,7 @@
         "docs/TRADING_EDGE_STATUS_RECONCILIATION_V1.md"
       ],
       "edge_validation_sha": [
-        "458c09b7fba852322966a490daea87ace6ab20361b5815cdf8cb9902b957e6b1"
+        "fc052f39e3609ca833456a28993cd28f6c9f5ce92a30bfa6095a7617a0320507"
       ],
       "edge_validation_evidence_grade": null,
       "known_defects": [
@@ -1386,7 +1386,7 @@
         "docs/TRADING_EDGE_STATUS_RECONCILIATION_V1.md"
       ],
       "edge_validation_sha": [
-        "458c09b7fba852322966a490daea87ace6ab20361b5815cdf8cb9902b957e6b1"
+        "fc052f39e3609ca833456a28993cd28f6c9f5ce92a30bfa6095a7617a0320507"
       ],
       "edge_validation_evidence_grade": null,
       "known_defects": [],
@@ -1411,7 +1411,7 @@
         "docs/TRADING_EDGE_STATUS_RECONCILIATION_V1.md"
       ],
       "edge_validation_sha": [
-        "458c09b7fba852322966a490daea87ace6ab20361b5815cdf8cb9902b957e6b1"
+        "fc052f39e3609ca833456a28993cd28f6c9f5ce92a30bfa6095a7617a0320507"
       ],
       "edge_validation_evidence_grade": null,
       "known_defects": [],
@@ -1436,7 +1436,7 @@
         "docs/TRADING_EDGE_STATUS_RECONCILIATION_V1.md"
       ],
       "edge_validation_sha": [
-        "458c09b7fba852322966a490daea87ace6ab20361b5815cdf8cb9902b957e6b1"
+        "fc052f39e3609ca833456a28993cd28f6c9f5ce92a30bfa6095a7617a0320507"
       ],
       "edge_validation_evidence_grade": null,
       "known_defects": [],
@@ -1461,7 +1461,7 @@
         "docs/TRADING_EDGE_STATUS_RECONCILIATION_V1.md"
       ],
       "edge_validation_sha": [
-        "458c09b7fba852322966a490daea87ace6ab20361b5815cdf8cb9902b957e6b1"
+        "fc052f39e3609ca833456a28993cd28f6c9f5ce92a30bfa6095a7617a0320507"
       ],
       "edge_validation_evidence_grade": null,
       "known_defects": [
@@ -1492,7 +1492,7 @@
         "docs/TRADING_EDGE_STATUS_RECONCILIATION_V1.md"
       ],
       "edge_validation_sha": [
-        "458c09b7fba852322966a490daea87ace6ab20361b5815cdf8cb9902b957e6b1"
+        "fc052f39e3609ca833456a28993cd28f6c9f5ce92a30bfa6095a7617a0320507"
       ],
       "edge_validation_evidence_grade": null,
       "known_defects": [
@@ -1523,7 +1523,7 @@
         "docs/TRADING_EDGE_STATUS_RECONCILIATION_V1.md"
       ],
       "edge_validation_sha": [
-        "458c09b7fba852322966a490daea87ace6ab20361b5815cdf8cb9902b957e6b1"
+        "fc052f39e3609ca833456a28993cd28f6c9f5ce92a30bfa6095a7617a0320507"
       ],
       "edge_validation_evidence_grade": null,
       "known_defects": [],
@@ -1548,7 +1548,7 @@
         "docs/TRADING_EDGE_STATUS_RECONCILIATION_V1.md"
       ],
       "edge_validation_sha": [
-        "458c09b7fba852322966a490daea87ace6ab20361b5815cdf8cb9902b957e6b1"
+        "fc052f39e3609ca833456a28993cd28f6c9f5ce92a30bfa6095a7617a0320507"
       ],
       "edge_validation_evidence_grade": null,
       "known_defects": [
@@ -1579,7 +1579,7 @@
         "docs/TRADING_EDGE_STATUS_RECONCILIATION_V1.md"
       ],
       "edge_validation_sha": [
-        "458c09b7fba852322966a490daea87ace6ab20361b5815cdf8cb9902b957e6b1"
+        "fc052f39e3609ca833456a28993cd28f6c9f5ce92a30bfa6095a7617a0320507"
       ],
       "edge_validation_evidence_grade": null,
       "known_defects": [],
@@ -1602,7 +1602,7 @@
         "docs/TRADING_EDGE_STATUS_RECONCILIATION_V1.md"
       ],
       "edge_validation_sha": [
-        "458c09b7fba852322966a490daea87ace6ab20361b5815cdf8cb9902b957e6b1"
+        "fc052f39e3609ca833456a28993cd28f6c9f5ce92a30bfa6095a7617a0320507"
       ],
       "edge_validation_evidence_grade": null,
       "known_defects": [],
@@ -1649,7 +1649,7 @@
         "docs/TRADING_EDGE_STATUS_RECONCILIATION_V1.md"
       ],
       "edge_validation_sha": [
-        "458c09b7fba852322966a490daea87ace6ab20361b5815cdf8cb9902b957e6b1"
+        "fc052f39e3609ca833456a28993cd28f6c9f5ce92a30bfa6095a7617a0320507"
       ],
       "edge_validation_evidence_grade": null,
       "known_defects": [],
@@ -1674,7 +1674,7 @@
         "docs/TRADING_EDGE_STATUS_RECONCILIATION_V1.md"
       ],
       "edge_validation_sha": [
-        "458c09b7fba852322966a490daea87ace6ab20361b5815cdf8cb9902b957e6b1"
+        "fc052f39e3609ca833456a28993cd28f6c9f5ce92a30bfa6095a7617a0320507"
       ],
       "edge_validation_evidence_grade": null,
       "known_defects": [],
@@ -1699,7 +1699,7 @@
         "docs/TRADING_EDGE_STATUS_RECONCILIATION_V1.md"
       ],
       "edge_validation_sha": [
-        "458c09b7fba852322966a490daea87ace6ab20361b5815cdf8cb9902b957e6b1"
+        "fc052f39e3609ca833456a28993cd28f6c9f5ce92a30bfa6095a7617a0320507"
       ],
       "edge_validation_evidence_grade": null,
       "known_defects": [],
@@ -1724,7 +1724,7 @@
         "docs/TRADING_EDGE_STATUS_RECONCILIATION_V1.md"
       ],
       "edge_validation_sha": [
-        "458c09b7fba852322966a490daea87ace6ab20361b5815cdf8cb9902b957e6b1"
+        "fc052f39e3609ca833456a28993cd28f6c9f5ce92a30bfa6095a7617a0320507"
       ],
       "edge_validation_evidence_grade": null,
       "known_defects": [],
@@ -1749,7 +1749,7 @@
         "docs/TRADING_EDGE_STATUS_RECONCILIATION_V1.md"
       ],
       "edge_validation_sha": [
-        "458c09b7fba852322966a490daea87ace6ab20361b5815cdf8cb9902b957e6b1"
+        "fc052f39e3609ca833456a28993cd28f6c9f5ce92a30bfa6095a7617a0320507"
       ],
       "edge_validation_evidence_grade": null,
       "known_defects": [],
@@ -1774,7 +1774,7 @@
         "docs/TRADING_EDGE_STATUS_RECONCILIATION_V1.md"
       ],
       "edge_validation_sha": [
-        "458c09b7fba852322966a490daea87ace6ab20361b5815cdf8cb9902b957e6b1"
+        "fc052f39e3609ca833456a28993cd28f6c9f5ce92a30bfa6095a7617a0320507"
       ],
       "edge_validation_evidence_grade": null,
       "known_defects": [],
@@ -1799,7 +1799,7 @@
         "docs/TRADING_EDGE_STATUS_RECONCILIATION_V1.md"
       ],
       "edge_validation_sha": [
-        "458c09b7fba852322966a490daea87ace6ab20361b5815cdf8cb9902b957e6b1"
+        "fc052f39e3609ca833456a28993cd28f6c9f5ce92a30bfa6095a7617a0320507"
       ],
       "edge_validation_evidence_grade": null,
       "known_defects": [],
@@ -1824,7 +1824,7 @@
         "docs/TRADING_EDGE_STATUS_RECONCILIATION_V1.md"
       ],
       "edge_validation_sha": [
-        "458c09b7fba852322966a490daea87ace6ab20361b5815cdf8cb9902b957e6b1"
+        "fc052f39e3609ca833456a28993cd28f6c9f5ce92a30bfa6095a7617a0320507"
       ],
       "edge_validation_evidence_grade": null,
       "known_defects": [
@@ -1856,7 +1856,7 @@
         "docs/TRADING_EDGE_STATUS_RECONCILIATION_V1.md"
       ],
       "edge_validation_sha": [
-        "458c09b7fba852322966a490daea87ace6ab20361b5815cdf8cb9902b957e6b1"
+        "fc052f39e3609ca833456a28993cd28f6c9f5ce92a30bfa6095a7617a0320507"
       ],
       "edge_validation_evidence_grade": null,
       "known_defects": [
@@ -1887,7 +1887,7 @@
         "docs/TRADING_EDGE_STATUS_RECONCILIATION_V1.md"
       ],
       "edge_validation_sha": [
-        "458c09b7fba852322966a490daea87ace6ab20361b5815cdf8cb9902b957e6b1"
+        "fc052f39e3609ca833456a28993cd28f6c9f5ce92a30bfa6095a7617a0320507"
       ],
       "edge_validation_evidence_grade": null,
       "known_defects": [
@@ -1919,7 +1919,7 @@
         "docs/TRADING_EDGE_STATUS_RECONCILIATION_V1.md"
       ],
       "edge_validation_sha": [
-        "458c09b7fba852322966a490daea87ace6ab20361b5815cdf8cb9902b957e6b1"
+        "fc052f39e3609ca833456a28993cd28f6c9f5ce92a30bfa6095a7617a0320507"
       ],
       "edge_validation_evidence_grade": null,
       "known_defects": [],
@@ -1944,7 +1944,7 @@
         "docs/TRADING_EDGE_STATUS_RECONCILIATION_V1.md"
       ],
       "edge_validation_sha": [
-        "458c09b7fba852322966a490daea87ace6ab20361b5815cdf8cb9902b957e6b1"
+        "fc052f39e3609ca833456a28993cd28f6c9f5ce92a30bfa6095a7617a0320507"
       ],
       "edge_validation_evidence_grade": null,
       "known_defects": [],
@@ -1969,7 +1969,7 @@
         "docs/TRADING_EDGE_STATUS_RECONCILIATION_V1.md"
       ],
       "edge_validation_sha": [
-        "458c09b7fba852322966a490daea87ace6ab20361b5815cdf8cb9902b957e6b1"
+        "fc052f39e3609ca833456a28993cd28f6c9f5ce92a30bfa6095a7617a0320507"
       ],
       "edge_validation_evidence_grade": null,
       "known_defects": [],
@@ -1994,7 +1994,7 @@
         "docs/TRADING_EDGE_STATUS_RECONCILIATION_V1.md"
       ],
       "edge_validation_sha": [
-        "458c09b7fba852322966a490daea87ace6ab20361b5815cdf8cb9902b957e6b1"
+        "fc052f39e3609ca833456a28993cd28f6c9f5ce92a30bfa6095a7617a0320507"
       ],
       "edge_validation_evidence_grade": null,
       "known_defects": [],
@@ -2017,7 +2017,7 @@
         "docs/TRADING_EDGE_STATUS_RECONCILIATION_V1.md"
       ],
       "edge_validation_sha": [
-        "458c09b7fba852322966a490daea87ace6ab20361b5815cdf8cb9902b957e6b1"
+        "fc052f39e3609ca833456a28993cd28f6c9f5ce92a30bfa6095a7617a0320507"
       ],
       "edge_validation_evidence_grade": null,
       "known_defects": [],
@@ -2040,7 +2040,7 @@
         "docs/TRADING_EDGE_STATUS_RECONCILIATION_V1.md"
       ],
       "edge_validation_sha": [
-        "458c09b7fba852322966a490daea87ace6ab20361b5815cdf8cb9902b957e6b1"
+        "fc052f39e3609ca833456a28993cd28f6c9f5ce92a30bfa6095a7617a0320507"
       ],
       "edge_validation_evidence_grade": null,
       "known_defects": [],
@@ -2065,7 +2065,7 @@
         "docs/TRADING_EDGE_STATUS_RECONCILIATION_V1.md"
       ],
       "edge_validation_sha": [
-        "458c09b7fba852322966a490daea87ace6ab20361b5815cdf8cb9902b957e6b1"
+        "fc052f39e3609ca833456a28993cd28f6c9f5ce92a30bfa6095a7617a0320507"
       ],
       "edge_validation_evidence_grade": null,
       "known_defects": [
@@ -2097,7 +2097,7 @@
         "docs/TRADING_EDGE_STATUS_RECONCILIATION_V1.md"
       ],
       "edge_validation_sha": [
-        "458c09b7fba852322966a490daea87ace6ab20361b5815cdf8cb9902b957e6b1"
+        "fc052f39e3609ca833456a28993cd28f6c9f5ce92a30bfa6095a7617a0320507"
       ],
       "edge_validation_evidence_grade": null,
       "known_defects": [],
@@ -2122,7 +2122,7 @@
         "docs/TRADING_EDGE_STATUS_RECONCILIATION_V1.md"
       ],
       "edge_validation_sha": [
-        "458c09b7fba852322966a490daea87ace6ab20361b5815cdf8cb9902b957e6b1"
+        "fc052f39e3609ca833456a28993cd28f6c9f5ce92a30bfa6095a7617a0320507"
       ],
       "edge_validation_evidence_grade": null,
       "known_defects": [],
@@ -2147,7 +2147,7 @@
         "docs/TRADING_EDGE_STATUS_RECONCILIATION_V1.md"
       ],
       "edge_validation_sha": [
-        "458c09b7fba852322966a490daea87ace6ab20361b5815cdf8cb9902b957e6b1"
+        "fc052f39e3609ca833456a28993cd28f6c9f5ce92a30bfa6095a7617a0320507"
       ],
       "edge_validation_evidence_grade": null,
       "known_defects": [],
@@ -2172,7 +2172,7 @@
         "docs/TRADING_EDGE_STATUS_RECONCILIATION_V1.md"
       ],
       "edge_validation_sha": [
-        "458c09b7fba852322966a490daea87ace6ab20361b5815cdf8cb9902b957e6b1"
+        "fc052f39e3609ca833456a28993cd28f6c9f5ce92a30bfa6095a7617a0320507"
       ],
       "edge_validation_evidence_grade": null,
       "known_defects": [],
@@ -2197,7 +2197,7 @@
         "docs/TRADING_EDGE_STATUS_RECONCILIATION_V1.md"
       ],
       "edge_validation_sha": [
-        "458c09b7fba852322966a490daea87ace6ab20361b5815cdf8cb9902b957e6b1"
+        "fc052f39e3609ca833456a28993cd28f6c9f5ce92a30bfa6095a7617a0320507"
       ],
       "edge_validation_evidence_grade": null,
       "known_defects": [],
@@ -2212,7 +2212,7 @@
       "strategy_id": "VOLATILITY_BREAKOUT_CONFIRMED",
       "implementation_status": "EXPERIMENTAL",
       "default_enabled": false,
-      "standalone_edge_status": "UNVALIDATED",
+      "standalone_edge_status": "FAILED",
       "component_value_status": "UNKNOWN",
       "role_in_system": [],
       "potential_reusable_components": [],
@@ -2222,15 +2222,15 @@
         "docs/TRADING_EDGE_STATUS_RECONCILIATION_V1.md"
       ],
       "edge_validation_sha": [
-        "458c09b7fba852322966a490daea87ace6ab20361b5815cdf8cb9902b957e6b1"
+        "fc052f39e3609ca833456a28993cd28f6c9f5ce92a30bfa6095a7617a0320507"
       ],
       "edge_validation_evidence_grade": null,
       "known_defects": [],
       "defect_status": "NONE_KNOWN",
-      "forward_validation_status": "UNKNOWN",
+      "forward_validation_status": "COMPLETE_NEGATIVE",
       "latest_relevant_note_date": "2026-10-06",
       "validation_notes": [
-        "Canonical reconciliation groups this identity among strategies without a scientific decision."
+        "VOLBRK Serious 3Y (Phase 7.8i): n=183, PF=0.867, expectancy -0.067R, CI95 crosses zero → FAIL→ARCHIVE_CURRENT_DESIGN. Sources: docs/NEXUS_RRA_01_STRATEGY_LEDGER_AND_COVERAGE.md, docs/NEXUS_RRA_01_RESEARCH_RECOVERY_MASTER.md."
       ]
     },
     {
@@ -2247,7 +2247,7 @@
         "docs/TRADING_EDGE_STATUS_RECONCILIATION_V1.md"
       ],
       "edge_validation_sha": [
-        "458c09b7fba852322966a490daea87ace6ab20361b5815cdf8cb9902b957e6b1"
+        "fc052f39e3609ca833456a28993cd28f6c9f5ce92a30bfa6095a7617a0320507"
       ],
       "edge_validation_evidence_grade": null,
       "known_defects": [],
@@ -2272,7 +2272,7 @@
         "docs/TRADING_EDGE_STATUS_RECONCILIATION_V1.md"
       ],
       "edge_validation_sha": [
-        "458c09b7fba852322966a490daea87ace6ab20361b5815cdf8cb9902b957e6b1"
+        "fc052f39e3609ca833456a28993cd28f6c9f5ce92a30bfa6095a7617a0320507"
       ],
       "edge_validation_evidence_grade": null,
       "known_defects": [],
@@ -2297,7 +2297,7 @@
         "docs/TRADING_EDGE_STATUS_RECONCILIATION_V1.md"
       ],
       "edge_validation_sha": [
-        "458c09b7fba852322966a490daea87ace6ab20361b5815cdf8cb9902b957e6b1"
+        "fc052f39e3609ca833456a28993cd28f6c9f5ce92a30bfa6095a7617a0320507"
       ],
       "edge_validation_evidence_grade": null,
       "known_defects": [],
@@ -2322,7 +2322,7 @@
         "docs/TRADING_EDGE_STATUS_RECONCILIATION_V1.md"
       ],
       "edge_validation_sha": [
-        "458c09b7fba852322966a490daea87ace6ab20361b5815cdf8cb9902b957e6b1"
+        "fc052f39e3609ca833456a28993cd28f6c9f5ce92a30bfa6095a7617a0320507"
       ],
       "edge_validation_evidence_grade": null,
       "known_defects": [],
