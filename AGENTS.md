@@ -17,3 +17,6 @@ Render NO-GO · trading live NO-GO · F2, MetaTester, Desktop Commander, dati or
 
 ## 4. Lavoro
 Leggi i registri esistenti, non ripartire da zero; registra l'esito in `research_backlog.RECONCILED`, non in registri paralleli; non lasciare codice non committato: i test committati non devono dipendere da file non tracciati. Test: raggruppa i file di test, `pytest --basetemp <cartella scrivibile>`, un gruppo alla volta.
+
+## Lavori pesanti (RAM)
+Suite di test complete, benchmark, inferenza di modelli locali e simili vanno lanciati cosi': `python tools/nexus_heavy_run.py --wait 600 -- <comando>`. Ammette il lavoro solo con commit < 92% e RAM disponibile >= 1500 MiB (soglie PC-OPT), un solo lavoro pesante alla volta sull'host, misura sconosciuta = nessun avvio. Non uccidere processi altrui: un modello Ollama si scarica con `ollama stop <modello>`; MetaTester, Desktop Commander e le sessioni attive non si toccano. I test vanno eseguiti per gruppi (6 file) con `--basetemp` scrivibile.
