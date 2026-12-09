@@ -14,7 +14,7 @@ from jarvis_v1.service import JarvisService
 
 
 def _context():
-    return {"evidence_records": [{"evidence_id": "E1", "note": "caller supplied"}]}
+    return {"evidence_records": [{"evidence_id": "E1", "note": "caller supplied", "source": "fixture:caller"}]}
 
 
 def _client(tmp_path, monkeypatch):

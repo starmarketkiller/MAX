@@ -77,6 +77,7 @@ from orchestrator_v1.core.local_agent_bridge import LocalAgentBridgeV1
 from orchestrator_v1.core.shared_cognitive_state import SharedCognitiveState
 from jarvis_v1.telegram_adapter import TelegramAdapter, TelegramUpdateError
 from funding_v1.first_revenue import FirstRevenueStore
+from funding_v1 import lead_research_cycle
 from funding_v1.revenue_agent import RevenueAgentCoordinator
 from funding_v1.revenue_automation import (
     ProspectAcquisition, ProspectFileIntake, RevenueAutomationRunner,
@@ -93,6 +94,10 @@ from executive_v1.priority import INTERACTIVE_GATE as EXECUTIVE_INTERACTIVE_GATE
 from jarvis_v1.ministral_chat import gateway_status as ministral_gateway_status
 from jarvis_v1.floor_workflow import project_trace
 from jarvis_v1.trading_action_gate import TradingActionBlocked
+from jarvis_v1.sector_workflows import (
+    LaunchRejected, TRADING_ACTION, TRADING_NOT_RUN, TRADING_WORKFLOW_ID,
+    council_empty, finance_empty, project_sector_trace,
+)
 from jarvis_v1.authenticated_scope import EndpointRateLimiter, resolve_authenticated_scope
 from jarvis_v1.task_authorization import (
     authorize_task_access, authorized_decision_records,
@@ -2047,14 +2052,21 @@ async def jarvis_floor_workflow_launch(
         raise HTTPException(status_code=422, detail={"code": "INVALID_OBJECTIVE"})
     if not isinstance(context, dict) or len(context) > 25:
         raise HTTPException(status_code=422, detail={"code": "INVALID_CONTEXT"})
-    if set(context) - {"evidence_records"} or not isinstance(context.get("evidence_records"), list):
+    if set(context) - {"evidence_records", "user_input"} or not isinstance(context.get("evidence_records"), list):
         raise HTTPException(status_code=422, detail={"code": "INVALID_CONTEXT_SCHEMA"})
+    user_input = context.get("user_input")
+    if user_input is not None and (not isinstance(user_input, str) or len(user_input) > 4000):
+        raise HTTPException(status_code=422, detail={"code": "INVALID_USER_INPUT"})
     evidence = context["evidence_records"]
     if not (1 <= len(evidence) <= 50) or any(
             not isinstance(item, dict)
             or set(item) - {"evidence_id", "note", "text", "source", "source_url"}
             or not isinstance(item.get("evidence_id"), str)
+            or item["evidence_id"].startswith("USER_CONTEXT")
             or not re.fullmatch(r"[A-Za-z0-9_.:-]{1,80}", item["evidence_id"])
+            or not str(item.get("source") or item.get("source_url") or "").strip()
+            or str(item.get("source") or item.get("source_url") or "").strip()
+               == str(item.get("note") or item.get("text") or "").strip()
             or any(not isinstance(value, str) or len(value) > 4000
                    for key, value in item.items() if key != "evidence_id")
             for item in evidence):
@@ -2063,6 +2075,10 @@ async def jarvis_floor_workflow_launch(
         raise HTTPException(status_code=422, detail={"code": "DUPLICATE_EVIDENCE_ID"})
     if len(json.dumps(context, ensure_ascii=False).encode("utf-8")) > 24 * 1024:
         raise HTTPException(status_code=413, detail={"code": "CONTEXT_TOO_LARGE"})
+    if os.environ.get("NEXUS_ENV") == "LIVE":
+        from jarvis_v1.inference_gateway_client import gateway_configured
+        if not gateway_configured():
+            raise HTTPException(status_code=409, detail={"code": "MODEL_UNAVAILABLE"})
     def _submit_floor_workflow():
         task_id, created = JARVIS_SERVICE.floor_workflow.submit(
             objective=objective.strip(), context=context, created_by=scope.owner,
@@ -2080,6 +2096,149 @@ async def jarvis_floor_workflow_launch(
         raise HTTPException(status_code=409, detail={"code": "IDEMPOTENCY_CONFLICT",
                                                       "message": str(exc)[:200]})
     return {"task_id": task_id, "state": record["state"], "created": created}
+
+
+def _sector_idempotency(scope, idempotency_key):
+    if not FLOOR_WORKFLOW_LIMITER.allow(f"{scope.tenant_id}:{scope.user_id}"):
+        raise HTTPException(status_code=429, detail={"code": "RATE_LIMITED"})
+    if not idempotency_key or not re.fullmatch(r"[A-Za-z0-9_.:-]{8,128}", idempotency_key):
+        raise HTTPException(status_code=422, detail={"code": "INVALID_IDEMPOTENCY_KEY"})
+
+
+def _reject_launch(exc: LaunchRejected):
+    raise HTTPException(status_code=exc.status, detail={"code": exc.code})
+
+
+def _require_sector_gateway():
+    if os.environ.get("NEXUS_ENV") == "LIVE":
+        from jarvis_v1.inference_gateway_client import gateway_configured
+        if not gateway_configured():
+            raise HTTPException(status_code=409, detail={"code": "MODEL_UNAVAILABLE"})
+
+
+@app.post("/api/jarvis/trading-research", status_code=202)
+async def jarvis_trading_research(
+        request: Request, user: str = Depends(require_mutation),
+        idempotency_key: Optional[str] = Header(None, alias="Idempotency-Key")):
+    scope = resolve_request_scope(user)
+    _sector_idempotency(scope, idempotency_key)
+    body = await read_json_body(request, max_bytes=32 * 1024)
+    if set(body) - {"objective", "context"}:
+        raise HTTPException(status_code=422, detail={"code": "UNEXPECTED_FIELDS"})
+    context = body.get("context")
+    if not isinstance(context, dict):
+        raise HTTPException(status_code=422, detail={"code": "INVALID_CONTEXT"})
+    try:
+        task_id, created = JARVIS_SERVICE.trading_research.submit(
+            objective=body.get("objective"), context=context, created_by=scope.owner,
+            tenant_id=scope.tenant_id, idempotency_key=idempotency_key)
+    except LaunchRejected as exc:
+        _reject_launch(exc)
+    record = JARVIS_SERVICE.queue.get(task_id)
+    return {"task_id": task_id, "state": record["state"], "created": created}
+
+
+@app.get("/api/jarvis/trading-research")
+def jarvis_trading_research_trace(task_id: str | None = None, user: str = Depends(require_user)):
+    scope = resolve_request_scope(user)
+    return project_sector_trace(
+        JARVIS_SERVICE.queue, JARVIS_SERVICE.ledger, task_id, owner=scope.user_id,
+        tenant_id=scope.tenant_id, action=TRADING_ACTION, workflow_id=TRADING_WORKFLOW_ID,
+        not_run=TRADING_NOT_RUN)
+
+
+@app.post("/api/jarvis/revenue-proposal", status_code=202)
+async def jarvis_revenue_proposal(
+        request: Request, user: str = Depends(require_mutation),
+        idempotency_key: Optional[str] = Header(None, alias="Idempotency-Key")):
+    scope = resolve_request_scope(user)
+    _sector_idempotency(scope, idempotency_key)
+    _require_sector_gateway()
+    body = await read_json_body(request, max_bytes=32 * 1024)
+    if set(body) - {"objective", "context"}:
+        raise HTTPException(status_code=422, detail={"code": "UNEXPECTED_FIELDS"})
+    context = body.get("context")
+    if not isinstance(context, dict):
+        raise HTTPException(status_code=422, detail={"code": "INVALID_CONTEXT"})
+    try:
+        task_id, created = JARVIS_SERVICE.revenue_floor.submit(
+            objective=body.get("objective"), context=context, created_by=scope.owner,
+            tenant_id=scope.tenant_id, idempotency_key=idempotency_key)
+    except LaunchRejected as exc:
+        _reject_launch(exc)
+    record = JARVIS_SERVICE.queue.get(task_id)
+    return {"task_id": task_id, "state": record["state"], "created": created}
+
+
+@app.post("/api/jarvis/social-draft", status_code=202)
+async def jarvis_social_draft(
+        request: Request, user: str = Depends(require_mutation),
+        idempotency_key: Optional[str] = Header(None, alias="Idempotency-Key")):
+    scope = resolve_request_scope(user)
+    _sector_idempotency(scope, idempotency_key)
+    _require_sector_gateway()
+    body = await read_json_body(request, max_bytes=8 * 1024)
+    if set(body) - {"source_task_id"} or not isinstance(body.get("source_task_id"), str):
+        raise HTTPException(status_code=422, detail={"code": "UNEXPECTED_FIELDS"})
+    try:
+        task_id, created = JARVIS_SERVICE.social_floor.submit(
+            source_task_id=body["source_task_id"], created_by=scope.owner,
+            owner=scope.user_id, tenant_id=scope.tenant_id, idempotency_key=idempotency_key)
+    except LaunchRejected as exc:
+        _reject_launch(exc)
+    record = JARVIS_SERVICE.queue.get(task_id)
+    return {"task_id": task_id, "state": record["state"], "created": created}
+
+
+@app.get("/api/jarvis/finance-report")
+def jarvis_finance_report(user: str = Depends(require_user)):
+    resolve_request_scope(user)
+    return JARVIS_SERVICE.finance_floor.empty()
+
+
+@app.post("/api/jarvis/finance-report")
+async def jarvis_finance_report_launch(
+        request: Request, user: str = Depends(require_mutation),
+        idempotency_key: Optional[str] = Header(None, alias="Idempotency-Key")):
+    scope = resolve_request_scope(user)
+    _sector_idempotency(scope, idempotency_key)
+    body = await read_json_body(request, max_bytes=32 * 1024)
+    if set(body) - {"claim", "context"}:
+        raise HTTPException(status_code=422, detail={"code": "UNEXPECTED_FIELDS"})
+    context = body.get("context")
+    if not isinstance(context, dict):
+        raise HTTPException(status_code=422, detail={"code": "INVALID_CONTEXT"})
+    try:
+        submitted = JARVIS_SERVICE.finance_floor.submit(
+            claim=body.get("claim"), context=context, created_by=scope.owner,
+            tenant_id=scope.tenant_id, idempotency_key=idempotency_key)
+    except LaunchRejected as exc:
+        _reject_launch(exc)
+    if submitted is None:
+        return finance_empty()
+    task_id, created = submitted
+    record = JARVIS_SERVICE.queue.get(task_id)
+    return JSONResponse(status_code=202, content={
+        "task_id": task_id, "state": record["state"], "created": created})
+
+
+@app.post("/api/jarvis/council-hypothesis")
+async def jarvis_council_hypothesis(
+        request: Request, user: str = Depends(require_mutation),
+        idempotency_key: Optional[str] = Header(None, alias="Idempotency-Key")):
+    scope = resolve_request_scope(user)
+    _sector_idempotency(scope, idempotency_key)
+    body = await read_json_body(request, max_bytes=1024)
+    if body:
+        raise HTTPException(status_code=422, detail={"code": "UNEXPECTED_FIELDS"})
+    submitted = JARVIS_SERVICE.council_floor.submit(
+        created_by=scope.owner, tenant_id=scope.tenant_id, idempotency_key=idempotency_key)
+    if submitted is None:
+        return council_empty()
+    task_id, created = submitted
+    record = JARVIS_SERVICE.queue.get(task_id)
+    return JSONResponse(status_code=202, content={
+        "task_id": task_id, "state": record["state"], "created": created})
 
 
 @app.get("/api/jarvis/tasks/{task_id}/diagnostics")
@@ -2177,6 +2336,46 @@ def revenue_automation_status(user: str = Depends(require_user)):
 @app.get("/api/revenue/telemetry")
 def revenue_automation_telemetry(user: str = Depends(require_user)):
     return REVENUE_TELEMETRY.snapshot()
+
+
+@app.get("/api/revenue/lead-research/status")
+def lead_research_status(user: str = Depends(require_user)):
+    return lead_research_cycle.public_status(REVENUE_STORE)
+
+
+@app.post("/api/revenue/lead-research/open")
+async def lead_research_open(request: Request, user: str = Depends(require_mutation)):
+    body = await read_json_body(request)
+    try:
+        return lead_research_cycle.open_prospect(
+            REVENUE_STORE, display_name=body.get("display_name"),
+            company=body.get("company"), source_url=body.get("source_url"))
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)[:300])
+
+
+@app.post("/api/revenue/lead-research/delivery")
+async def lead_research_delivery(request: Request, user: str = Depends(require_mutation)):
+    body = await read_json_body(request)
+    try:
+        return lead_research_cycle.attach_delivery(
+            REVENUE_STORE, str(body.get("lead_id") or ""), body.get("items"))
+    except (ValueError, KeyError) as exc:
+        raise HTTPException(status_code=422, detail=str(exc)[:300])
+
+
+@app.post("/api/revenue/lead-research/payment")
+async def lead_research_payment(request: Request, user: str = Depends(require_mutation)):
+    body = await read_json_body(request)
+    try:
+        revenue = lead_research_cycle.book_observed_payment(
+            REVENUE_STORE, lead_id=str(body.get("lead_id") or ""),
+            external_reference=body.get("external_reference"),
+            cost=body.get("cost") or 0)
+    except (ValueError, KeyError) as exc:
+        raise HTTPException(status_code=422, detail=str(exc)[:300])
+    return {"revenue_id": revenue["revenue_id"], "amount": revenue["amount"],
+            "gross_margin": revenue["gross_margin"], "moved_money": False}
 
 
 @app.get("/api/jarvis/agents")
