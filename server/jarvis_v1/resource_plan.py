@@ -6,13 +6,13 @@ from jarvis_v1.execution_route import MIN_FREE_RAM_GB, choose_route
 # File sizes from ADL02B_OPEN_SOURCE_MATRIX.md. Not a live model download.
 QUALIFIED_CODING = (
     {"id": "ministral-3:3b", "gb": 2.95, "license": "Apache-2.0"},
-    {"id": "qwen2.5:7b-instruct", "gb": 4.68, "license": "Apache-2.0"},
 )
 NOT_CODING = {
-    "qwen3:0.6b": "classification failed and the keyword was not in the source",
-    "qwen2.5:3b-instruct": "Qwen RESEARCH LICENSE",
+    "qwen3:0.6b": "removed 2026-12-09; recoverable with ollama pull; not a coding model",
+    "qwen2.5:3b-instruct": "kept; Qwen RESEARCH LICENSE excludes productive use; bake-off baseline",
     "gemma3:4b": "Gemma Terms, not tested",
-    "qwen3:4b": "not tested",
+    "qwen3:4b": "removed 2026-12-09; bake-off disqualified; recoverable with ollama pull",
+    "qwen2.5:7b-instruct": "removed 2026-12-09; superseded by ministral; recoverable with ollama pull",
 }
 PROTECTED = ("MetaTester", "Desktop Commander", "MsMpEng", "claude", "Cursor")
 
