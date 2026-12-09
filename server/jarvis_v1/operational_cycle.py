@@ -9,6 +9,7 @@ import hashlib
 import json
 import threading
 import time
+import uuid
 from pathlib import Path
 
 from jarvis_v1.f2_reader_gate import ReaderGate
@@ -50,13 +51,16 @@ class OperationalCycle:
                 self._active.discard(mission_id)
 
     def _run(self, spec: dict, *, free_ram_gb: float, resume: bool) -> dict:
-        recovered = ReaderGate(self.delivery_root / spec["mission_id"]).recover()
-        if recovered in {"HISTORICAL_ACCEPTED", "AMBIGUOUS", "TIMEOUT"}:
+        recovered = ReaderGate(self.delivery_root / spec["mission_id"]).recover(
+            spec.get("attempt_id") or "")
+        if recovered in {"HISTORICAL_ACCEPTED", "AMBIGUOUS", "TIMEOUT", "ATTEMPT_MISMATCH"}:
             outcome = "SUCCESS" if recovered == "HISTORICAL_ACCEPTED" else recovered
             return {"mission_id": spec["mission_id"], "outcome": outcome, "executed_now": False,
                     "delivery_state": recovered, "model_calls": 0, "premium": 0, "f2_closed": False}
         saved = self._checkpoint(spec["mission_id"]) if resume else None
-        if saved and saved.get("mission_id") == spec["mission_id"] and saved.get("outcome") == "SUCCESS":
+        if (saved and saved.get("mission_id") == spec["mission_id"]
+                and saved.get("outcome") == "SUCCESS"
+                and saved.get("attempt_id") == spec.get("attempt_id")):
             saved["resumed"] = True
             saved["executed_now"] = False
             return saved
@@ -81,7 +85,19 @@ class OperationalCycle:
                 return {"mission_id": spec["mission_id"], "outcome": "BLOCKED_LOCAL_EXECUTOR",
                         "free_ram_gb": free_ram_gb, "floor_gb": floor,
                         "executed_now": False, "model_calls": 0, "premium": 0}
-        state = saved if saved and saved.get("mission_id") == spec["mission_id"] else {"steps": []}
+        attempt_id = spec.get("attempt_id")
+        if resume and saved and saved.get("attempt_id") and saved.get("attempt_id") != attempt_id:
+            return {"mission_id": spec["mission_id"], "outcome": "ATTEMPT_MISMATCH",
+                    "executed_now": False, "model_calls": 0, "premium": 0, "f2_closed": False}
+        if not attempt_id:
+            attempt_id = uuid.uuid4().hex
+        elif resume and saved and saved.get("attempt_id") not in (None, attempt_id):
+            return {"mission_id": spec["mission_id"], "outcome": "ATTEMPT_MISMATCH",
+                    "executed_now": False, "model_calls": 0, "premium": 0, "f2_closed": False}
+        spec = {**spec, "attempt_id": attempt_id}
+        state = (saved if saved and saved.get("mission_id") == spec["mission_id"]
+                 and saved.get("attempt_id") in (None, attempt_id) else {"steps": []})
+        state["attempt_id"] = attempt_id
         if "received" not in state["steps"]:
             self._submit(spec)
             state["steps"].append("received")
@@ -163,12 +179,14 @@ class OperationalCycle:
     def _deliver(self, spec: dict, state: dict, package: dict) -> tuple:
         folder = self.delivery_root / spec["mission_id"]
         folder.mkdir(parents=True, exist_ok=True)
-        body = {"mission_id": spec["mission_id"], "outcome": "SUCCESS", "approved": False,
+        body = {"mission_id": spec["mission_id"], "attempt_id": spec["attempt_id"],
+                "outcome": "SUCCESS", "approved": False,
                 "review": state["review"], "context_sha256": package["sha256"],
                 "knowledge_sha256": state["knowledge_sha256"], "model_calls": 0}
         deadline = time.monotonic() + float(spec.get("reader_deadline_s", 5))
         state_name = ReaderGate(folder).seal(
-            body, deadline=deadline, stop_after=spec.get("stop_after_reader"))
+            body, deadline=deadline, attempt_id=spec["attempt_id"],
+            stop_after=spec.get("stop_after_reader"))
         return folder / "HANDOFF.json", state_name
 
 

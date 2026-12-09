@@ -73,7 +73,9 @@ def test_full_cycle_reviews_and_persists(tmp_path):
     assert "received" in result["steps"] and "delivered" in result["steps"]
     saved = cycle.delivery_root.joinpath(result["mission_id"], "HANDOFF.json").read_text(encoding="utf-8")
     assert '"approved": false' in saved
-    again = cycle.run(_spec(tmp_path, "A"), resume=True)
+    again_spec = _spec(tmp_path, "A")
+    again_spec["attempt_id"] = result["attempt_id"]
+    again = cycle.run(again_spec, resume=True)
     assert again["executed_now"] is False
     assert cycle.executions == 1
 
@@ -84,6 +86,7 @@ def test_interruption_resumes_without_a_second_receipt(tmp_path):
     stopped = cycle.run(spec)
     assert stopped["outcome"] == "INTERRUPTED"
     spec.pop("stop_after")
+    spec["attempt_id"] = stopped["attempt_id"]
     finished = cycle.run(spec, resume=True)
     assert finished["outcome"] == "SUCCESS"
     assert cycle.executions == 1
@@ -194,8 +197,13 @@ def test_reader_receipt_is_required_before_success_and_is_not_rerun(tmp_path):
     assert accepted["delivery_state"] == "ACCEPTED"
     assert accepted["f2_closed"] is False
     fresh = _cycle(tmp_path)
+    spec["attempt_id"] = accepted["attempt_id"]
     recovered = fresh.run(spec, resume=True)
     assert recovered["delivery_state"] == "HISTORICAL_ACCEPTED"
+    wrong = dict(spec, attempt_id="b" * 32)
+    mismatch = fresh.run(wrong, resume=True)
+    assert mismatch["outcome"] == "ATTEMPT_MISMATCH"
+    assert mismatch["executed_now"] is False
     assert recovered["executed_now"] is False
     assert fresh.executions == 0
     assert cycle.executions == 1
@@ -209,6 +217,7 @@ def test_reader_verified_without_seal_stays_ambiguous(tmp_path):
     assert partial["outcome"] == "AMBIGUOUS"
     assert partial["delivery_state"] == "READER_VERIFIED"
     spec.pop("stop_after_reader")
+    spec["attempt_id"] = partial["attempt_id"]
     again = _cycle(tmp_path).run(spec, resume=True)
     assert again["outcome"] == "AMBIGUOUS"
     assert again["executed_now"] is False
@@ -222,6 +231,7 @@ def test_reader_timeout_is_not_promoted(tmp_path):
     late = cycle.run(spec)
     assert late["outcome"] == "TIMEOUT"
     assert "ACCEPTED" not in (tmp_path / "consegne" / spec["mission_id"] / "FENCE.json").read_text(encoding="utf-8")
+    spec["attempt_id"] = late["attempt_id"]
     again = cycle.run(spec, resume=True)
     assert again["outcome"] == "TIMEOUT"
     assert again["executed_now"] is False

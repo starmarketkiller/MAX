@@ -55,10 +55,14 @@ class ReaderGate:
         self.handoff = self.folder / "HANDOFF.json"
         self.fence = self.folder / "FENCE.json"
 
-    def seal(self, body: dict, *, deadline: float, stop_after: str | None = None) -> str:
+    def seal(self, body: dict, *, deadline: float, attempt_id: str,
+             stop_after: str | None = None) -> str:
         sources = confirm_research()
         if sources is None:
             return "RESEARCH_UNCONFIRMED"
+        if not isinstance(attempt_id, str) or len(attempt_id) != 32:
+            return "AMBIGUOUS"
+        self.attempt_id = attempt_id
         started = time.monotonic()
         raw = (json.dumps(body, indent=2, sort_keys=True) + "\n").encode("utf-8")
         digest = hashlib.sha256(raw).hexdigest()
@@ -83,13 +87,15 @@ class ReaderGate:
             return "AMBIGUOUS"
         return "ACCEPTED"
 
-    def recover(self) -> str:
+    def recover(self, attempt_id: str) -> str:
         if not self.fence.exists():
             return "ABSENT"
         try:
             fence = json.loads(self.fence.read_text(encoding="utf-8"))
         except ValueError:
             return "AMBIGUOUS"
+        if fence.get("attempt_id") != attempt_id:
+            return "ATTEMPT_MISMATCH"
         state = fence.get("state")
         if state == "TIMEOUT":
             return "TIMEOUT"
@@ -117,11 +123,10 @@ class ReaderGate:
         _replace(self.fence, payload)
         return state
 
-    @staticmethod
-    def _payload(state, digest, deadline, started, verified_at, accepted_at, sources) -> bytes:
+    def _payload(self, state, digest, deadline, started, verified_at, accepted_at, sources) -> bytes:
         body = {
             "state": state, "digest": digest, "deadline": deadline, "started": started,
             "verified_at": verified_at, "accepted_at": accepted_at,
-            "research": sources, "f2_closed": False,
+            "attempt_id": self.attempt_id, "research": sources, "f2_closed": False,
         }
         return (json.dumps(body, sort_keys=True, separators=(",", ":")) + "\n").encode("utf-8")
