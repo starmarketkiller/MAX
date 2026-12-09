@@ -1,6 +1,6 @@
 from pathlib import Path
 
-from jarvis_v1.research_backlog import load_plan, next_authorized, receipt
+from jarvis_v1.research_backlog import RECONCILED, load_plan, next_authorized, receipt, reconcile
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -17,3 +17,20 @@ def test_recovered_plan_is_consumed_and_not_authorized():
     assert record["counts"]["REJECT"] >= 1
     assert record["counts"]["REUSE_EXISTING"] >= 1
     assert record["counts"]["rows"] >= record["counts"]["REJECT"]
+
+
+def test_phase1_register_keeps_trading_held_and_names_the_gaps():
+    report = reconcile()
+    assert report["sources"] == len(RECONCILED) == 39
+    assert report["trading_authorized"] is None
+    assert report["inaccessible"] == [
+        "titles-absent-v4", "whitepaper", "global-intelligence", "launcher-v2"]
+    assert report["counts"]["IMPLEMENTED_USED"] == 3
+    assert report["counts"]["SOURCE_INACCESSIBLE"] == 4
+    assert "Non avviare trading" in report["unified_plan"]
+    assert "Nessuna pulizia disco" in report["unified_plan"]
+    by_id = {row["id"]: row for row in RECONCILED}
+    assert by_id["qwen3-0.6b"]["status"] == "REJECTED"
+    assert by_id["one-request"]["status"] == "IMPLEMENTED_USED"
+    assert by_id["airllm"]["status"] == "TO_QUALIFY"
+    assert by_id["pc-opt-02"]["status"] == "BLOCKED"
