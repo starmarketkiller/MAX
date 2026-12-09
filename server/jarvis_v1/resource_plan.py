@@ -66,6 +66,12 @@ def render_status(request: dict) -> str:
     selected = request["model"] if request["model"] else "none"
     if selected not in {"none", "ministral-3:3b", "qwen2.5:7b-instruct"}:
         raise ValueError("model")
+    groq = request["groq"]
+    if groq not in {"BLOCKED_PRIVATE", "BLOCKED_NO_KEY", "BLOCKED_PRICED", "GROQ"}:
+        raise ValueError("groq")
+    level = request["review_level"]
+    if level not in {"0", "1", "2", "3"}:
+        raise ValueError("review")
     knowledge = request["knowledge_sha256"]
     if not (isinstance(knowledge, str) and len(knowledge) == 64 and all(c in "0123456789abcdef" for c in knowledge)):
         raise ValueError("knowledge")
@@ -79,6 +85,8 @@ def render_status(request: dict) -> str:
         'AIDER = "SOURCE_RECOVERED"',
         'AIRLLM = "REJECTED_WITH_EVIDENCE"',
         'RUNTIME = "ollama"',
+        f'GROQ = "{groq}"',
+        f'REVIEW_LEVEL = "{level}"',
         f'KNOWLEDGE_SHA256 = "{knowledge}"',
         "",
     ]

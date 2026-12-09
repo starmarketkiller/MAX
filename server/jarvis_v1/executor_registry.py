@@ -12,6 +12,10 @@ STATIC = {
     "CODEX": {"provider": "openai", "invocation": "binary-present-not-invoked",
               "path": r"C:\Users\User\.codex\.sandbox-bin\codex.exe", "version": "0.160.1"},
     "OLLAMA": {"provider": "local", "invocation": "not-called"},
+    "GROQ": {"provider": "groqcloud", "invocation": "key-absent-priced-models"},
+    "GROK": {"provider": "xai", "invocation": "api-key-absent"},
+    "VEGETA": {"provider": "external", "invocation": "manual-handoff"},
+    "GOKU": {"provider": "external", "invocation": "manual-no-public-issue"},
 }
 
 
@@ -23,6 +27,10 @@ TECHNOLOGIES = {
     "mcp_authorized_read": "USED_IN_REAL_WORKFLOW",
     "free_coding_worker": "USED_IN_REAL_WORKFLOW",
     "vembit": "REJECTED_WITH_EVIDENCE",
+    "groqcloud": "REJECTED_WITH_EVIDENCE",
+    "grok": "RESEARCHED",
+    "vegeta": "TESTED",
+    "goku": "SOURCE_RECOVERED",
 }
 
 

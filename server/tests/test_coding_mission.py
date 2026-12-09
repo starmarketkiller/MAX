@@ -48,12 +48,22 @@ def test_coding_mission_writes_a_reviewed_record(tmp_path):
     assert f'ROUTE = "{result["route"]}"' in text
     assert "MODEL_AUTHOR = False" in text
     assert "qwen3:0.6b" not in text
+    assert result["groq"] == "BLOCKED_PRIVATE"
+    assert result["review_level"] == "0"
+    assert result["inference"] == "DETERMINISTIC"
+    assert result["vegeta_autonomous"] is False
+    assert result["goku_channel"] == "MANUAL"
+    assert result["goku_autonomous"] is False
+    assert 'GROQ = "BLOCKED_PRIVATE"' in text
     metrics = {
-        "route": result["route"], "model": result["model"], "free_ram_gb": result["free_ram_gb"],
+        "route": result["route"], "model": result["model"], "inference": result["inference"],
+        "groq": result["groq"], "review_level": result["review_level"],
+        "free_ram_gb": result["free_ram_gb"],
         "elapsed_s": result["elapsed_s"], "direct_s": result["direct_s"],
         "context_bytes": result["context_bytes"], "model_calls": 0,
         "extra_cost_eur": 0, "f2_closed": False, "reuse": result["reuse"],
-        "floor_gb": result["floor_gb"],
+        "floor_gb": result["floor_gb"], "vegeta_autonomous": False,
+        "goku_channel": "MANUAL",
     }
-    Path(r"C:\Users\User\ClaudeWork\NEXUS_AI_DEV_ENGINE_V1\task04_metrics.json").write_text(
+    Path(r"C:\Users\User\ClaudeWork\NEXUS_AI_DEV_ENGINE_V1\task05_external.json").write_text(
         json.dumps(metrics, indent=2), encoding="utf-8")

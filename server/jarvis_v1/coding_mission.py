@@ -20,7 +20,8 @@ from jarvis_v1.f2_reader_gate import ReaderGate
 from jarvis_v1.mcp_read import read_via_mcp
 from jarvis_v1.multi_agent_workflow import free_ram_gb
 from jarvis_v1.operational_cycle import _knowledge, _manifest, consume, seal
-from jarvis_v1.resource_plan import render_status, route_for
+from jarvis_v1.external_route import choose_inference, goku_packet, vegeta_packet
+from jarvis_v1.resource_plan import render_status
 from jarvis_v1.reuse_decision import recorded
 from orchestrator_v1.core.orchestrator import Orchestrator
 from review_pipeline_v1.review_engine import _actual_verdict
@@ -46,7 +47,7 @@ class CodingMission:
         started = time.perf_counter()
         cpu = time.process_time()
         free = free_ram_gb()
-        decision = route_for(free, distinct_roles=True)
+        decision = choose_inference(free, private_payload=True)
         knowledge = _knowledge(str(ROOT / "knowledge" / "knowledge_index.md"))
         package = seal({
             "objective": "Record the coding route without a local model",
@@ -85,6 +86,7 @@ class CodingMission:
             "files_allowed": [RELATIVE], "route": decision["route"],
             "attempt_id": attempt, "next_task_id": NEXT,
             "model": decision["model"], "knowledge_sha256": knowledge["sha256"],
+            "groq": decision["groq"], "review_level": decision["review_level"],
         }
         direct_started = time.perf_counter()
         (workspace / "direct_status.py").write_text(render_status(request), encoding="utf-8")
@@ -115,6 +117,7 @@ class CodingMission:
             "mode": "status", "path": str(written), "route": decision["route"],
             "attempt_id": attempt, "next_task_id": NEXT,
             "knowledge_sha256": knowledge["sha256"],
+            "groq": decision["groq"], "review_level": decision["review_level"],
         }), encoding="utf-8")
         review = _run("jarvis_v1.reviewer_executor", review_path, review_token)
         if review.returncode != 0:
@@ -139,8 +142,15 @@ class CodingMission:
             watcher = DeliveryWatcher(workspace / "ledger.jsonl", workspace / "watcher.json")
             released = watcher.release_next(watcher.poll())
         text = written.read_text(encoding="utf-8")
+        supervisor = vegeta_packet(attempt)
+        engineer = goku_packet(attempt)
         return {
             "route": decision["route"], "model": decision["model"],
+            "inference": decision["inference"], "groq": decision["groq"],
+            "review_level": decision["review_level"],
+            "vegeta_autonomous": supervisor["autonomous"],
+            "goku_channel": engineer["channel"],
+            "goku_autonomous": engineer["autonomous"],
             "blocked": decision["blocked"], "floor_gb": decision["floor_gb"],
             "reuse": recorded(), "pids": [coder["pid"], review_payload["pid"]],
             "mcp_sha256": mcp_sha, "unauthorized": denied.get("error"),

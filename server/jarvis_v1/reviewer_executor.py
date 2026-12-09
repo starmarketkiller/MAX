@@ -30,6 +30,8 @@ def main() -> int:
             "MODEL_AUTHOR = False" in text,
             "qwen3:0.6b" not in text,
             request["knowledge_sha256"] in text,
+            f'GROQ = "{request["groq"]}"' in text,
+            f'REVIEW_LEVEL = "{request["review_level"]}"' in text,
         )) else "REJECT"
     else:
         text = path.read_text(encoding="utf-8")
