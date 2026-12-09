@@ -1034,8 +1034,8 @@ class JarvisService:
                        "server/orchestrator_v1/runtime_state/task_queue_v1.json"]
         funding_summary = None
         vault_notes = []
-        knowledge_root = Path(os.environ.get("NEXUS_KNOWLEDGE_ROOT", ROOT))
-        vault = knowledge_root / "vault"
+        vault = vault_context.vault_root()   # stessa risoluzione canonica del retrieval (env > worktree collegato > locale)
+        knowledge_root = vault.parent
         if vault.is_dir():
             candidates = sorted(vault.glob("**/*.md"), key=lambda p: p.stat().st_mtime, reverse=True)[:12]
             vault_notes = [{"title": path.stem, "source": path.relative_to(knowledge_root).as_posix(),

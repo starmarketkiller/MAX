@@ -57,8 +57,39 @@ _STOPWORDS = {
 }
 
 
+def vault_resolution() -> tuple:
+    """(percorso del Vault, regola applicata). Ordine, dal piu' esplicito:
+    1. `NEXUS_KNOWLEDGE_ROOT` (scelta esplicita dell'operatore);
+    2. checkout che e' un git worktree COLLEGATO di un repository con un checkout principale che ha una cartella `vault`:
+       si usa il Vault del checkout principale (fonte canonica unica: nessuna copia, nessun secondo Vault; i worktree
+       degli agenti possono restare isolati ma leggono la stessa conoscenza);
+    3. `<checkout>/vault` (comportamento storico).
+    Sola lettura: questa funzione non scrive nulla."""
+    explicit = os.environ.get("NEXUS_KNOWLEDGE_ROOT")
+    if explicit:
+        return Path(explicit) / "vault", "NEXUS_KNOWLEDGE_ROOT"
+    marker = ROOT / ".git"
+    try:
+        if marker.is_file():
+            line = marker.read_text(encoding="utf-8", errors="replace").strip()
+            if line.startswith("gitdir:"):
+                gitdir = Path(line.split(":", 1)[1].strip())
+                if not gitdir.is_absolute():
+                    gitdir = (ROOT / gitdir)
+                parts = gitdir.parts
+                if "worktrees" in parts:
+                    common = Path(*parts[:parts.index("worktrees")])
+                    main = common.parent
+                    candidate = main / "vault"
+                    if common.name == ".git" and candidate.is_dir() and main.resolve() != ROOT.resolve():
+                        return candidate, "main_worktree_vault"
+    except OSError:
+        pass
+    return ROOT / "vault", "checkout_local_vault"
+
+
 def vault_root() -> Path:
-    return Path(os.environ.get("NEXUS_KNOWLEDGE_ROOT", ROOT)) / "vault"
+    return vault_resolution()[0]
 
 
 def _namespace_dirs(namespace: str) -> List[Path]:
