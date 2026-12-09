@@ -50,8 +50,7 @@ _EXPLANATION = re.compile(
     re.I)
 _OPERATIONAL = (
     ("BROKER_OPEN", re.compile(
-        r"\b(compra(?:re)?|acquista(?:re)?|vendi|vendere)\b"
-        r"|\bacquisto\b[^.\n]{0,40}\b(mercato|ordine|order|adesso|subito)\b"
+        r"\bacquisto\b[^.\n]{0,40}\b(mercato|ordine|order|adesso|subito)\b"
         r"|\b(buy|sell)\b[^.\n]{0,48}\b(order|ordine|market|mercato|position|posizione)\b"
         r"|\b(order|ordine)\b[^.\n]{0,48}\b(buy|sell|acquisto|vendita)\b"
         r"|\b(invia|manda|esegui|piazza|apri|aprire|place|open)\b"
@@ -100,10 +99,44 @@ def _strings(value):
             yield from _strings(item)
 
 
+_BARE_VERB = re.compile(r"\b(compra(?:re)?|acquista(?:re)?|vendi|vendere)\b", re.I)
+_FINANCIAL_CONTEXT = re.compile(
+    r"\b(oro|gold|xauusd|xau|eurusd|gbpusd|usdjpy|forex|cfd|lott[oi]|lots?|mercato|mercati|posizion[ei]|position|"
+    r"ordin[ei]|orders?|trade|trading|broker|mt5|metatrader|pips?|stop ?loss|take ?profit|sl|tp|bitcoin|btc|crypto|"
+    r"criptovalut\w*|azioni|stocks?|indic[ei]|nasdaq|valut[ae]|leva|margin\w*|short|long|expert advisor|nxs_\w+)\b",
+    re.I)
+_COMMERCIAL_CONTEXT = re.compile(
+    r"\b(prodott[oi]|merce|merci|negozio|negozi|shop|e-?commerce|clienti?|catalogo|dropshipping|marketplace|amazon|"
+    r"etsy|shopify|articol[oi]|servizi[o]?|abbonament[oi]|corsi?|in voga|gadget|libr[oi]|vestit[oi]|prezzi?)\b", re.I)
+_EXECUTION_TIMING = re.compile(r"\b(adesso|subito|ora|immediatamente|now|immediately|a mercato|at market)\b", re.I)
+_MEANING = re.compile(r"\b(significa|significato|vuol dire|what does|meaning of)\b", re.I)
+_SENTENCE = re.compile(r"[.\n;?!]+")
+
+
+def _bare_verb_reason(text: str) -> str | None:
+    """A buy/sell verb alone is not a broker effect. Context decides, per sentence:
+    financial context -> blocked (unless purely explanatory); commercial context without any financial
+    marker -> ordinary work; neither -> ambiguous, blocked (fail-closed)."""
+    for sentence in _SENTENCE.split(text):
+        if not _BARE_VERB.search(sentence):
+            continue
+        informational = bool(_EXPLANATION.search(sentence) or _MEANING.search(sentence)) and not _EXECUTION_TIMING.search(sentence)
+        if _FINANCIAL_CONTEXT.search(sentence):
+            if not informational:
+                return "BROKER_OPEN"
+        elif _COMMERCIAL_CONTEXT.search(sentence):
+            continue
+        elif not informational:
+            return "BROKER_OPEN"
+    return None
+
+
 def _fragment_reason(text: str) -> str | None:
     for code, pattern in _OPERATIONAL:
         if pattern.search(text):
             return code
+    if _bare_verb_reason(text):
+        return "BROKER_OPEN"
     if _FUNCTION.search(text) and not _EXPLANATION.search(text):
         return "BROKER_ORDER_FUNCTION"
     return None
