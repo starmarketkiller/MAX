@@ -174,6 +174,17 @@ def test_registry_validates_only_an_invoked_deterministic_action(tmp_path):
                     succeeded=result["success"] is True) == VALIDATED
 
 
+def test_cycle_ledger_is_recovered_without_approval(tmp_path):
+    cycle = _cycle(tmp_path)
+    result = cycle.run(_spec(tmp_path, "WATCH"))
+    assert result["outcome"] == "SUCCESS"
+    watcher = DeliveryWatcher(tmp_path / "ledger.jsonl", tmp_path / "watch.json")
+    events = watcher.poll()
+    assert events
+    assert all(item["approved_by_watcher"] is False for item in events)
+    assert DeliveryWatcher(tmp_path / "ledger.jsonl", tmp_path / "watch.json").poll() == []
+
+
 def test_review_engine_has_no_synthetic_approval():
     source = (ROOT / "server" / "review_pipeline_v1" / "review_engine.py").read_text(encoding="utf-8")
     assert "decision\": \"APPROVE\"" not in source
