@@ -1004,6 +1004,10 @@ def _prep(candles, intraday_ref=None, snr_ref=None, timeframe=None):
     ob_v2_sig, ob_v2_sl, ob_v2_tp = _order_block_v2_series(candles, atr_s, adx_s, choch_int_s)
     fvg_v2_sig, fvg_v2_sl, fvg_v2_tp = _fvg_cont_v2_series(candles, atr_s, adx_s, choch_int_s, choch_ext_s)
     fvgmitw_sig, fvgmitw_sl, fvgmitw_tp = _fvg_mit_window_series(candles, atr_s)
+    # d8: DMI + serie range-fade (RANGE_FADE fedele al contratto MQL, non alias Bollinger)
+    adx_vals, plus_di, minus_di = dmi_series(candles, 14)
+    range_fade_signal, range_fade_hi, range_fade_lo, range_fade_mid, range_fade_rejection = (
+        range_fade_series(candles, adx_vals, atr_s))
     return {
         "candles": candles,
         "close": closes,
@@ -1024,6 +1028,8 @@ def _prep(candles, intraday_ref=None, snr_ref=None, timeframe=None):
         "psar": psar,
         "psar_trend": psar_trend,
         "adx": adx_s,
+        "plus_di": plus_di,
+        "minus_di": minus_di,
         "sess": sess,
         "choch_int": choch_int_s,
         "choch_ext": choch_ext_s,  # (trend, up, down)
@@ -1061,6 +1067,10 @@ def _prep(candles, intraday_ref=None, snr_ref=None, timeframe=None):
         # da sola (usata di default da tutte le altre 66 strategie/chiamate
         # esistenti) resta invariata.
         "breakout_acc_cd": _breakout_acc_cooldown_series(candles, None),
+        "range_fade_signal": range_fade_signal,
+        "range_fade_hi": range_fade_hi, "range_fade_lo": range_fade_lo,
+        "range_fade_mid": range_fade_mid,
+        "range_fade_rejection": range_fade_rejection,
     }
 
 
@@ -1117,7 +1127,9 @@ def sig_ema_pullback(c, ind, i):
         if not trend_ok:
             return 0
     had_impulse = False
-    for k in range(1, 12):
+    # MQL5 controlla gli shift 2..12: lo shift 1 e' la stessa barra di
+    # pullback/rejection e non puo' anche dimostrare l'impulso precedente.
+    for k in range(2, 13):
         idx = i - k
         e20k = ind["ema20"][idx]
         if e20k is None:
@@ -1567,6 +1579,12 @@ def sig_tsi(c, ind, i):
     # deliberatamente, in attesa di una decisione esplicita sul trade-off
     # frequenza/qualita' gia' documentato nel test A/B citato sotto -
     # decisione presa oggi nel giro di verifica fedelta' completo.
+    # MQL5 non emette segnali finche' lo stato ricorsivo non ha osservato
+    # LongPeriod*3 barre. Senza questo gate il motore research prendeva cross
+    # precoci che l'EA non puo' generare, soprattutto a ogni nuova finestra
+    # train/validation/test dove gli indicatori vengono reinizializzati.
+    if i < 25 * 3:
+        return 0
     tsi, sig = ind["tsi"], ind["tsi_signal"]
     if tsi[i] is None or sig[i] is None or tsi[i - 1] is None or sig[i - 1] is None:
         return 0
@@ -1798,10 +1816,10 @@ def sig_order_block(c, ind, i):
 
 
 def sig_order_block_ext(c, ind, i):
-    # Fedele a NXS_Strat_OrderBlock: il vero MQL5 applica SEMPRE il filtro
-    # di trend H1 esterno (g_structH1.trend) sopra la zona OB di
-    # ind["ob_signal"] - non esiste una variante "senza" nel vero EA,
-    # sig_order_block (sopra) resta solo per confronto interno.
+    # Filtro di trend su TF SUPERIORE ottenuto da _external_choch_series, che aggrega `factor`=4 barre del TF CORRENTE.
+    # Coincide con g_structH1.trend del vero MQL5 (H1 fisso) SOLO su serie M15 (x4 = H1); su altri TF (es. D1 -> 4D)
+    # e' un challenger su TF sintetico e non il contratto production. sig_order_block (sopra) resta solo per confronto.
+    # (Fusione MASTER-UNIFICATION-01 delle due note: candidato "fedele" vs d8 "challenger sintetico"; il codice e' identico.)
     sig = ind["ob_signal"][i]
     if sig == 0:
         return 0
@@ -1943,6 +1961,29 @@ def sig_fvg_mit(c, ind, i):
         fvg_lo, fvg_hi = h0, l2
         if cur_hi >= fvg_lo and cur_lo <= fvg_hi and rejection_bear:
             return -1
+    return 0
+
+
+# MASTER-UNIFICATION-01: contratto causale d8 (06/08) di FVG_MIT, PRESERVATO e NON registrato in STRATEGIES. Il candidato
+# mantiene la riscrittura fedele a NXS_Strat_FVG_Mitigation (04/08); i due contratti sono incompatibili (OWNER_DECISION).
+def sig_fvg_mit_d8_causal(c, ind, i):
+    # 06/08 - contratto base causale: il segnale usa soltanto informazioni
+    # della D1 chiusa. Il prezzo live della D1 successiva NON puo' essere
+    # sostituito col range di questa stessa candela; viene verificato al fill
+    # da _fvg_mit_entry_gate tramite STRATEGY_ENTRY_GATES_ALWAYS.
+    zone = _fvg_mit_base_zone(c, ind, i)
+    if zone is None:
+        return 0
+    direction, _, _ = zone
+    atr = ind["atr"][i]
+    c1, o1 = c[i]["close"], c[i]["open"]
+    body_abs = abs(c1 - o1)
+    rejection_bull = (c1 > o1) and (body_abs > atr * 0.35)
+    rejection_bear = (c1 < o1) and (body_abs > atr * 0.35)
+    if direction == 1 and rejection_bull:
+        return 1
+    if direction == -1 and rejection_bear:
+        return -1
     return 0
 
 
@@ -2151,6 +2192,11 @@ def sig_liq_sweep_ext(c, ind, i):
     # 1.27->1.63, DD quasi dimezzato (14.25%->6.62%). Migliora su 3 config
     # su 4, peggiora solo sulla combinazione 4h-no-HTF (gia' la migliore
     # trovata prima del fix) - vedi vault per il dettaglio completo.
+    # 12/08 audit D1: sess["pdh/pdl"] e' il giorno precedente rispetto alla
+    # barra i. E' il contratto causale corretto del fix MQL (D1 shift2 contro
+    # la barra-segnale shift1), non il vecchio confronto impossibile fra la
+    # barra D1 e il proprio high/low. L'Asia M15 live non e' ricostruibile da
+    # questo snapshot D1 e resta una limitazione dichiarata dell'audit.
     sess = ind["sess"]
     sw = _sweep_ext_at(c, ind, i)
     if not sw or not sw["confirmed"]:
@@ -5360,15 +5406,20 @@ STRATEGIES = {
     "TSI_EXTREME": sig_tsi_extreme,
     "ICHIMOKU": sig_ichimoku,
     "LONDON_BO": sig_london_bo,        # 04/08: fedele a NXS_Strat_LondonBO (prima proxy generico)
-    "RANGE_FADE": sig_bollinger,      # mean-reversion proxy
+    "RANGE_FADE": sig_range_fade,     # range persistente MQL, non alias Bollinger (d8, audit 06/08)
     # --- strutturali / SMC (nuove, v2.2.8) ---
     "SAR": sig_sar,
     "SAR_ADX20": sig_sar_adx,
     "SAR_FLIP": sig_sar_flip,
     "BJORGUM": sig_bjorgum,
-    "ORDER_BLOCK": sig_order_block_ext,
-    "OB_MIT": sig_ob_mit_ext,
-    "FVG_CONT": sig_fvg_cont_ext,
+    # Il core single-TF e' riproducibile; i gate production H1 fisso e
+    # NXS_SMCReactionOK richiedono serie/stato non presenti nel dataset
+    # standard. Non sostituirli con choch_ext: sarebbe un altro contratto.
+    "ORDER_BLOCK": sig_order_block,
+    "OB_MIT": sig_ob_mit,
+    # Core causale riproducibile. I gate production su struttura H1 fissa e
+    # stato globale g_reaction non sono sostituiti dal vecchio choch_ext H16.
+    "FVG_CONT": sig_fvg_cont_core,
     "FVG_MIT": sig_fvg_mit,
     "FVG_MIT_WINDOW": sig_fvg_mit_window,
     "IFVG": sig_ifvg,
