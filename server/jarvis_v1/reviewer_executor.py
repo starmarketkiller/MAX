@@ -1,9 +1,11 @@
 """Independent check of the patched file. The coder's exit code is not a verdict."""
 from __future__ import annotations
 
+import hashlib
 import importlib.util
 import json
 import os
+import subprocess
 import sys
 from pathlib import Path
 
@@ -12,6 +14,19 @@ def main() -> int:
     if not os.environ.get("NEXUS_CLAIM_TOKEN"):
         return 2
     request = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
+    if request["mode"] == "packet":
+        root = Path(request["repo"])
+        locked = all(
+            hashlib.sha256((root / item["path"]).read_bytes()).hexdigest() == item["sha256"]
+            for item in request["locked"])
+        code = (root / "build_packet.py").read_text(encoding="utf-8")
+        proc = subprocess.run(
+            [sys.executable, "-m", "pytest", "-q", "--noconftest"],
+            cwd=str(root), capture_output=True, text=True, timeout=60, check=False)
+        decision = "APPROVE" if locked and proc.returncode == 0 and "subprocess" not in code else "REJECT"
+        print(json.dumps({"decision": decision, "reviewer": "independent-reviewer",
+                          "pid": os.getpid(), "kind": "deterministic"}))
+        return 0
     path = Path(request["path"])
     if request["mode"] == "bind":
         spec = importlib.util.spec_from_file_location("bound_gate", path)
