@@ -54,8 +54,11 @@ def test_counts_are_53_live_plus_30_research():
     # validator pulito), non ipotizzati.
     # VOLATILITY_BREAKOUT_CONFIRMED (#56) ha portato il registry validato
     # da 52 a 53 implementazioni live (commit f035d30).
-    assert sr.count_live() == 53
-    assert len(sr.research_only_ids()) == 30
+    # MASTER-UNIFICATION-01: il registro e' derivato dal codice. Il candidato ha 56 selettori MQL5 (54-56 assenti nel
+    # registro d8; CRT/FVG_MIT_WINDOW/SH_BMS_RTO_V2 esistono nel codice e ora sono nel knowledge). Totale invariato: 83.
+    assert sr.count_live() == 56
+    assert len(sr.research_only_ids()) == 27
+    assert sr.count_live() + len(sr.research_only_ids()) == 83
     assert len(sr.all_records()) == 83
 
 
@@ -99,7 +102,7 @@ def test_strat_list_derives_from_registry_not_hardcoded():
     # il backend non usa piu' i 36 hardcoded; il conteggio segue il registry
     # (vedi test_counts_are_53_live_plus_30_research per la provenienza).
     assert backend.STRAT_LIST == sr.live_ids()
-    assert len(backend.STRAT_LIST) == 53
+    assert len(backend.STRAT_LIST) == 56
     assert "ELLIOTT" in backend.STRAT_LIST
     assert "CISD" not in backend.STRAT_LIST   # alias, non id canonico
 
@@ -110,8 +113,8 @@ def test_backtest_strategies_endpoint_uses_registry(client):
     r = client.get("/api/backtest/strategies", headers=h)
     assert r.status_code == 200, r.text
     body = r.json()
-    assert body["total_ea"] == 53
-    assert len(body["research_only"]) == 30
+    assert body["total_ea"] == 56
+    assert len(body["research_only"]) == 27
 
 
 def test_registry_endpoint_exposes_artifact(client):
