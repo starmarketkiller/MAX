@@ -28,7 +28,9 @@ def test_phase1_register_keeps_trading_held_and_names_the_gaps():
     assert report["counts"]["IMPLEMENTED_USED"] == 3
     assert report["counts"]["SOURCE_INACCESSIBLE"] == 4
     assert "Non avviare trading" in report["unified_plan"]
-    assert "Nessuna pulizia disco" in report["unified_plan"]
+    assert report["coverage"]["catalog"] == {"F15": 680, "F19": 56}
+    assert report["coverage"]["matrix"] == {"F15": 1461, "F19": 132}
+    assert "MISSING:545" in report["coverage"]["missing_in_catalog"]["F15"]
     by_id = {row["id"]: row for row in RECONCILED}
     assert by_id["qwen3-0.6b"]["status"] == "REJECTED"
     assert by_id["one-request"]["status"] == "IMPLEMENTED_USED"

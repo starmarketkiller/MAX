@@ -5,6 +5,8 @@ Rejected and unauthorized items stay out of TaskQueue.
 """
 from __future__ import annotations
 
+import json
+from collections import Counter
 from pathlib import Path
 
 SOURCE = "docs/EXTERNAL_TRADING_SYSTEMS_REUSE_GAP_ANALYSIS_V1.md"
@@ -176,11 +178,31 @@ UNIFIED_PLAN = (
     "Non avviare trading o business. "
     "Il percorso gia' usato e' una richiesta verso Codex 0.174 nel worktree isolato. "
     "Il candidato locale con bake-off positivo resta ministral-3:3b; qwen3:0.6b e qwen3:4b restano fuori dal coding. "
-    "Nessuna pulizia disco e' autorizzata. "
+    "La pulizia autorizzata riguarda solo cache applicative rigenerabili. "
     "Aider resta un harness confinato gia' provato una volta, non un agente libero. "
     "OpenCode, Groq, AirLLM e Hermes non sono qualificati. "
     "La conoscenza locale va consumata senza inviare il Vault al modello remoto."
 )
+
+
+def family_coverage() -> dict:
+    """Every F15 and F19 matrix id, plus the coarser catalog counts."""
+    data = json.loads(Path(__file__).with_name("family_coverage.json").read_text(encoding="utf-8"))
+    found = Counter(unit["family"] for unit in data["units"])
+    if found["F15"] != 1461 or found["F19"] != 132:
+        raise ValueError("matrix coverage incomplete")
+    if len(data["units"]) != found["F15"] + found["F19"]:
+        raise ValueError("unit outside F15 and F19")
+    families = data["families"]
+    if families["F15"]["catalog_units_unique"] != 680 or families["F19"]["catalog_units_unique"] != 56:
+        raise ValueError("catalog coverage incomplete")
+    return {"matrix": dict(found), "catalog": {
+        "F15": families["F15"]["catalog_units_unique"],
+        "F19": families["F19"]["catalog_units_unique"],
+    }, "missing_in_catalog": {
+        "F15": families["F15"]["catalog_missing"],
+        "F19": families["F19"]["catalog_missing"],
+    }}
 
 
 def reconcile() -> dict:
@@ -198,6 +220,7 @@ def reconcile() -> dict:
         "plans": [row["id"] for row in RECONCILED if row["plan"] != "nessuno"],
         "unified_plan": UNIFIED_PLAN,
         "trading_authorized": next_authorized(),
+        "coverage": family_coverage(),
     }
 
 
