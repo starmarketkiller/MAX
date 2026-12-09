@@ -52,7 +52,10 @@ import knowledge_browser
 import research_read_model
 import market_read_model
 import execution_read_model
+from trading_v1.supervisor import TradingSupervisor, read_state as read_trading_state
+from trading_v1.ea_bridge import ingest_positions as _ingest_ea_positions
 import ea_account_mode
+import trading_open_telemetry
 import library_read_model
 import sequence_research_read_model
 import company_control_plane
@@ -478,6 +481,8 @@ def init_db() -> None:
         _record_migration(c, "015_license_lifecycle")
         _migrate_research_certificates(c)
         _record_migration(c, "016_research_certificates")
+        c.executescript(trading_open_telemetry.DDL)
+        _record_migration(c, "017_execution_events")
         # seed kv defaults
         _kv_set_if_absent(c, "settings", json.dumps(DEFAULT_SETTINGS))
         _kv_set_if_absent(c, "chain_config", json.dumps(DEFAULT_CHAIN_CONFIG))
@@ -2687,6 +2692,15 @@ async def ea_push(request: Request, x_nexus_token: Optional[str] = Header(None))
         kv_set("equity_history", hist[-300:])
     except Exception:
         pass
+    # Trading supervision (read-only): registra le posizioni reali che l'EA
+    # ha gia' riportato. Mai inviare nulla - best-effort, non deve poter
+    # rompere l'ack all'EA se la supervisione non e' configurata o fallisce.
+    trading_state_path = os.environ.get("NEXUS_TRADING_STATE", "")
+    if trading_state_path:
+        try:
+            _ingest_ea_positions(TradingSupervisor(trading_state_path), data)
+        except Exception:
+            pass
     return {"ok": True}
 
 
@@ -3150,6 +3164,36 @@ async def ea_trade_reason(request: Request, x_nexus_token: Optional[str] = Heade
             except Exception as e:
                 print(f"[NEXUS] trade_reason->trades upsert failed: {e}")
     return {"ok": True}
+
+
+@app.post("/api/ea/execution_event")
+async def ea_execution_event(request: Request, x_nexus_token: Optional[str] = Header(None)):
+    """NEXUS-OTEL-001: esito di un'apertura riportato dall'EA. Registra, non ordina.
+
+    Idempotente per (account_login, event_key): un replay dell'outbox dell'EA
+    risponde 200 con duplicate=true e non crea una seconda riga.
+    """
+    check_token(x_nexus_token)
+    data = await read_json_body(request, max_bytes=16 * 1024)
+    try:
+        event = trading_open_telemetry.validate(data)
+    except trading_open_telemetry.InvalidEvent as exc:
+        raise HTTPException(status_code=422, detail={"code": "INVALID_EXECUTION_EVENT",
+                                                     "message": str(exc)})
+    with _conn() as c:
+        stored = trading_open_telemetry.store(c, event, now())
+    return {"ok": True, "stored": stored, "duplicate": not stored,
+            "event_key": event["event_key"]}
+
+
+@app.get("/api/trading/open-telemetry")
+def trading_open_telemetry_view(account_login: Optional[int] = None, limit: int = 2000,
+                                user: str = Depends(require_user)):
+    """Ciclo di vita delle aperture: richiesta, accettazione, deal, posizione."""
+    with _conn() as c:
+        events = trading_open_telemetry.load(c, account_login, clamp_limit(limit, 2000, 5000))
+        closed = trading_open_telemetry.closed_positions(c)
+    return trading_open_telemetry.project(events, now(), closed)
 
 
 @app.post("/api/ea/shadow_trades")
@@ -4252,6 +4296,15 @@ def execution_snapshot(user: str = Depends(require_user)):
         allocation_config=allocation_config,
         recent_trades=_ledger_trades_with_meta(30),
     )
+
+
+@app.get("/api/trading/execution")
+def trading_execution_state(user: str = Depends(require_user)):
+    path = os.environ.get("NEXUS_TRADING_STATE", "")
+    view = read_trading_state(path)
+    view["sends_orders"] = False
+    view["note"] = "read-only supervision; the EA owns OrderSend and this route does not"
+    return view
 
 
 # ======================= KNOWLEDGE BROWSER (READ-ONLY) =================== #
@@ -7185,6 +7238,39 @@ def coach_notifications_read(user: str = Depends(require_user)):
     with _conn() as c:
         c.execute("UPDATE coach_notifications SET read=1 WHERE read=0")
     return {"ok": True}
+
+
+# ======================= AGENTI OPENAI (server/agents) =================== #
+# Moduli AI separati dall'AI Coach (Claude): usano OPENAI_API_KEY /
+# NEXUS_OPENAI_MODEL. Se la chiave manca gli endpoint rispondono con un
+# errore controllato senza impattare il resto del backend.
+from agents import backtest_analyst  # noqa: E402
+
+
+@app.post("/api/agents/backtest-analysis")
+async def agents_backtest_analysis(request: Request, user: str = Depends(require_user)):
+    """Analizza un report/statistiche di backtest MT5 col Backtest Analyst
+    (OpenAI). Body: {"report": <str|dict|list>, "question": <str opzionale>}."""
+    body = await request.json()
+    result, err = backtest_analyst.analyze(
+        body.get("report"), question=body.get("question"),
+        max_tokens=body.get("max_tokens", backtest_analyst.MAX_TOKENS_DEFAULT))
+    if err:
+        # Errore controllato (chiave mancante, SDK assente, API failure):
+        # 503 se manca la configurazione, 502 per errori upstream, 400 per input.
+        if "non configurata" in err or "non installato" in err:
+            raise HTTPException(status_code=503, detail=err)
+        if err.startswith("Nessun report"):
+            raise HTTPException(status_code=400, detail=err)
+        raise HTTPException(status_code=502, detail=err)
+    return {"ok": True, "analysis": result}
+
+
+@app.get("/api/agents/diagnostics")
+def agents_diagnostics(user: str = Depends(require_user)):
+    """Stato configurazione agenti OpenAI, senza esporre segreti (solo
+    booleani/nomi modello — stesso pattern di coach_configured)."""
+    return {"backtest_analyst": backtest_analyst.diagnostics()}
 
 
 # ============ EXTRA ENDPOINTS richiesti dal frontend React =============== #
