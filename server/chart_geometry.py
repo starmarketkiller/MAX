@@ -18,8 +18,18 @@ import re
 import secrets
 import sqlite3
 import time
+from contextvars import ContextVar
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Dict, List, Optional
+
+# Research commits borrow one transaction for notes, geometry/event projections
+# and their checkpoint. Ordinary UI calls retain their existing behavior.
+RESEARCH_TRANSACTION = ContextVar("chart_research_transaction", default=None)
+
+@contextmanager
+def _borrowed(connection):
+    yield connection
 
 SCHEMA = "nexus.chart_geometry_session.v1"
 GEOMETRY_SCHEMA = "nexus.chart_geometry_object.v1"
@@ -255,6 +265,11 @@ CREATE TABLE IF NOT EXISTS chart_geo_revisions(
 class GeometryStore:
     def __init__(self, db_path: str):
         self.db_path = str(db_path)
+        bound = RESEARCH_TRANSACTION.get()
+        if bound is not None and Path(self.db_path).resolve() == bound[0]:
+            # Tables are provisioned before a research transaction. In
+            # particular, executescript must not implicitly COMMIT it.
+            return
         with self._c() as c:
             c.executescript(_SCHEMA_SQL)
             self._migrate(c)
@@ -272,6 +287,9 @@ class GeometryStore:
             c.execute("ALTER TABLE chart_geo_sessions ADD COLUMN epistemic_mode TEXT NOT NULL DEFAULT 'RETROSPECTIVE_DISCOVERY'")
 
     def _c(self) -> sqlite3.Connection:
+        bound = RESEARCH_TRANSACTION.get()
+        if bound is not None and Path(self.db_path).resolve() == bound[0]:
+            return _borrowed(bound[1])
         c = sqlite3.connect(self.db_path, timeout=15)
         c.row_factory = sqlite3.Row
         c.execute("PRAGMA busy_timeout=15000")
@@ -436,7 +454,8 @@ class GeometryStore:
             raise GeometryError("LAYER_NOT_FOUND", f"livello inesistente: {layer}", 404)
 
     def create_object(self, owner: str, sid: str, body: Dict[str, Any], *, geometry_id: Optional[str] = None,
-                      preserve: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+                      preserve: Optional[Dict[str, Any]] = None, research_actor: Optional[str] = None,
+                      imported_origin: str = "MANUAL") -> Dict[str, Any]:
         self.get_session_meta(owner, sid)
         clean = validate_body(body)
         self._ensure_layer(owner, sid, clean["style"]["layer"])
@@ -449,13 +468,14 @@ class GeometryStore:
             if len(self.list_objects(owner, sid, include_archived=True)) >= MAX_GEOMETRIES_PER_SESSION:
                 raise GeometryError("LIMIT_REACHED", "numero massimo di geometrie nella sessione", 409)
             ts = self._now()
-            created, avail, author, imp = ts, ts, owner, None   # autore = utente autenticato, mai dal client
+            created, avail, author, imp = ts, ts, research_actor or owner, None
             if preserve:                                    # import: l'autore del file e' solo DICHIARATO; l'importatore effettivo e' registrato a parte
                 created = _num(preserve["created_at"], "created_at")
                 avail = _num(preserve["available_at"], "available_at")
                 author = _str(preserve["author"], "author", 80, allow_empty=False)
                 imp = owner
-            self._insert(c, owner, sid, gid, 1, clean, created, avail, "MANUAL", author, imp)
+            self._insert(c, owner, sid, gid, 1, clean, created, avail,
+                         "AGENT_PROPOSAL" if research_actor else imported_origin, author, imp)
         return self.get_object(owner, sid, gid)
 
     def update_object(self, owner: str, sid: str, gid: str, patch: Dict[str, Any], expected_revision: int) -> Dict[str, Any]:
@@ -535,10 +555,11 @@ class GeometryStore:
                 body = {k: g[k] for k in TOP_KEYS if k in g}
                 status = body.get("status", "ACTIVE")
                 body["status"] = "ACTIVE"
-                if g.get("origin") != "MANUAL":
+                if g.get("origin") not in {"MANUAL", "AGENT_PROPOSAL"}:
                     raise GeometryError("INVALID_IMPORT", "sono importabili solo geometrie MANUAL")
                 created = self.create_object(owner, sid, body, geometry_id=g.get("geometry_id"),
-                                             preserve={k: g.get(k) for k in ("created_at", "available_at", "author")})
+                                             preserve={k: g.get(k) for k in ("created_at", "available_at", "author")},
+                                             imported_origin=g["origin"])
                 if status == "ARCHIVED":
                     self.archive_object(owner, sid, created["geometry_id"], created["revision"])
             from chart_discovery import DiscoveryStore

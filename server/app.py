@@ -1376,9 +1376,12 @@ def _session_from_request(authorization: Optional[str],
     return data
 
 
-def require_user(authorization: Optional[str] = Header(None),
+def require_user(request: Request, authorization: Optional[str] = Header(None),
                  nexus_session: Optional[str] = Cookie(None)) -> str:
     """Auth dashboard in sola lettura: cookie httpOnly (React) o Bearer legacy."""
+    research_actor = getattr(request.state, "research_actor", None)
+    if research_actor is not None:
+        return research_actor["owner"]
     return _session_from_request(authorization, nexus_session)["sub"]
 
 
@@ -1391,6 +1394,12 @@ def require_mutation(request: Request,
     scrittura autenticate via cookie non avevano alcuna difesa CSRF; il cookie
     `SameSite=Lax` da solo non copre tutti i casi di navigazione.
     """
+    research_actor = getattr(request.state, "research_actor", None)
+    if research_actor is not None:
+        # The research middleware has already checked the exact route/method.
+        if research_actor["role"] != "RESEARCH_WRITER":
+            raise HTTPException(403, detail={"code": "RESEARCH_OPERATION_DENIED"})
+        return research_actor["owner"]
     data = _session_from_request(authorization, nexus_session)
 
     if request.method.upper() in nexus_security.SAFE_METHODS:
@@ -7614,6 +7623,11 @@ def chart_disc_compare(sid: str, ids: str, user: str = Depends(require_user)):
     st = _disc_store()
     return d.comparison([_geo_call(st.get_event, user, sid, i) for i in wanted])
 
+
+# Install only the scoped research transport; disabled until explicitly
+# provisioned. Research credentials are rejected on every other route.
+import chart_research
+chart_research.install(app, lambda: DB_PATH)
 
 # ---- backtest extra ----
 @app.get("/api/backtest/presets")

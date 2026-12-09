@@ -7,4 +7,5 @@ server/research_scripts/contextual_edge_phase1/macd_contextual_edge_test_result_
 # CHART-ONLY-DEPLOY-READY-01: script eseguiti in container Linux: mai CRLF
 server/docker-entrypoint.sh text eol=lf
 server/chart_authority_ctl.py text eol=lf
+server/research_security_bootstrap.py text eol=lf
 tools/docker_runtime_verify.sh text eol=lf

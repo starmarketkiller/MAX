@@ -107,6 +107,11 @@ def _stamp(items: Any, old: Optional[List[Dict[str, Any]]], now: float, name: st
 class DiscoveryStore:
     def __init__(self, geo: GeometryStore):
         self.geo = geo
+        from chart_geometry import RESEARCH_TRANSACTION
+        from pathlib import Path
+        bound = RESEARCH_TRANSACTION.get()
+        if bound is not None and Path(geo.db_path).resolve() == bound[0]:
+            return
         with geo._c() as c:
             c.executescript(_SQL)
 
@@ -340,7 +345,7 @@ class DiscoveryStore:
 
     # ------------------------------------------------------------------ CRUD
     def create_event(self, owner: str, sid: str, body: Any, *, event_id: Optional[str] = None, preserve: Optional[Dict[str, Any]] = None,
-                     defer_refs: Optional[set] = None) -> Dict[str, Any]:
+                     defer_refs: Optional[set] = None, research_actor: Optional[str] = None) -> Dict[str, Any]:
         self.geo.get_session_meta(owner, sid)
         eid = event_id or "E" + secrets.token_hex(7)
         if not ID_RE.match(eid):
@@ -352,7 +357,7 @@ class DiscoveryStore:
             if c.execute("SELECT COUNT(DISTINCT event_id) FROM chart_disc_events WHERE owner=? AND session_id=?", (owner, sid)).fetchone()[0] >= MAX_EVENTS:
                 raise GeometryError("LIMIT_REACHED", "numero massimo di eventi", 409)
             ts = self._now()
-            created, author, imp = ts, owner, None
+            created, author, imp = ts, research_actor or owner, None
             if preserve:                                    # import: autore e data di scoperta dichiarati; l'importatore effettivo e' a parte
                 created = _num(preserve["discovered_at"], "discovered_at")
                 author = _str(preserve["author"], "author", 80, allow_empty=False)

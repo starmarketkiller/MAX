@@ -235,6 +235,11 @@ class ChartStore:
         for seg in reversed(segs):
             if before is not None and seg["first_t"] >= before:
                 continue
+            if len(got) == limit:
+                # An earlier eligible segment proves another page exists. Do
+                # not open it with need=0: recs[-0:] would append it in full.
+                more = True
+                break
             if guard is not None:
                 # intervallo di DATI coperto dal segmento: le barre ai bordi (es. W1/MN1 parziali) iniziano prima della copertura ma non contengono dati fuori da essa
                 lo = max(seg["first_t"], cov0)
