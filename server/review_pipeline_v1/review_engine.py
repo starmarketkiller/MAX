@@ -32,6 +32,20 @@ def _now():
     return datetime.now(timezone.utc).isoformat()
 
 
+_VERDICTS = {"APPROVE", "APPROVE_WITH_MINOR_FIXES", "REJECT",
+             "INSUFFICIENT_EVIDENCE", "REVISION_REQUIRED"}
+
+
+def _actual_verdict(review_fn, context):
+    """A missing reviewer function is not an approval."""
+    if review_fn is None:
+        return None
+    result = review_fn(context)
+    if not isinstance(result, dict) or result.get("decision") not in _VERDICTS:
+        return None
+    return result
+
+
 class _NullLedger:
     """Usata quando il chiamante non passa un EventLedger reale (es. test
     unitari isolati) - non scrive nulla, mai un errore silenzioso su un
@@ -179,10 +193,12 @@ def process_work_product(*, task_id, work_type, attempts, review_fn=None, source
                                                                         "produci un output finale",
         }
         emit("REVIEW_REQUESTED", {"work_product_id": wp["work_product_id"], "reviewer": chosen["agent_id"]})
-        result = review_fn(review_context) if review_fn else {
-            "reviewer": chosen["agent_id"], "decision": "APPROVE", "issues_found": [],
-            "required_changes": [], "accepted_claims": [], "rejected_claims": [],
-            "confidence": "MEDIUM", "source_refs": sources, "needs_second_review": False}
+        result = _actual_verdict(review_fn, review_context)
+        if result is None:
+            wp["blocked_reason"] = "VERDICT_ABSENT"
+            _transition(wp, "BLOCKED")
+            learn(final_success=False, failure_class=classification)
+            return wp, None, events_emitted
         wp["reviewer"] = {"agent_id": chosen["agent_id"], "specialist_role": escalation_role}
         wp["review_result_history"].append(result)
         premium_calls += 1
@@ -237,10 +253,12 @@ def process_work_product(*, task_id, work_type, attempts, review_fn=None, source
                                                                             "richiedi correzioni",
             }
             emit("REVIEW_STARTED", {"work_product_id": wp["work_product_id"], "reviewer": chosen["agent_id"]})
-            result = review_fn(context) if review_fn else {
-                "reviewer": chosen["agent_id"], "decision": "APPROVE", "issues_found": [],
-                "required_changes": [], "accepted_claims": [], "rejected_claims": [],
-                "confidence": "HIGH", "source_refs": sources, "needs_second_review": False}
+            result = _actual_verdict(review_fn, context)
+            if result is None:
+                wp["blocked_reason"] = "VERDICT_ABSENT"
+                _transition(wp, "BLOCKED")
+                learn(final_success=False, failure_class=None)
+                return wp, None, events_emitted
             wp["reviewer"] = {"agent_id": chosen["agent_id"], "specialist_role": role}
             wp["review_result_history"].append(result)
             if chosen.get("cost_class") != "LOCAL_COMPUTE":
@@ -304,7 +322,8 @@ def process_work_product(*, task_id, work_type, attempts, review_fn=None, source
     last_decision = wp["review_result_history"][-1]["decision"] if wp["review_result_history"] else None
     confidence = derive_confidence(
         verifier_passed=wp["verification_result"]["passed"], schema_valid=not output_schema_errors,
-        review_decision=last_decision, source_quality="HIGH" if sources else "UNKNOWN",
+        review_decision=last_decision, review_required=bool(wp["review_required"]),
+        source_quality="HIGH" if sources else "UNKNOWN",
         tests_all_passed=(tests.get("failed", 0) == 0) if isinstance(tests, dict) else True,
         unresolved_limitations=[])
 

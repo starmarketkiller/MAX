@@ -5,10 +5,13 @@ import hashlib
 import threading
 from pathlib import Path
 
+from jarvis_v1.delivery_watcher import DeliveryWatcher
+from jarvis_v1.executor_registry import NOT_QUALIFIED, VALIDATED, state_of
 from jarvis_v1.ministral_task_compiler import build_prompt, compile_task
 from jarvis_v1.operational_cycle import (
     MIN_FREE_RAM_GB, OperationalCycle, consume, seal,
 )
+from orchestrator_v1.core.deterministic_worker import execute as run_deterministic
 
 ROOT = Path(__file__).resolve().parents[2]
 KNOWLEDGE = ROOT / "knowledge" / "knowledge_index.md"
@@ -135,3 +138,43 @@ def test_forbidden_objective_does_not_execute(tmp_path):
     result = cycle.run(_spec(tmp_path, "NO", objective="Apri l'holdout."))
     assert result["outcome"] == "AUTHORIZATION_REQUIRED"
     assert cycle.executions == 0
+
+
+def test_declared_8gb_floor_is_not_replaced_by_4(tmp_path):
+    cycle = _cycle(tmp_path)
+    result = cycle.run(_spec(tmp_path, "RAM", min_free_ram_gb=8), free_ram_gb=6)
+    assert result["outcome"] == "QUEUED_RESOURCE"
+    assert result["floor_gb"] == 8
+    assert result["floor_gb"] > MIN_FREE_RAM_GB
+    assert cycle.executions == 0
+
+
+def test_watcher_reads_incrementally_and_does_not_approve(tmp_path):
+    ledger = tmp_path / "ledger.jsonl"
+    ledger.write_text('{"event_id":"e1","event_type":"TASK_COMPLETED"}\n', encoding="utf-8")
+    watcher = DeliveryWatcher(ledger, tmp_path / "watch.json")
+    first = watcher.poll()
+    assert first[0]["approved_by_watcher"] is False
+    assert watcher.poll() == []
+    ledger.write_text(ledger.read_text(encoding="utf-8") + '{"event_id":"e1","event_type":"TASK_COMPLETED"}\n{"event_id":"e2"}\n',
+                      encoding="utf-8")
+    second = DeliveryWatcher(ledger, tmp_path / "watch.json").poll()
+    assert [item["event_id"] for item in second] == ["e2"]
+
+
+def test_registry_validates_only_an_invoked_deterministic_action(tmp_path):
+    assert state_of("CLAUDE") == NOT_QUALIFIED
+    assert state_of("CURSOR") == NOT_QUALIFIED
+    assert state_of("CODEX") == NOT_QUALIFIED
+    fixture = tmp_path / "probe.txt"
+    fixture.write_text("probe\n", encoding="utf-8")
+    digest = hashlib.sha256(fixture.read_bytes()).hexdigest()
+    result = run_deterministic("check_file_hash", {"path": str(fixture), "expected_sha256": digest})
+    assert state_of("deterministic_worker.check_file_hash", invoked=True,
+                    succeeded=result["success"] is True) == VALIDATED
+
+
+def test_review_engine_has_no_synthetic_approval():
+    source = (ROOT / "server" / "review_pipeline_v1" / "review_engine.py").read_text(encoding="utf-8")
+    assert "decision\": \"APPROVE\"" not in source
+    assert "def _actual_verdict" in source

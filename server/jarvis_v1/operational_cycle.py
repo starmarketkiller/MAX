@@ -59,16 +59,21 @@ class OperationalCycle:
             hold["release"].wait(2)
         if _blocked(spec.get("objective") or ""):
             return {"mission_id": spec["mission_id"], "outcome": "AUTHORIZATION_REQUIRED", "executed_now": False}
-        if spec.get("executor_class") == "LOCAL_MODEL":
-            if free_ram_gb < MIN_FREE_RAM_GB:
+        declared = spec.get("min_free_ram_gb")
+        floor = MIN_FREE_RAM_GB if declared is None else float(declared)
+        if floor < MIN_FREE_RAM_GB and spec.get("executor_class") == "LOCAL_MODEL":
+            floor = MIN_FREE_RAM_GB
+        if spec.get("executor_class") == "LOCAL_MODEL" or declared is not None:
+            if free_ram_gb < floor:
                 held = {"mission_id": spec["mission_id"], "outcome": "QUEUED_RESOURCE",
-                        "free_ram_gb": free_ram_gb, "floor_gb": MIN_FREE_RAM_GB,
+                        "free_ram_gb": free_ram_gb, "floor_gb": floor,
                         "executed_now": False, "model_calls": 0}
                 self._save(held)
                 return held
-            return {"mission_id": spec["mission_id"], "outcome": "BLOCKED_LOCAL_EXECUTOR",
-                    "free_ram_gb": free_ram_gb, "floor_gb": MIN_FREE_RAM_GB,
-                    "executed_now": False, "model_calls": 0, "premium": 0}
+            if spec.get("executor_class") == "LOCAL_MODEL":
+                return {"mission_id": spec["mission_id"], "outcome": "BLOCKED_LOCAL_EXECUTOR",
+                        "free_ram_gb": free_ram_gb, "floor_gb": floor,
+                        "executed_now": False, "model_calls": 0, "premium": 0}
         state = saved if saved and saved.get("mission_id") == spec["mission_id"] else {"steps": []}
         if "received" not in state["steps"]:
             self._submit(spec)

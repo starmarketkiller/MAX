@@ -188,6 +188,31 @@ def test_confidence_is_low_on_review_rejection():
                             review_decision="REJECT") == "LOW"
 
 
+def test_missing_review_is_not_an_approval():
+    assert derive_confidence(verifier_passed=True, schema_valid=True, review_decision=None,
+                            review_required=True, source_quality="HIGH") == "LOW"
+
+
+def test_absent_review_function_does_not_invent_approval():
+    registry = {"agents": [
+        {"agent_id": "CLAUDE_TIER3", "specialist_role": "SCIENTIFIC_RESEARCHER",
+         "availability": "ONLINE", "quota_state": "AVAILABLE", "integration_status": "AVAILABLE",
+         "cost_class": "EXPENSIVE_PREMIUM"},
+    ]}
+
+    def failed():
+        return {"agent_id": "LOCAL_FAST_MINISTRAL3B", "specialist_role": "LOCAL_GENERALIST",
+                "output": {"text": "ipotesi"}, "verify_passed": False, "verify_errors": ["x"]}
+
+    wp, packet, _ = process_work_product(
+        task_id="VERDICT", work_type="scientific_research", attempts=[failed, failed],
+        registry=registry, sources=["fonte"])
+    assert wp["state"] == "BLOCKED"
+    assert wp["blocked_reason"] == "VERDICT_ABSENT"
+    assert packet is None
+    assert wp["review_result_history"] == []
+
+
 def test_confidence_can_reach_high_when_everything_checks_out():
     assert derive_confidence(verifier_passed=True, schema_valid=True, review_decision="APPROVE",
                             source_quality="HIGH", tests_all_passed=True,
