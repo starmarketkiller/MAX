@@ -1,0 +1,366 @@
+{
+  "schema": "nexus.chart.structures.v1-draft",
+  "source": "MGCORE",
+  "time_unit": "ms",
+  "dataset_id": "SYNTHETIC-MGCORE-42",
+  "dataset_version": "fixture-v1",
+  "clock_basis": "UTC",
+  "symbol": "XAUUSD",
+  "epistemic_mode": "SYNTHETIC",
+  "producer_artifact_sha256": "6a1c137357924bc5b662c98340c6c0d11850da06125f53ca9e88a698b4a5d859",
+  "records": [
+    {
+      "record_type": "STRUCTURE",
+      "id": "HORIZONTAL_SPIKE_PAIR_LOW:3ddba580c7082a6f",
+      "type": "HORIZONTAL_SPIKE_PAIR_LOW",
+      "source": "MGCORE",
+      "engine_version": "MGCORE-0.1.0-ISOLATED_CANDIDATE",
+      "valid_from": 1700004500000,
+      "available_at": 1700003600000,
+      "timeframe_ms": 900000,
+      "anchor_points": [
+        {
+          "origin": "LOW_TIP",
+          "bar_open": 1700000000000,
+          "t_extreme": 1700000450000,
+          "t_available": 1700000900000,
+          "price": 2997.03
+        },
+        {
+          "origin": "LOW_TIP",
+          "bar_open": 1700002700000,
+          "t_extreme": 1700003150000,
+          "t_available": 1700003600000,
+          "price": 2997.03
+        }
+      ],
+      "geometry": {
+        "band_lo": 2997.03,
+        "band_hi": 2997.03,
+        "ref_mean": 2997.03,
+        "ref_note": "OD-03",
+        "separation_bars": 3
+      },
+      "status": "CANDIDATE_UNVALIDATED",
+      "role_state": "UNASSIGNED",
+      "validations": [],
+      "invalidations": [],
+      "validation_logic": "NOT_IMPLEMENTED_OD-08",
+      "provenance": {
+        "definition_basis": "OWNER_PARTIAL: estremi/spike congruenti; definizione numerica di spike non dell'owner"
+      },
+      "open_definitions": [
+        "OD-01",
+        "OD-02",
+        "OD-03",
+        "OD-04"
+      ],
+      "badge": "CANDIDATE_UNVERIFIED"
+    },
+    {
+      "record_type": "STRUCTURE",
+      "id": "HORIZONTAL_SPIKE_PAIR_UP:436cbfc5a3f945c1",
+      "type": "HORIZONTAL_SPIKE_PAIR_UP",
+      "source": "MGCORE",
+      "engine_version": "MGCORE-0.1.0-ISOLATED_CANDIDATE",
+      "valid_from": 1700005400000,
+      "available_at": 1700004500000,
+      "timeframe_ms": 900000,
+      "anchor_points": [
+        {
+          "origin": "UP_TIP",
+          "bar_open": 1700000000000,
+          "t_extreme": 1700000450000,
+          "t_available": 1700000900000,
+          "price": 3001.89
+        },
+        {
+          "origin": "UP_TIP",
+          "bar_open": 1700003600000,
+          "t_extreme": 1700004050000,
+          "t_available": 1700004500000,
+          "price": 3001.47
+        }
+      ],
+      "geometry": {
+        "band_lo": 3001.47,
+        "band_hi": 3001.89,
+        "ref_mean": 3001.68,
+        "ref_note": "OD-03",
+        "separation_bars": 4
+      },
+      "status": "CANDIDATE_UNVALIDATED",
+      "role_state": "UNASSIGNED",
+      "validations": [],
+      "invalidations": [],
+      "validation_logic": "NOT_IMPLEMENTED_OD-08",
+      "provenance": {
+        "definition_basis": "OWNER_PARTIAL: estremi/spike congruenti; definizione numerica di spike non dell'owner"
+      },
+      "open_definitions": [
+        "OD-01",
+        "OD-02",
+        "OD-03",
+        "OD-04"
+      ],
+      "badge": "CANDIDATE_UNVERIFIED"
+    },
+    {
+      "record_type": "STRUCTURE",
+      "id": "DIAGONAL_BODY:36fffadc4b07735d",
+      "type": "DIAGONAL_BODY",
+      "source": "MGCORE",
+      "engine_version": "MGCORE-0.1.0-ISOLATED_CANDIDATE",
+      "valid_from": 1700014400000,
+      "available_at": 1700013500000,
+      "timeframe_ms": 900000,
+      "anchor_points": [
+        {
+          "origin": "BODY_BOT_R",
+          "bar_open": 1700001800000,
+          "t_extreme": 1700002700000,
+          "t_available": 1700004500000,
+          "price": 2997.87
+        },
+        {
+          "origin": "BODY_BOT_R",
+          "bar_open": 1700010800000,
+          "t_extreme": 1700011700000,
+          "t_available": 1700013500000,
+          "price": 3004.7
+        }
+      ],
+      "geometry": {
+        "t1": 1700002700000,
+        "p1": 2997.87,
+        "t2": 1700011700000,
+        "p2": 3004.7,
+        "slope_per_ms": 7.588888888888808e-07,
+        "slope_atr_per_bar": 0.20025130890051954,
+        "atr_ref": 3.410714285714318,
+        "kind": "SUPPORT_OR_RESISTANCE_UNASSIGNED",
+        "anchor_family": "BODY",
+        "d_family": "D05",
+        "time_basis": "VISUAL_EDGES"
+      },
+      "status": "CANDIDATE_UNVALIDATED",
+      "role_state": "UNASSIGNED",
+      "validations": [],
+      "invalidations": [],
+      "validation_logic": "NOT_IMPLEMENTED_OD-08",
+      "provenance": {
+        "definition_basis": "OWNER_STATEMENTS_2026-11-23_25: diagonali dal corpo/spigoli, 2 candele chiuse; sei origini = tassonomia ChatGPT (OD-05)"
+      },
+      "open_definitions": [
+        "OD-04",
+        "OD-05",
+        "OD-06",
+        "OD-08"
+      ],
+      "badge": "CANDIDATE_UNVERIFIED"
+    },
+    {
+      "record_type": "STRUCTURE",
+      "id": "HORIZONTAL_CLOSE_PAIR:d4fe74c346a2a22b",
+      "type": "HORIZONTAL_CLOSE_PAIR",
+      "source": "MGCORE",
+      "engine_version": "MGCORE-0.1.0-ISOLATED_CANDIDATE",
+      "valid_from": 1700014400000,
+      "available_at": 1700013500000,
+      "timeframe_ms": 900000,
+      "anchor_points": [
+        {
+          "origin": "CLOSE",
+          "bar_open": 1700009900000,
+          "t_extreme": 1700010800000,
+          "t_available": 1700010800000,
+          "price": 3005.12
+        },
+        {
+          "origin": "CLOSE",
+          "bar_open": 1700012600000,
+          "t_extreme": 1700013500000,
+          "t_available": 1700013500000,
+          "price": 3005.33
+        }
+      ],
+      "geometry": {
+        "band_lo": 3005.12,
+        "band_hi": 3005.33,
+        "ref_mean": 3005.225,
+        "ref_note": "OD-03",
+        "separation_bars": 3
+      },
+      "status": "CANDIDATE_UNVALIDATED",
+      "role_state": "UNASSIGNED",
+      "validations": [],
+      "invalidations": [],
+      "validation_logic": "NOT_IMPLEMENTED_OD-08",
+      "provenance": {
+        "definition_basis": "OWNER_PARTIAL: due chiusure congruenti (etichetta key level); soglie e riferimento = parametri dell'agente"
+      },
+      "open_definitions": [
+        "OD-01",
+        "OD-03"
+      ],
+      "badge": "CANDIDATE_UNVERIFIED"
+    },
+    {
+      "record_type": "STRUCTURE",
+      "id": "DIAGONAL_UPPER_SPIKE:1e799f0c3614cae5",
+      "type": "DIAGONAL_UPPER_SPIKE",
+      "source": "MGCORE",
+      "engine_version": "MGCORE-0.1.0-ISOLATED_CANDIDATE",
+      "valid_from": 1700017100000,
+      "available_at": 1700016200000,
+      "timeframe_ms": 900000,
+      "anchor_points": [
+        {
+          "origin": "UP_TIP",
+          "bar_open": 1700009000000,
+          "t_extreme": 1700009450000,
+          "t_available": 1700011700000,
+          "price": 3011.07
+        },
+        {
+          "origin": "UP_TIP",
+          "bar_open": 1700013500000,
+          "t_extreme": 1700013950000,
+          "t_available": 1700016200000,
+          "price": 3006.97
+        }
+      ],
+      "geometry": {
+        "t1": 1700009450000,
+        "p1": 3011.07,
+        "t2": 1700013950000,
+        "p2": 3006.97,
+        "slope_per_ms": -9.111111111111919e-07,
+        "slope_atr_per_bar": -0.23911685065613345,
+        "atr_ref": 3.42928571428573,
+        "kind": "SUPPORT_OR_RESISTANCE_UNASSIGNED",
+        "anchor_family": "UPPER_SPIKE",
+        "d_family": "D01",
+        "time_basis": "VISUAL_EDGES"
+      },
+      "status": "CANDIDATE_UNVALIDATED",
+      "role_state": "UNASSIGNED",
+      "validations": [],
+      "invalidations": [],
+      "validation_logic": "NOT_IMPLEMENTED_OD-08",
+      "provenance": {
+        "definition_basis": "OWNER_PARTIAL: diagonali dagli spike; definizione di spike non dell'owner (OD-02)"
+      },
+      "open_definitions": [
+        "OD-04",
+        "OD-05",
+        "OD-06",
+        "OD-08"
+      ],
+      "badge": "CANDIDATE_UNVERIFIED"
+    },
+    {
+      "record_type": "STRUCTURE",
+      "id": "DIAGONAL_LOWER_SPIKE:7a9260d645d45c52",
+      "type": "DIAGONAL_LOWER_SPIKE",
+      "source": "MGCORE",
+      "engine_version": "MGCORE-0.1.0-ISOLATED_CANDIDATE",
+      "valid_from": 1700019800000,
+      "available_at": 1700018900000,
+      "timeframe_ms": 900000,
+      "anchor_points": [
+        {
+          "origin": "LOW_TIP",
+          "bar_open": 1700009900000,
+          "t_extreme": 1700010350000,
+          "t_available": 1700012600000,
+          "price": 3003.62
+        },
+        {
+          "origin": "LOW_TIP",
+          "bar_open": 1700016200000,
+          "t_extreme": 1700016650000,
+          "t_available": 1700018900000,
+          "price": 3000.2
+        }
+      ],
+      "geometry": {
+        "t1": 1700010350000,
+        "p1": 3003.62,
+        "t2": 1700016650000,
+        "p2": 3000.2,
+        "slope_per_ms": -5.428571428571544e-07,
+        "slope_atr_per_bar": -0.146404109589042,
+        "atr_ref": 3.337142857142908,
+        "kind": "SUPPORT_OR_RESISTANCE_UNASSIGNED",
+        "anchor_family": "LOWER_SPIKE",
+        "d_family": "D09",
+        "time_basis": "VISUAL_EDGES"
+      },
+      "status": "CANDIDATE_UNVALIDATED",
+      "role_state": "UNASSIGNED",
+      "validations": [],
+      "invalidations": [],
+      "validation_logic": "NOT_IMPLEMENTED_OD-08",
+      "provenance": {
+        "definition_basis": "OWNER_PARTIAL: diagonali dagli spike; definizione di spike non dell'owner (OD-02)"
+      },
+      "open_definitions": [
+        "OD-04",
+        "OD-05",
+        "OD-06",
+        "OD-08"
+      ],
+      "badge": "CANDIDATE_UNVERIFIED"
+    },
+    {
+      "record_type": "STRUCTURE",
+      "id": "ZONE_PIVOT1_PIVOT2:421a83be033f6edc",
+      "type": "ZONE_PIVOT1_PIVOT2",
+      "source": "MGCORE",
+      "engine_version": "MGCORE-0.1.0-ISOLATED_CANDIDATE",
+      "valid_from": 1700012600000,
+      "available_at": 1700011700000,
+      "timeframe_ms": 900000,
+      "anchor_points": [
+        {
+          "origin": "PIVOT_1",
+          "bar_open": null,
+          "t_extreme": 1700004500000,
+          "t_available": 1700007200000,
+          "price": 2998
+        },
+        {
+          "origin": "PIVOT_2",
+          "bar_open": null,
+          "t_extreme": 1700009000000,
+          "t_available": 1700011700000,
+          "price": 2999
+        }
+      ],
+      "geometry": {
+        "band_lo": 2998,
+        "band_hi": 2999,
+        "mid_marker": 2998.5,
+        "mid_role": "MARKER_ONLY",
+        "tf_p1_ms": 14400000,
+        "tf_p2_ms": 3600000,
+        "flags": []
+      },
+      "status": "CANDIDATE_UNVALIDATED",
+      "role_state": "UNASSIGNED",
+      "validations": [],
+      "invalidations": [],
+      "validation_logic": "NOT_IMPLEMENTED_OD-08",
+      "provenance": {
+        "definition_basis": "OWNER: P1=minimo precedente di TF superiore, P2=minimo di TF inferiore, 50% fra i due (messaggio 2026-11-16); regola generale di scelta assente (OD-09)"
+      },
+      "open_definitions": [
+        "OD-08",
+        "OD-09",
+        "OD-10"
+      ],
+      "badge": "CANDIDATE_UNVERIFIED"
+    }
+  ]
+}
