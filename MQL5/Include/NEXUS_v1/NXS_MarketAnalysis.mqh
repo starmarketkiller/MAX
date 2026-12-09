@@ -173,16 +173,25 @@ SNXSSweepExt NXS_DetectSweepExt(){
    s.sweptEQH = false;
    s.sweptEQL = false;
    s.levelTag = "";
-   // Yesterday's daily H/L (PDH/PDL)
-   double pdh = iHigh(g_sym, PERIOD_D1, 1);
-   double pdl = iLow (g_sym, PERIOD_D1, 1);
+   ENUM_TIMEFRAMES tf = NXS_EffTF();   // TF attivo (multi-TF) o InpTFEntry
+   // 12/08 audit LIQ_SWEEP: il livello deve precedere la barra-segnale.
+   // Sul profilo D1 la barra-segnale e' D1 shift1: usare anche D1 shift1
+   // rendeva h1>pdh / l1<pdl impossibili per costruzione. Lo stesso difetto
+   // si presenterebbe su un consumer W1/MN1. Sui TF inferiori shift1 resta
+   // il periodo HTF completato corretto; sullo stesso TF si arretra a shift2.
+   int dailyShift   = (tf == PERIOD_D1  ? 2 : 1);
+   int weeklyShift  = (tf == PERIOD_W1  ? 2 : 1);
+   int monthlyShift = (tf == PERIOD_MN1 ? 2 : 1);
+   // Previous completed daily H/L relative to the signal bar (PDH/PDL).
+   double pdh = iHigh(g_sym, PERIOD_D1, dailyShift);
+   double pdl = iLow (g_sym, PERIOD_D1, dailyShift);
    // 17/07 notte - stesso concetto del daily, sui timeframe piu' alti: la
    // settimana/il mese PRECEDENTE (shift 1), non quello in corso. Livelli di
    // liquidita' piu' rari ma piu' significativi quando vengono sweepati.
-   double pwh = iHigh(g_sym, PERIOD_W1, 1);
-   double pwl = iLow (g_sym, PERIOD_W1, 1);
-   double pmh = iHigh(g_sym, PERIOD_MN1, 1);
-   double pml = iLow (g_sym, PERIOD_MN1, 1);
+   double pwh = iHigh(g_sym, PERIOD_W1, weeklyShift);
+   double pwl = iLow (g_sym, PERIOD_W1, weeklyShift);
+   double pmh = iHigh(g_sym, PERIOD_MN1, monthlyShift);
+   double pml = iLow (g_sym, PERIOD_MN1, monthlyShift);
    // Asia session high/low: scan last 24h of M5 between InpAsianStartHour..InpAsianEndHour
    double asiaHi = 0, asiaLo = DBL_MAX;
    for(int i = 1; i <= 96; i++){
@@ -199,7 +208,6 @@ SNXSSweepExt NXS_DetectSweepExt(){
    }
    if(asiaLo == DBL_MAX) asiaLo = pdl;
    if(asiaHi == 0)       asiaHi = pdh;
-   ENUM_TIMEFRAMES tf = NXS_EffTF();   // v2.3.0: TF attivo (multi-TF) o InpTFEntry
    double h1 = iHigh(g_sym, tf, 1);
    double l1 = iLow (g_sym, tf, 1);
    double c1 = iClose(g_sym, tf, 1);
