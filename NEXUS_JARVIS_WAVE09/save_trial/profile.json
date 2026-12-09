@@ -1,0 +1,30 @@
+{
+  "schema_version": 1,
+  "autonomy": {
+    "value": 2,
+    "verification": "CONFIRMED",
+    "source": "owner-authorization-jv23"
+  },
+  "categories": {
+    "preferences": {
+      "value": null,
+      "verification": "UNKNOWN",
+      "source": null
+    },
+    "goals": {
+      "value": null,
+      "verification": "UNKNOWN",
+      "source": null
+    },
+    "tools": {
+      "value": null,
+      "verification": "UNKNOWN",
+      "source": null
+    },
+    "projects": {
+      "value": null,
+      "verification": "UNKNOWN",
+      "source": null
+    }
+  }
+}
