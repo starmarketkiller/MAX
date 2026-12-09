@@ -157,4 +157,15 @@ def test_all_phase_7_10_defects_are_projected_and_code_registry_mismatch_is_sepa
     value = build()
     _, alerts = verify(value, audit_defects=historical_defect_ids())
     assert not [item for item in alerts if item["code"] == "HISTORICAL_DEFECT_NOT_PROJECTED_REQUIRES_RECONCILIATION"]
-    assert {"strategy_id": "SH_BMS_RTO_V2", "code": "CODE_PRESENT_REGISTRY_RESEARCH_ONLY"} in alerts
+    # MASTER-UNIFICATION-01: SH_BMS_RTO_V2 e' ora rappresentata nel registro (voce minima sorgentata, stato
+    # EXPERIMENTAL, default OFF) quindi la lacuna "codice presente, registro solo-ricerca" non sussiste piu'.
+    # Il test NON e' rimosso: verifica (a) che la lacuna sia chiusa nel registro reale e (b) che la guardia
+    # funzioni ancora, riportando la voce a RESEARCH_ONLY.
+    alert = {"strategy_id": "SH_BMS_RTO_V2", "code": "CODE_PRESENT_REGISTRY_RESEARCH_ONLY"}
+    assert by_id(value, "SH_BMS_RTO_V2")["implementation_status"] != "RESEARCH_ONLY"
+    assert by_id(value, "SH_BMS_RTO_V2")["default_enabled"] is False
+    assert alert not in alerts
+    regressed = deepcopy(value)
+    by_id(regressed, "SH_BMS_RTO_V2")["implementation_status"] = "RESEARCH_ONLY"
+    _, alerts_regressed = verify(regressed, audit_defects=historical_defect_ids())
+    assert alert in alerts_regressed

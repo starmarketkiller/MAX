@@ -232,7 +232,7 @@
       "supported_timeframes": [
         "D1"
       ],
-      "default_enabled": true,
+      "default_enabled": false,
       "auto_disable_eligible": true,
       "code_toggle": "InpStrat_BB_SQUEEZE",
       "code_default_enabled": false,
@@ -1386,7 +1386,7 @@
       "supported_timeframes": [
         "H4"
       ],
-      "default_enabled": true,
+      "default_enabled": false,
       "auto_disable_eligible": true,
       "code_toggle": "InpStrat_MACD",
       "code_default_enabled": false,
@@ -2098,7 +2098,7 @@
       "supported_timeframes": [
         "H1"
       ],
-      "default_enabled": true,
+      "default_enabled": false,
       "auto_disable_eligible": true,
       "code_toggle": "InpStrat_RSI_DIV",
       "code_default_enabled": false,
@@ -2433,7 +2433,7 @@
       "supported_timeframes": [
         "D1"
       ],
-      "default_enabled": true,
+      "default_enabled": false,
       "auto_disable_eligible": true,
       "code_toggle": "InpStrat_SH_BMS_RTO",
       "code_default_enabled": false,
@@ -2514,7 +2514,7 @@
       "supported_timeframes": [
         "M15"
       ],
-      "default_enabled": true,
+      "default_enabled": false,
       "auto_disable_eligible": true,
       "code_toggle": "InpStrat_SilverBullet",
       "code_default_enabled": false,
@@ -2783,7 +2783,7 @@
       "supported_timeframes": [
         "D1"
       ],
-      "default_enabled": true,
+      "default_enabled": false,
       "auto_disable_eligible": true,
       "code_toggle": "InpStrat_TSI",
       "code_default_enabled": false,

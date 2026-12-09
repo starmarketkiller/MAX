@@ -168,6 +168,17 @@ def status_from_stato(stato):
     return "EXPERIMENTAL"
 
 
+# Override di Phase A (commit d31b37bb, "disable FAILED/DEFECT live defaults"): strategie con esito FAILED o
+# DEFECT_BLOCKED il cui default OPERATIVO e' stato spento. Lo stato dichiarato resta ACTIVE (il potere del
+# control plane non si tocca: `auto_disable_eligible` e `declaration_conflict` restano derivati dallo stato),
+# ma `default_enabled` NON deve tornare true: il codice MQL5 le ha OFF (`code_default_enabled` False) e
+# test_edge_validation_registry_v1 lo pretende. Una rigenerazione che lo ricalcolasse dal solo stato
+# cancellerebbe questa protezione (regressione osservata nel candidato MASTER-UNIFICATION-01).
+PHASE_A_DEFAULT_DISABLED = frozenset({
+    "BB_SQUEEZE", "MACD", "RSI_DIV", "SH_BMS_RTO", "SILVER_BULLET", "TSI",
+})
+
+
 def _sweep(entry):
     """Normalizza `ultimo_sweep` senza perdere informazione.
 
@@ -282,7 +293,7 @@ def build():
             # plane, che in Fase A non si tocca. Il fatto operativo e'
             # `code_default_enabled`; dove i due divergono lo dice
             # `declaration_conflict` (MM-02, decisione D3).
-            "default_enabled": status == "ACTIVE",
+            "default_enabled": status == "ACTIVE" and sid not in PHASE_A_DEFAULT_DISABLED,
             "auto_disable_eligible": status == "ACTIVE",
             "code_toggle": tog.get("toggle"),
             "code_default_enabled": code_default,
