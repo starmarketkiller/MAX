@@ -19,7 +19,7 @@ Durante il setup, trovato che **45 file `.set`** (`results/sets/`) e **103
 report `.htm`** (`results/reports/`) del tester MT5 — già committati nel
 repository **pubblico** `starmarketkiller/MAX` — incorporavano in chiaro nei
 parametri di input salvati:
-- `InpWebToken=NexusGold2026xK9` (il bridge token che autentica EA + backend +
+- `InpWebToken=<REDACTED_BRIDGE_TOKEN_ROTATE>` (il bridge token che autentica EA + backend +
   worker LocalBridge in un singolo segreto — vedi `DEPLOY.md`, finding
   AUD0-SEC-003)
 - `InpLicenseKey=NXS-4CF836035700`
