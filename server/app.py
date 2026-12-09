@@ -7393,37 +7393,226 @@ def calendar_upcoming(user: str = Depends(require_user)):
     return calendar(user)
 
 
-# ---- chart OHLC + markers (demo sintetico) ----
+# ---- chart OHLC + markers: dati REALI (store verificato + guardia di partizione) o stato UNAVAILABLE ----
+# CHART-REAL-DATA-V1: nessun fallback sintetico silenzioso. La demo sintetica esiste solo con
+# NEXUS_CHART_DEMO=1 e source=SYNTHETIC_DEMO (vedi chart_api.demo_ohlc).
+@app.get("/api/chart/sources")
+def chart_sources(user: str = Depends(require_user)):
+    import chart_api
+    return chart_api.sources()
+
+
 @app.get("/api/chart/ohlc")
 def chart_ohlc(symbol: str = "XAUUSD", tf: str = "M15", limit: int = 300,
+               source: str = "", before: Optional[int] = None,
                user: str = Depends(require_user)):
-    import math
-    base = 2350.0 if symbol.startswith("XAU") else 1.10
-    step = base * 0.001
-    candles, price = [], base
-    t0 = int(now()) - limit * 900
-    for i in range(limit):
-        drift = math.sin(i / 9.0) * step * 3 + ((i * 53) % 7 - 3) * step
-        o = price
-        c = price + drift
-        h = max(o, c) + abs(drift) * 0.5
-        low = min(o, c) - abs(drift) * 0.5
-        candles.append({"time": t0 + i * 900, "open": round(o, 3), "high": round(h, 3),
-                        "low": round(low, 3), "close": round(c, 3)})
-        price = c
-    return {"symbol": symbol, "tf": tf, "candles": candles, "bars": candles,
-            "source": "SYNTHETIC_DATA", "provenance": "SYNTHETIC_DATA", "demo": True}
+    import chart_api
+    if source == "SYNTHETIC_DEMO":
+        if not chart_api.demo_enabled():
+            raise HTTPException(403, detail={"code": "DEMO_DISABLED"})
+        return chart_api.demo_ohlc(symbol, tf, max(1, min(int(limit), 1000)))
+    return chart_api.ohlc(source, symbol, tf, limit, before)
 
 
 @app.get("/api/chart/markers")
 def chart_markers(symbol: str = "XAUUSD", user: str = Depends(require_user)):
-    trades = [t for t in _ledger_trades_with_meta(200) if t.get("symbol") == symbol]
-    markers = [{"time": t.get("closeTime"), "price": t.get("closePrice"),
+    # alias dello stesso strumento (il broker XM chiama l'oro GOLD, il Chart usa XAUUSD)
+    aliases = {"XAUUSD", "GOLD"} if symbol.upper() in ("XAUUSD", "GOLD") else {symbol.upper()}
+    try:
+        trades = [t for t in _ledger_trades_with_meta(200) if str(t.get("symbol", "")).upper() in aliases]
+    except sqlite3.OperationalError:
+        trades = []     # ledger non ancora inizializzato (database nuovo): nessun marker, mai marker inventati
+    # `closeTime` e' il campo che il frontend legge; `time` resta per compatibilita'.
+    markers = [{"time": t.get("closeTime"), "closeTime": t.get("closeTime"), "price": t.get("closePrice"),
                 "side": t.get("side"), "pnl": t.get("pnl"), "ticket": t.get("ticket")}
                for t in trades if t.get("closePrice")]
     return {"markers": markers, "trades": markers, "open": [], "shadows": [],
             "visuals": [], "provenance": "DERIVED_ANALYTICS",
             "demo": len(markers) == 0}
+
+
+# ---- CHART-GEOMETRY-01: strumenti geometrici manuali + memoria grafica persistente (per utente) ----
+# Le geometrie sono annotazioni dell'utente in coordinate prezzo/tempo. NON sono segnali, non creano ordini
+# e non toccano ne' i dati OHLC ne' la guardia di partizione (percorso separato dalla lettura dei dati).
+_GEO_STORE = None
+
+
+def _geo_store():
+    global _GEO_STORE
+    import chart_geometry
+    if _GEO_STORE is None or _GEO_STORE.db_path != DB_PATH:
+        _GEO_STORE = chart_geometry.GeometryStore(DB_PATH)
+    return _GEO_STORE
+
+
+def _geo_call(fn, *a, **kw):
+    import chart_geometry
+    try:
+        return fn(*a, **kw)
+    except chart_geometry.GeometryError as e:
+        raise HTTPException(status_code=e.status, detail={"code": e.code, "message": e.message})
+
+
+async def _geo_json(request: Request) -> dict:
+    try:
+        body = await request.json()
+    except Exception:
+        raise HTTPException(400, detail={"code": "INVALID_JSON"})
+    if not isinstance(body, dict):
+        raise HTTPException(400, detail={"code": "INVALID_JSON", "message": "atteso un oggetto"})
+    return body
+
+
+@app.get("/api/chart/geometry/vocabulary")
+def chart_geo_vocabulary(user: str = Depends(require_user)):
+    import chart_geometry
+    return chart_geometry.VOCAB
+
+
+@app.get("/api/chart/geometry/sessions")
+def chart_geo_sessions(user: str = Depends(require_user)):
+    return {"sessions": _geo_call(_geo_store().list_sessions, user)}
+
+
+@app.post("/api/chart/geometry/sessions")
+async def chart_geo_session_create(request: Request, user: str = Depends(require_mutation)):
+    b = await _geo_json(request)
+    return _geo_call(_geo_store().create_session, user, b.get("name", ""), str(b.get("symbol", "")))
+
+
+@app.get("/api/chart/geometry/sessions/{sid}")
+def chart_geo_session_get(sid: str, include_archived: bool = False, user: str = Depends(require_user)):
+    st = _geo_store()
+    meta = _geo_call(st.get_session_meta, user, sid)
+    return {"session": meta, "layers": _geo_call(st.list_layers, user, sid),
+            "geometries": _geo_call(st.list_objects, user, sid, include_archived)}
+
+
+@app.put("/api/chart/geometry/sessions/{sid}")
+async def chart_geo_session_rename(sid: str, request: Request, user: str = Depends(require_mutation)):
+    b = await _geo_json(request)
+    return _geo_call(_geo_store().rename_session, user, sid, b.get("name", ""))
+
+
+@app.post("/api/chart/geometry/sessions/{sid}/objects")
+async def chart_geo_object_create(sid: str, request: Request, user: str = Depends(require_mutation)):
+    return _geo_call(_geo_store().create_object, user, sid, await _geo_json(request))
+
+
+@app.get("/api/chart/geometry/sessions/{sid}/objects/{gid}")
+def chart_geo_object_get(sid: str, gid: str, history: bool = False, user: str = Depends(require_user)):
+    st = _geo_store()
+    return {"revisions": _geo_call(st.history, user, sid, gid)} if history else _geo_call(st.get_object, user, sid, gid)
+
+
+@app.put("/api/chart/geometry/sessions/{sid}/objects/{gid}")
+async def chart_geo_object_update(sid: str, gid: str, request: Request, user: str = Depends(require_mutation)):
+    b = await _geo_json(request)
+    rev = b.pop("expected_revision", None)
+    if isinstance(rev, bool) or not isinstance(rev, int):
+        raise HTTPException(422, detail={"code": "EXPECTED_REVISION_REQUIRED"})
+    return _geo_call(_geo_store().update_object, user, sid, gid, b, rev)
+
+
+@app.post("/api/chart/geometry/sessions/{sid}/objects/{gid}/{action}")
+async def chart_geo_object_action(sid: str, gid: str, action: str, request: Request, user: str = Depends(require_mutation)):
+    if action not in ("archive", "restore"):
+        raise HTTPException(404, detail={"code": "UNKNOWN_ACTION"})
+    b = await _geo_json(request)
+    rev = b.get("expected_revision")
+    if isinstance(rev, bool) or not isinstance(rev, int):
+        raise HTTPException(422, detail={"code": "EXPECTED_REVISION_REQUIRED"})
+    st = _geo_store()
+    return _geo_call(st.archive_object if action == "archive" else st.restore_object, user, sid, gid, rev)
+
+
+@app.put("/api/chart/geometry/sessions/{sid}/layers/{lid}")
+async def chart_geo_layer_put(sid: str, lid: str, request: Request, user: str = Depends(require_mutation)):
+    return {"layers": _geo_call(_geo_store().upsert_layer, user, sid, lid, await _geo_json(request))}
+
+
+@app.get("/api/chart/geometry/sessions/{sid}/export")
+def chart_geo_export(sid: str, user: str = Depends(require_user)):
+    return _geo_call(_geo_store().export_session, user, sid)
+
+
+@app.post("/api/chart/geometry/import")
+async def chart_geo_import(request: Request, user: str = Depends(require_mutation)):
+    b = await _geo_json(request)
+    name = b.pop("_import_name", None)       # nome opzionale della nuova sessione; non fa parte dell'hash
+    return _geo_call(_geo_store().import_session, user, b, name=name)
+
+
+# ---- CHART-MULTISCALE-DISCOVERY-01: Reverse Discovery Lab V1 (solo RETROSPECTIVE_DISCOVERY, selezione manuale) ----
+# Le schede sono DISCOVERY_ONLY: nessun segnale, nessun replay causale, nessuna validazione, nessun accesso a dati oltre la guardia di partizione.
+def _disc_store():
+    import chart_discovery
+    return chart_discovery.DiscoveryStore(_geo_store())
+
+
+@app.get("/api/chart/discovery/vocabulary")
+def chart_disc_vocabulary(user: str = Depends(require_user)):
+    import chart_discovery as d
+    return {"modes_implemented": ["RETROSPECTIVE_DISCOVERY"], "modes_contract_only": ["CAUSAL_REPLAY", "EMPIRICAL_VALIDATION"],
+            "pivot_kinds": d.PIVOT_KINDS, "outcomes": d.OUTCOMES, "geometry_timing": d.GEOM_TIMING, "structure_kinds": d.STRUCT_KINDS,
+            "scales": d.SCALES, "hypothesis_status": d.HYP_STATUS, "analog_kinds": d.ANALOG_KINDS, "classifications": d.CLASSIFICATIONS,
+            "default_units_xauusd": {"pip_size": 0.10, "point": None, "tick_size": None}}
+
+
+@app.get("/api/chart/discovery/sessions/{sid}/research")
+def chart_disc_research_get(sid: str, user: str = Depends(require_user)):
+    return _geo_call(_disc_store().get_research, user, sid)
+
+
+@app.put("/api/chart/discovery/sessions/{sid}/research")
+async def chart_disc_research_put(sid: str, request: Request, user: str = Depends(require_mutation)):
+    return _geo_call(_disc_store().put_research, user, sid, await _geo_json(request))
+
+
+@app.get("/api/chart/discovery/sessions/{sid}/events")
+def chart_disc_events(sid: str, include_archived: bool = False, user: str = Depends(require_user)):
+    return {"events": _geo_call(_disc_store().list_events, user, sid, include_archived)}
+
+
+@app.post("/api/chart/discovery/sessions/{sid}/events")
+async def chart_disc_event_create(sid: str, request: Request, user: str = Depends(require_mutation)):
+    return _geo_call(_disc_store().create_event, user, sid, await _geo_json(request))
+
+
+@app.get("/api/chart/discovery/sessions/{sid}/events/{eid}")
+def chart_disc_event_get(sid: str, eid: str, history: bool = False, user: str = Depends(require_user)):
+    st = _disc_store()
+    return {"revisions": _geo_call(st.history, user, sid, eid)} if history else _geo_call(st.get_event, user, sid, eid)
+
+
+@app.put("/api/chart/discovery/sessions/{sid}/events/{eid}")
+async def chart_disc_event_update(sid: str, eid: str, request: Request, user: str = Depends(require_mutation)):
+    b = await _geo_json(request)
+    rev = b.pop("expected_revision", None)
+    if isinstance(rev, bool) or not isinstance(rev, int):
+        raise HTTPException(422, detail={"code": "EXPECTED_REVISION_REQUIRED"})
+    return _geo_call(_disc_store().update_event, user, sid, eid, b, rev)
+
+
+@app.post("/api/chart/discovery/sessions/{sid}/events/{eid}/{action}")
+async def chart_disc_event_action(sid: str, eid: str, action: str, request: Request, user: str = Depends(require_mutation)):
+    if action not in ("archive", "restore"):
+        raise HTTPException(404, detail={"code": "UNKNOWN_ACTION"})
+    b = await _geo_json(request)
+    rev = b.get("expected_revision")
+    if isinstance(rev, bool) or not isinstance(rev, int):
+        raise HTTPException(422, detail={"code": "EXPECTED_REVISION_REQUIRED"})
+    return _geo_call(_disc_store().set_status, user, sid, eid, rev, "ARCHIVED" if action == "archive" else "ACTIVE")
+
+
+@app.get("/api/chart/discovery/sessions/{sid}/compare")
+def chart_disc_compare(sid: str, ids: str, user: str = Depends(require_user)):
+    import chart_discovery as d
+    wanted = [i for i in ids.split(",") if i][:4]
+    if len(wanted) < 2:
+        raise HTTPException(422, detail={"code": "AT_LEAST_TWO_EVENTS"})
+    st = _disc_store()
+    return d.comparison([_geo_call(st.get_event, user, sid, i) for i in wanted])
 
 
 # ---- backtest extra ----
