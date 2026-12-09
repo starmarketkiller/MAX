@@ -205,6 +205,70 @@ def family_coverage() -> dict:
     }}
 
 
+DEPARTMENTS = tuple("ABCDEFGHIJKLM")
+IMPLEMENTATION_ORDER = (
+    {"step": 1, "name": "ambiente operativo", "status": "EVALUATED"},
+    {"step": 2, "name": "intelligenza locale", "status": "BLOCKED"},
+    {"step": 3, "name": "coding harness", "status": "IMPLEMENTED_ISOLATED"},
+    {"step": 4, "name": "knowledge", "status": "IMPLEMENTED_ISOLATED"},
+    {"step": 5, "name": "workflow local first", "status": "EVALUATED"},
+    {"step": 6, "name": "autoprogrammazione", "status": "EVALUATED"},
+    {"step": 7, "name": "infrastruttura", "status": "EVALUATED"},
+    {"step": 8, "name": "trading research e chart lab", "status": "BLOCKED"},
+    {"step": 9, "name": "motore decisionale", "status": "BLOCKED"},
+    {"step": 10, "name": "validazione empirica", "status": "BLOCKED"},
+    {"step": 11, "name": "esecuzione MT5", "status": "BLOCKED"},
+    {"step": 12, "name": "business", "status": "BLOCKED"},
+    {"step": 13, "name": "ulteriori reparti", "status": "RESEARCH_ONLY"},
+)
+
+
+def global_reconciliation() -> dict:
+    """Catalog units and matrix rows stay separate. Missing is not recovered."""
+    data = json.loads(Path(__file__).with_name("global_research_index.json").read_text(encoding="utf-8"))
+    families = data["families"]
+    matrix_rows = sum(item["matrix_rows"] for item in families.values())
+    if data["additive"] is not False or matrix_rows != data["matrix_rows"]:
+        raise ValueError("grains mixed")
+    if len(data["other_matrix_units"]) != matrix_rows - 1461 - 132:
+        raise ValueError("matrix ids dropped")
+    covered = family_coverage()
+    if covered["matrix"]["F15"] != families["F15"]["matrix_rows"]:
+        raise ValueError("F15 drifted")
+    if covered["matrix"]["F19"] != families["F19"]["matrix_rows"]:
+        raise ValueError("F19 drifted")
+    departments = {}
+    for family_id, item in families.items():
+        bucket = departments.setdefault(item["department"], {
+            "families": [], "catalog_units": 0, "matrix_rows": 0, "missing_indexed": 0,
+        })
+        bucket["families"].append(family_id)
+        bucket["catalog_units"] += item["catalog_units"]
+        bucket["matrix_rows"] += item["matrix_rows"]
+        bucket["missing_indexed"] += item["classes"].get("M", 0)
+    for code in DEPARTMENTS:
+        departments.setdefault(code, {
+            "families": [], "catalog_units": 0, "matrix_rows": 0, "missing_indexed": 0,
+        })
+    if tuple(sorted(departments)) != tuple(sorted(DEPARTMENTS)):
+        raise ValueError("department missing")
+    if data["hypotheses"]["individually_reconciled"] is not False:
+        raise ValueError("hypotheses overclaimed")
+    return {
+        "catalog_units_unique": data["catalog_units_unique"],
+        "matrix_rows": matrix_rows,
+        "additive": False,
+        "matrix_families_absent": list(data["matrix_families_absent"]),
+        "departments": departments,
+        "hypothesis_codes": data["hypotheses"]["codes"],
+        "hypothesis_rows": data["hypotheses"]["rows"],
+        "hypotheses_individually_reconciled": False,
+        "laws": data["hypotheses"]["laws"],
+        "implementation_order": IMPLEMENTATION_ORDER,
+        "index_used_in_workflow": 0,
+    }
+
+
 def reconcile() -> dict:
     bad = [row["id"] for row in RECONCILED if row["status"] not in STATUSES or not row["source"]]
     if bad:
@@ -221,6 +285,7 @@ def reconcile() -> dict:
         "unified_plan": UNIFIED_PLAN,
         "trading_authorized": next_authorized(),
         "coverage": family_coverage(),
+        "global": global_reconciliation(),
     }
 
 
