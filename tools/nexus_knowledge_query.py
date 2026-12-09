@@ -58,6 +58,9 @@ def plan(item_id: str) -> dict:
 
 
 def main(argv=None) -> int:
+    # Windows: stdout rediretto/pipe usa cp1252 e crolla su caratteri come '→' presenti nelle note del Vault.
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("query", nargs="?"); ap.add_argument("--top-k", type=int, default=3); ap.add_argument("--root"); ap.add_argument("--plan")
     a = ap.parse_args(argv)
