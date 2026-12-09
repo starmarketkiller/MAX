@@ -373,6 +373,53 @@ def apply_approved_backfill(builder_script, learning_packet_path, expected_chang
     return r
 
 
+def consult_mission_plan(requirement_id=None):
+    """Read the server-fixed mission plan. Paths in params are not accepted."""
+    import re
+
+    r = _base_result()
+    r["tools_or_commands"] = ["mission_planner.consult_plan"]
+    if requirement_id is not None and not re.fullmatch(r"NEW-\d{2}", str(requirement_id)):
+        r["errors"].append("INPUT_REJECTED")
+        return r
+    from jarvis_v1.mission_planner import MANIFEST_NAME, consult_plan
+    from jarvis_v1.plan_execution import resolve_plan_binding
+
+    sources, root = resolve_plan_binding()
+    manifest = root / MANIFEST_NAME
+    if manifest.is_symlink() or not manifest.is_file():
+        r["errors"].append("PLAN_ABSENT")
+        return r
+    outcome = consult_plan(root, sources, ledger=None, requirement_id=requirement_id)
+    r["files_read"] = [str(path) for path in sources.byte_reads]
+    if outcome.get("status") == "READY":
+        r["files_read"].append(str(manifest))
+    output = {
+        "status": outcome.get("status"),
+        "code": outcome.get("code"),
+        "capability_id": "mission_plan_consult",
+        "provider_id": "workflow:plan_consult",
+        "provenance": "local_deterministic",
+        "executable": False,
+        "plan_rewritten": bool(outcome.get("executed")),
+        "manifest_sha256": outcome.get("manifest_sha256"),
+        "master_sha256": sources.expected_master_sha256,
+        "report_sha256": sources.expected_report_sha256,
+        "requirement_id": requirement_id,
+        "proposal": (outcome.get("proposal") or {}).get("requirement_id"),
+        "plan_state": (outcome.get("plan") or {}).get("state"),
+        "proposal_count": len((outcome.get("plan") or {}).get("proposals") or []),
+    }
+    r["output"] = output
+    if outcome.get("status") == "READY" and not outcome.get("executed"):
+        r["success"] = True
+        return r
+    r["errors"].append(outcome.get("code") or "STOP")
+    if outcome.get("executed"):
+        r["errors"].append("PLAN_REWRITE_FORBIDDEN")
+    return r
+
+
 ACTIONS = {
     "run_pytest": run_pytest, "run_verifier": run_verifier,
     "validate_json_schema": validate_json_schema, "rebuild_registry": rebuild_registry,
@@ -383,6 +430,7 @@ ACTIONS = {
     "join_breakout_acc_path_anatomy_outcome_conditional_excursion":
         join_breakout_acc_path_anatomy_outcome_conditional_excursion,
     "apply_approved_backfill": apply_approved_backfill,
+    "consult_mission_plan": consult_mission_plan,
 }
 
 

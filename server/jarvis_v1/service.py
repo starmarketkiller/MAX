@@ -5,7 +5,9 @@ never bypasses TaskQueue, Router, EventLedger or the Orchestrator approval gate.
 """
 from __future__ import annotations
 
+import contextvars
 import json
+import hashlib
 import os
 import re
 import sys
@@ -35,15 +37,29 @@ from .floor_workflow import FloorWorkflowCoordinator
 from .free_coding_worker import (
     BINDING_SCHEMA, NEWLINE_POLICY, FreeCodingWorkerHandler, binding_digest, proposal_digest)
 from .local_bounded_task_handler import BoundedLocalTaskHandler
+from .mission_inventory_handler import MissionInventoryHandler, is_fixture_inventory_request
+from .mission_sequence_runner import (
+    FIXTURE_AUTHORIZED, FIXTURE_BUDGET, FIXTURE_SEQUENCE_ID, MissionSequenceRunner)
+from .engineering_inventory import (
+    ENGINEERING_ACTION, ENGINEERING_AUTHORIZED, ENGINEERING_BUDGET, ENGINEERING_DEPARTMENT,
+    ENGINEERING_SEQUENCE_ID, ENGINEERING_STEPS, EngineeringInventoryHandler, SourceAllowlist,
+    production_sources)
+from .mission_planner import (
+    PLAN_DEPARTMENT, PLAN_MISSION_ID, PLAN_STATE, consult_plan, production_plan_sources)
+from .cursor_cli_adapter import (
+    CursorCliOfflineHandler, is_cursor_offline_request, privileged_external_agent_request)
 from . import ministral_router
 from . import ministral_chat
 from . import ministral_task_compiler
 from . import task_handoff
 from . import vault_context
+from .capability_graph import build_capability_graph
+from .capability_match import match_request
 from .local_operations import is_complex_mistral_request
 from .task_result_view import build_task_result
 from .authenticated_scope import resolve_authenticated_scope
 from .task_authorization import authorize_task_decision, authorized_decision_records
+from .trading_action_gate import broker_capability_reason, broker_effect_reason
 
 # JARVIS_MINISTRAL_ROUTER_V1 - OFF by default everywhere; flipping ENABLED
 # to true with MODE still SHADOW costs nothing but a background ledger
@@ -292,6 +308,8 @@ def classify(text: str, metadata: dict | None = None) -> str:
         return "COGNITIVE_QUERY"
     if "?" in value or re.search(r"\b(cosa|quali|chi|perché|perche|why|what|today|oggi)\b", value):
         return "QUERY"
+    if is_fixture_inventory_request(value) or is_cursor_offline_request(value):
+        return "TASK_REQUEST"
     return "UNKNOWN"
 
 
@@ -325,6 +343,44 @@ def classify_work_type(text: str, metadata: dict | None = None) -> str:
             r"\b(analizza|analyze|valuta|evaluate|opportunit)\b", value):
         return "routine_summary"
     return _DEFAULT_JARVIS_WORK_TYPE
+
+
+def mission_operators() -> frozenset[str]:
+    """Server-side operators. Message metadata cannot add a name."""
+    raw = os.environ.get("NEXUS_MISSION_OPERATORS", "").strip()
+    if raw:
+        return frozenset(part.strip() for part in raw.split(",") if part.strip())
+    configured = os.environ.get("NEXUS_ADMIN_USER", "admin").strip() or "admin"
+    return frozenset({configured})
+
+
+_server_operator: contextvars.ContextVar[str | None] = contextvars.ContextVar(
+    "nexus_server_operator", default=None)
+
+
+def bind_server_operator(user_id: str):
+    """Record the subject already authenticated by the server, not by the message."""
+    if not isinstance(user_id, str) or not user_id or user_id.strip() != user_id:
+        raise ValueError("server operator is missing")
+    return _server_operator.set(user_id)
+
+
+def reset_server_operator(token) -> None:
+    _server_operator.reset(token)
+
+
+def engineering_operator_trusted(user_id: str) -> bool:
+    """Engineering requires an explicit operator list and the server bind.
+
+    The admin fallback used by the offline fixture is not accepted here.
+    Message metadata cannot satisfy either condition.
+    """
+    raw = os.environ.get("NEXUS_MISSION_OPERATORS", "").strip()
+    if not raw or not isinstance(user_id, str):
+        return False
+    allowed = {part.strip() for part in raw.split(",") if part.strip()}
+    server_user = _server_operator.get()
+    return isinstance(server_user, str) and server_user == user_id and user_id in allowed
 
 
 TELEGRAM_MISTRAL_DIRECT_MODE_V1_SYSTEM_PROMPT = (
@@ -370,6 +426,8 @@ class JarvisService:
         bounded_handler = BoundedLocalTaskHandler(project_root=ROOT)
         for template_id in ministral_task_compiler.TEMPLATES:
             self.orchestrator.register_local_handler(template_id, bounded_handler)
+        self.orchestrator.register_local_handler("jarvis_task", MissionInventoryHandler())
+        self.orchestrator.register_local_handler("cursor_cli_offline", CursorCliOfflineHandler())
         # NEXUS TASK #0009 - cache process-local (stessa disciplina gia'
         # dichiarata per self.conversations): un WORK_PRODUCT_V1 va calcolato
         # una sola volta per task_id, mai ricalcolato/ri-escalato a ogni
@@ -427,9 +485,17 @@ class JarvisService:
         anchored_failure_report_v1 requires the raw input so the hash and
         the deterministic inventory are stored before the model is called.
         """
+        reason = broker_effect_reason(goal, relevant_paths, verifier_feedback)
+        if reason:
+            self._record_trading_block(None, reason, source="delegate_to_ministral")
+            return None
         manifest, action, action_params = ministral_task_compiler.compile_task(
             template_id, goal=goal, relevant_paths=relevant_paths, created_by=created_by,
             conversation_id=conversation_id, verifier_feedback=verifier_feedback)
+        privilege = broker_capability_reason(manifest.get("required_capabilities"))
+        if privilege:
+            self._record_trading_block(None, privilege, source="delegate_to_ministral")
+            return None
         if template_id == "anchored_failure_report_v1":
             if input_bytes is None or not current_head:
                 raise ValueError("anchored_failure_report_v1 requires input_bytes and current_head")
@@ -437,6 +503,45 @@ class JarvisService:
                 action_params, source_name=input_name or relevant_paths[0],
                 raw=input_bytes, current_head=current_head)
         return self.orchestrator.submit(manifest, action=action, action_params=action_params)
+
+    def _record_trading_block(self, message, reason, *, source):
+        message_id = message.get("message_id") if isinstance(message, dict) else None
+        self.ledger.append("TASK_BLOCKED", None, {
+            "code": "TRADING_ACTION_BLOCKED", "message_id": message_id,
+            "reason": reason, "source": source, "executable_job": False,
+        }, actor="jarvis_trading_action_gate")
+
+    def _blocked_trading_response(self, message, *parts, capabilities=None, source):
+        """None when the text may be queued. Otherwise an explicit block and no submit."""
+        reason = broker_effect_reason(*parts) or broker_capability_reason(capabilities)
+        if reason is None:
+            return None
+        self._record_trading_block(message, reason, source=source)
+        return self._response(
+            message, "ERROR",
+            "Richiesta bloccata prima della coda: contiene un effetto broker "
+            "(aprire, chiudere, modificare o autorizzare un'operazione). "
+            f"Motivo: {reason}.",
+            status="BLOCKED",
+            details={"code": "TRADING_ACTION_BLOCKED", "reason": reason,
+                     "source": source, "executable_job": False,
+                     "source_refs": ["jarvis_trading_action_gate"]})
+
+    def _blocked_external_agent_response(self, message, reason):
+        """Privileged wording never becomes an external-agent task."""
+        self.ledger.append("TASK_BLOCKED", None, {
+            "code": "EXTERNAL_AGENT_DENIED", "message_id": message.get("message_id"),
+            "reason": reason, "source": "create_task", "executable_job": False,
+            "external_agent_invoked": False,
+        }, actor="cursor_cli_offline_adapter")
+        return self._response(
+            message, "ERROR",
+            "Richiesta bloccata prima della coda: push, merge, deploy e "
+            f"self-update non autorizzano un agente esterno. Motivo: {reason}.",
+            status="BLOCKED",
+            details={"code": "EXTERNAL_AGENT_DENIED", "reason": reason,
+                     "source": "create_task", "executable_job": False,
+                     "external_agent_invoked": False})
 
     def _response(self, message, response_type, summary, *, details=None, task_id=None,
                   status="COMPLETED", actions=None, confidence="HIGH", generated_by="jarvis_v1"):
@@ -476,6 +581,13 @@ class JarvisService:
         # Slash commands are an explicit user choice and must never be
         # reinterpreted by the probabilistic router.  In particular /help
         # must remain stable regardless of router mode or conversation state.
+        # /mission is matched before that dispatch so a caller-supplied
+        # request_class cannot turn it into a free-text task.
+        if (message.get("text") or "").strip().lower().startswith("/mission"):
+            self.ledger.append("USER_MESSAGE_RECEIVED", None, {
+                "message_id": message["message_id"], "channel": message["channel"],
+                "request_class": "COMMAND"}, actor="jarvis_gateway")
+            return self.mission_control(message)
         if (message.get("text") or "").strip().startswith("/"):
             return self._dispatch_classifier(message)
         # JARVIS_EXECUTIVE_CONVERSATION_V4 (A): a pending TASK_DRAFT
@@ -650,6 +762,15 @@ class JarvisService:
                 created_by=f"jarvis:{message['user_id']}",
                 conversation_id=message["conversation_id"],
                 priority_class="P0_JARVIS_INTERACTIVE", premium_allowed=False)
+            if task_id is None:
+                return self._response(
+                    message, "ERROR",
+                    "Richiesta bloccata prima della coda: contiene un effetto broker. "
+                    "Nessun job eseguibile è stato creato.",
+                    status="BLOCKED",
+                    details={"code": "TRADING_ACTION_BLOCKED", "source": "multi_stage_executor",
+                             "executable_job": False,
+                             "source_refs": ["jarvis_trading_action_gate"]})
             record = self.queue.get(task_id)
             plan = record["multi_stage_execution"]
             task_handoff.write_task_artifacts(self, task_id)
@@ -850,16 +971,18 @@ class JarvisService:
                                 "error": result["error"]}, actor="jarvis_ministral_router")
 
     def _dispatch_via_router_output(self, message, output):
-        """Maps the router's intent to the EXACT SAME canonical method
-        _dispatch_classifier uses - Ministral only ever picks which method
-        and (via referenced_task_id, already validated against live
-        candidates) which task. It does not rewrite message text: the
-        parsing each method still does internally (e.g. STATE_QUERY's own
-        state-word matching, GOAL_TO_TASK's imperative/exploratory split)
-        is untouched, so this conservatively returns None - "not something
-        the deterministic executor can actually act on yet" - rather than
-        force a call that would behave unpredictably. None here always
-        means "fall back to the classifier", never an error."""
+        """Map a router intent onto the same methods the classifier uses.
+
+        A broker effect in the user text or in any router field, including
+        recommended_action, returns before those methods run. No submit.
+        """
+        skill = output.get("skill") if isinstance(output, dict) else None
+        blocked = self._blocked_trading_response(
+            message, message.get("text"), output,
+            capabilities=[skill] if isinstance(skill, str) else None,
+            source="ministral_router")
+        if blocked is not None:
+            return blocked
         intent = output.get("intent")
         text = message.get("text") or ""
         meta = message.setdefault("metadata", {})
@@ -964,6 +1087,11 @@ class JarvisService:
     def create_task(self, message):
         text = (message.get("text") or "").strip()
         attrs = message.get("metadata", {})
+        injected = attrs.get("required_capabilities") if isinstance(attrs, dict) else None
+        blocked = self._blocked_trading_response(
+            message, text, attrs, capabilities=injected, source="create_task")
+        if blocked is not None:
+            return blocked
         # NATURAL_CONVERSATION_V3: bounded per-conversation preferences
         # (set_provider_preference/set_notification_preference) ride along
         # as ordinary metadata/policy_hints on the task this creates - never
@@ -982,6 +1110,13 @@ class JarvisService:
         if attrs.get("second_opinion"): required.append("review")
         task_id = new_task_id()
         work_type = "complex_code" if programming_plan else classify_work_type(text, attrs)
+        inventory = is_fixture_inventory_request(text) and programming_plan is None
+        cursor = (is_cursor_offline_request(text) and programming_plan is None
+                  and not inventory)
+        if cursor and privileged_external_agent_request(text):
+            return self._blocked_external_agent_response(message, "PRIVILEGED_OPERATION")
+        if inventory or cursor:
+            work_type = "routine_summary"
         premium_allowed = work_type in ("scientific_research", "complex_code")
         if prefs.get("premium_allowed") is False:
             premium_allowed = False
@@ -989,13 +1124,14 @@ class JarvisService:
         code_risk = "HIGH" if work_type == "complex_code" else "NONE"
         manifest = {
             "task_id": task_id, "title": text[:120] or "Jarvis task", "objective": text,
-            "task_type": "CODE" if programming_plan else "RESEARCH", "work_type": work_type,
+            "task_type": "CODE" if programming_plan else ("DOCUMENTATION" if inventory or cursor else "RESEARCH"), "work_type": work_type,
             "priority": message.get("priority", "NORMAL"),
             "risk_level": "A1", "scientific_risk": scientific_risk, "code_risk": code_risk,
             "financial_risk": "NONE", "required_capabilities": required,
             "deterministic_tools_available": False,
-            "repo_scope": "task-scoped repository work" if programming_plan else "read-only analysis",
-            "files_allowed": (programming_plan or {}).get("capability_scope", {}).get("allowed_paths", []),
+            "repo_scope": ("task-scoped repository work" if programming_plan
+                           else "none" if inventory or cursor else "read-only analysis"),
+            "files_allowed": [] if inventory or cursor else (programming_plan or {}).get("capability_scope", {}).get("allowed_paths", []),
             "files_forbidden": ["MQL5/**", "server/research_scripts/**", ".env", "**/.env", "**/*secret*"],
             "dependencies": attrs.get("dependencies", []), "blockers": [],
             "expected_artifacts": ["RESULT_PACKET_V1"],
@@ -1008,7 +1144,8 @@ class JarvisService:
             "created_by": f"jarvis:{message['user_id']}",
             "created_at": now_iso(), "tenant_id": TENANT_ID, "account_scope_id": None,
         }
-        action = "conversational_programming" if programming_plan else "jarvis_task"
+        action = ("conversational_programming" if programming_plan
+                  else "cursor_cli_offline" if cursor else "jarvis_task")
         action_params = {"request_class": "TASK_REQUEST",
                          "source_message_id": message["message_id"],
                          "conversation_id": message["conversation_id"]}
@@ -1022,8 +1159,35 @@ class JarvisService:
             policy_hints["notification_mode"] = prefs["notification_mode"]
         if policy_hints:
             action_params["policy_hints"] = policy_hints
-        self.orchestrator.submit(manifest, dependencies=manifest["dependencies"], action=action,
-                                 action_params=action_params)
+        if inventory:
+            action_params["mission"] = "fixture_inventory"
+            action_params["repo_access"] = False
+            action_params["allowed_capability"] = "summaries"
+            action_params.pop("source_message_id", None)
+        if cursor:
+            action_params["mission"] = "cursor_cli_offline"
+            action_params["repo_access"] = False
+            action_params["allowed_capability"] = "cursor_plan_readonly"
+            action_params["external_agent"] = "cursor_cli_offline"
+            action_params["external_agent_authorized"] = True
+            action_params["task_approval_is_agent_grant"] = False
+            action_params["agent_invocation_policy"] = "offline_fake_only"
+            action_params.pop("source_message_id", None)
+        privilege = broker_capability_reason(required)
+        if privilege:
+            return self._blocked_trading_response(
+                message, capabilities=required, source="create_task")
+        if inventory or cursor:
+            scope_name = "fixture_inventory" if inventory else "cursor_cli_offline"
+            scope = (f"{TENANT_ID}:{message['conversation_id']}:"
+                     f"jarvis:{message['user_id']}:{scope_name}")
+            key = hashlib.sha256(" ".join(text.lower().split()).encode("utf-8")).hexdigest()
+            task_id, _created = self.orchestrator.submit_idempotent(
+                manifest, idempotency_scope=scope, idempotency_key=key,
+                action=action, action_params=action_params)
+        else:
+            self.orchestrator.submit(manifest, dependencies=manifest["dependencies"], action=action,
+                                     action_params=action_params)
         if programming_plan and programming_plan["approval_required"] == "EXPLICIT_USER_APPROVAL":
             self.queue.transition(task_id, "WAITING_APPROVAL")
             self.ledger.append("APPROVAL_REQUIRED", task_id,
@@ -1242,6 +1406,9 @@ class JarvisService:
             record = self.queue.get(task_id)
         except KeyError:
             return self._response(message, "ERROR", "Task not found.", task_id=task_id, status="UNKNOWN")
+        refused = self._engineering_read_guard(message, record)
+        if refused is not None:
+            return refused
         page = max(0, int(message.get("metadata", {}).get("lifecycle_page") or 0))
         page_size = 6
         events = self._task_details(record, technical=True).get("lifecycle") or []
@@ -1327,6 +1494,9 @@ class JarvisService:
             return self._response(message, "ERROR", "No task context available.", status="UNKNOWN")
         try: record = self.queue.get(task_id)
         except KeyError: return self._response(message, "ERROR", "Task not found.", task_id=task_id, status="UNKNOWN")
+        refused = self._engineering_read_guard(message, record)
+        if refused is not None:
+            return refused
         self.ledger.append("TASK_STATUS_REQUESTED", task_id, {"message_id": message["message_id"]}, actor="jarvis_service")
         # NEXUS_LOCAL_TASK_LEDGER_V1: lazily (re)render the handoff artifact
         # set the first (and every later) time a terminal task's details are
@@ -1362,6 +1532,9 @@ class JarvisService:
         except KeyError:
             return self._response(message, "ERROR", f"Task {task_id} non trovata.",
                                   task_id=task_id, status="RESULT_UNAVAILABLE", confidence="HIGH")
+        refused = self._engineering_read_guard(message, record)
+        if refused is not None:
+            return refused
         result = build_task_result(self.queue, record)
         # Result retrieval is a read-only specialization of task status.  Reuse
         # the canonical event instead of widening the event contract solely for
@@ -1420,6 +1593,8 @@ class JarvisService:
             return self._response(message, "ANSWER",
                 "Contesto conversazionale azzerato. Task, risultati e Ledger sono invariati.",
                 details={"view": "CONVERSATION_RESET", "canonical_state_preserved": True})
+        if value == "/mission" or value.startswith("/mission "):
+            return self.mission_control(message)
         if value in ("/start", "/help") or re.search(r"\b(help|aiuto)\b", value):
             return self._response(message, "ANSWER",
                 "Sono Jarvis. Posso creare task, mostrarne stato e dettagli, annullare task non in esecuzione, "
@@ -1430,7 +1605,7 @@ class JarvisService:
                 details={"commands": ["/start", "/help", "/status", "/tasks", "/approvals", "/agents",
                                       "/task", "/handoff", "/revenue", "/leads", "/drafts", "/followups",
                                       "/ventures", "/agency", "/mistral", "/mistral_status", "/new", "/jarvis",
-                                      "/reset"]})
+                                      "/reset", "/mission"]})
         if value == "/revenue":
             if not self.operations_projection:
                 return self._response(message, "ANSWER", "Revenue operations non configurate.", status="UNKNOWN")
@@ -1529,6 +1704,406 @@ class JarvisService:
             return self._agency_status(message)
         return self._response(message, "ANSWER", "Comando non riconosciuto. Scrivi /help per le opzioni disponibili.",
                               status="PARTIAL", confidence="MEDIUM")
+
+    def _plan_root(self) -> Path:
+        return self.conversation_store.path.parent / "engineering_mission_plan"
+
+    def _plan_sources(self):
+        configured = getattr(self, "_mission_plan_sources", None)
+        if configured is None:
+            return production_plan_sources()
+        return configured
+
+    def _mission_plan(self, message, scope, parts) -> dict:
+        if not engineering_operator_trusted(scope.user_id):
+            return self._mission_reject(message, "UNAUTHORIZED")
+        requirement_id = None
+        if len(parts) == 3:
+            token = parts[2].upper()
+            if not re.fullmatch(r"NEW-\d{2}", token):
+                return self._plan_stop(message, "MISSION_REJECTED")
+            requirement_id = token
+        elif len(parts) != 2:
+            return self._plan_stop(message, "MISSION_REJECTED")
+        result = consult_plan(
+            self._plan_root(), self._plan_sources(), self.ledger, requirement_id)
+        if result["status"] != "READY":
+            return self._plan_stop(message, result["code"])
+        plan = result["plan"]
+        proposals = [{
+            "requirement_id": item["requirement_id"],
+            "title": item["title"],
+            "evidence_group": item["evidence_group"],
+            "evidence_group_label": item["evidence_group_label"],
+            "state": item["state"],
+            "executable": False,
+            "code_writing_task": item["code_writing_task"],
+            "dependency_status": item["dependency_status"],
+        } for item in plan["proposals"]]
+        details = {
+            "view": "MISSION_PLAN",
+            "mission": PLAN_MISSION_ID,
+            "provenance": "deterministic_readonly",
+            "repository_analysis": False,
+            "department": PLAN_DEPARTMENT,
+            "state": PLAN_STATE,
+            "executable": False,
+            "execution_budget": 0,
+            "executions_used": 0,
+            "tests_ran": False,
+            "verification": "NOT_VERIFIED",
+            "manifest_sha256": result["manifest_sha256"],
+            "master_sha256": plan["sources"]["master"]["sha256"],
+            "inventory_sha256": plan["sources"]["inventory_report"]["sha256"],
+            "proposals": proposals,
+            "filesystem_isolation": plan["filesystem_isolation"],
+            "executed_this_request": result["executed"],
+            "code": result["code"],
+        }
+        if result["proposal"] is not None:
+            details["proposal"] = result["proposal"]
+        summary = (
+            f"Piano Engineering {PLAN_MISSION_ID}: {len(proposals)} proposte in {PLAN_STATE}. "
+            "Nessuna task è autorizzata."
+        )
+        return self._response(
+            message, "TASK_STATUS", summary, status=PLAN_STATE, confidence="HIGH", details=details)
+
+    def _plan_stop(self, message, code: str) -> dict:
+        self.ledger.append("TASK_BLOCKED", None, {
+            "code": code, "source": "mission_plan", "executable_job": False,
+            "mission_id": PLAN_MISSION_ID,
+        }, actor="mission_plan_readonly")
+        return self._response(
+            message, "ERROR", "Piano non prodotto.", status="REJECTED", confidence="HIGH",
+            details={
+                "view": "MISSION_PLAN", "code": code, "provenance": "deterministic_readonly",
+                "repository_analysis": False, "department": PLAN_DEPARTMENT,
+                "executable": False, "state": PLAN_STATE, "tests_ran": False,
+            })
+
+    def _engineering_root(self) -> Path:
+        return self.conversation_store.path.parent / "engineering_inventory_readonly"
+
+    def _engineering_runner(self) -> MissionSequenceRunner:
+        runner = getattr(self, "_engineering_sequence_runner", None)
+        if runner is None:
+            root = self._engineering_root()
+            root.mkdir(parents=True, exist_ok=True)
+            allowlist = getattr(self, "_engineering_allowlist", None)
+            if not isinstance(allowlist, SourceAllowlist):
+                allowlist = SourceAllowlist(production_sources())
+            handler = EngineeringInventoryHandler(
+                allowed_root=root, allowlist=allowlist, ledger=self.ledger)
+            runner = MissionSequenceRunner(
+                self.orchestrator, root / "engineering_sequence.json",
+                allowed_root=root, handler=handler, action=ENGINEERING_ACTION,
+                steps=ENGINEERING_STEPS)
+            runner.register()
+            self._engineering_sequence_runner = runner
+        return runner
+
+    def _engineering_read_guard(self, message, record):
+        if (record or {}).get("action") != ENGINEERING_ACTION:
+            return None
+        try:
+            scope = resolve_authenticated_scope(str(message.get("user_id") or ""))
+        except PermissionError:
+            return self._mission_reject(message, "UNAUTHORIZED")
+        if not engineering_operator_trusted(scope.user_id):
+            return self._mission_reject(message, "UNAUTHORIZED")
+        return None
+
+    def _engineering_mission(self, message, scope) -> dict:
+        if not engineering_operator_trusted(scope.user_id):
+            return self._mission_reject(message, "UNAUTHORIZED")
+        runner = self._engineering_runner()
+        try:
+            state, _created = runner.submit_sequence(
+                ENGINEERING_SEQUENCE_ID, authorized=ENGINEERING_AUTHORIZED,
+                execution_budget=ENGINEERING_BUDGET)
+        except ValueError:
+            return self._mission_reject(message, "MISSION_REJECTED")
+        if not state.get("stop_reason"):
+            state = runner.pump()
+            executed = True
+        else:
+            executed = False
+        return self._engineering_response(message, state, executed=executed)
+
+    def _engineering_repository_analysis(self, state) -> bool:
+        step = (state.get("steps") or {}).get("A") or {}
+        task_id = step.get("task_id")
+        if not task_id:
+            return False
+        try:
+            record = self.queue.get(task_id)
+        except KeyError:
+            return False
+        if record["state"] != "COMPLETED":
+            return False
+        path = self._engineering_root() / "engineering_work.json"
+        if not path.is_file():
+            return False
+        try:
+            work = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            return False
+        sources = work.get("sources") if isinstance(work, dict) else None
+        return any(isinstance(item, dict) and item.get("status") == "HASHED" for item in sources or [])
+
+    def _engineering_response(self, message, state, *, focus=None, executed=True) -> dict:
+        steps = []
+        approvals = []
+        errors = []
+        for key, step in state["steps"].items():
+            task_id = step.get("task_id")
+            record = None
+            if task_id:
+                try:
+                    record = self.queue.get(task_id)
+                except KeyError:
+                    record = None
+            current = record["state"] if record else "NOT_CREATED"
+            packet = (record or {}).get("result_packet") or {}
+            decoded = ministral_task_compiler.decode_bounded_output(packet.get("artifacts_created"))
+            summary = (decoded or {}).get("summary")
+            if current == "WAITING_APPROVAL":
+                approvals.append(task_id)
+            if current not in {"COMPLETED", "NOT_CREATED", "QUEUED", "WAITING_DEPENDENCY"}:
+                errors.append({"step": key, "task_id": task_id, "state": current,
+                               "error": (record or {}).get("dispatch_last_error")})
+            steps.append({
+                "step": key, "role": step["role"], "task_id": task_id, "state": current,
+                "authorized": step["authorized"], "summary": summary,
+                "provenance": "deterministic_readonly" if summary else None,
+            })
+        focus_id = focus or next((item["task_id"] for item in reversed(steps) if item["task_id"]), None)
+        if focus_id:
+            self.conversation_store.update(
+                message["conversation_id"], last_task_id=focus_id,
+                user_id=str(message["user_id"]))
+        completed = [item["step"] for item in steps if item["state"] == "COMPLETED"]
+        pending = [item["step"] for item in steps if item["state"] != "COMPLETED"]
+        stop = state.get("stop_reason")
+        status = "COMPLETED" if stop == "COMPLETED" else (stop or "QUEUED")
+        analyzed = self._engineering_repository_analysis(state)
+        details = {
+            "view": "MISSION_SEQUENCE",
+            "mission": ENGINEERING_SEQUENCE_ID,
+            "sequence_id": state["sequence_id"],
+            "provenance": "deterministic_readonly",
+            "repository_analysis": analyzed,
+            "department": ENGINEERING_DEPARTMENT,
+            "steps": steps,
+            "completed_steps": completed,
+            "pending_steps": pending,
+            "execution_budget": state["execution_budget"],
+            "executions_used": state["executions_used"],
+            "approvals_required": approvals,
+            "errors": errors,
+            "stop_reason": stop,
+            "tests_ran": False,
+            "verification": "NOT_VERIFIED",
+            "executed_this_request": executed,
+        }
+        summary = (
+            f"Inventario Engineering {state['sequence_id']}: {status}. "
+            "Le fonti ammesse sono state lette in sola lettura. "
+            "Nessun requisito è dichiarato implementato. verification=NOT_VERIFIED."
+        )
+        return self._response(
+            message, "TASK_STATUS", summary, task_id=focus_id, status=status,
+            confidence="HIGH", details=details)
+
+    def _mission_runner(self) -> MissionSequenceRunner:
+        runner = getattr(self, "_mission_sequence_runner", None)
+        if runner is None:
+            root = self.conversation_store.path.parent / "mission_sequence_offline"
+            root.mkdir(parents=True, exist_ok=True)
+            runner = MissionSequenceRunner(
+                self.orchestrator, root / "sequence.json", allowed_root=root)
+            runner.register()
+            self._mission_sequence_runner = runner
+        return runner
+
+    def mission_control(self, message: dict) -> dict:
+        """Explicit /mission command. Free text and metadata do not grant it."""
+        text = (message.get("text") or "").strip()
+        parts = text.split()
+        if (broker_effect_reason(text) or privileged_external_agent_request(text)
+                or len(parts) < 2 or parts[0].lower() != "/mission"):
+            return self._mission_reject(message, "MISSION_REJECTED")
+        verb = parts[1].lower()
+        try:
+            scope = resolve_authenticated_scope(str(message.get("user_id") or ""))
+        except PermissionError:
+            return self._mission_reject(message, "UNAUTHORIZED")
+        if scope.user_id not in mission_operators():
+            return self._mission_reject(message, "UNAUTHORIZED")
+        if verb == "status":
+            if len(parts) > 3:
+                return self._mission_reject(message, "MISSION_REJECTED")
+            task_id = parts[2] if len(parts) == 3 else None
+            return self._mission_status(message, task_id)
+        if verb == "engineering" and len(parts) == 2:
+            return self._engineering_mission(message, scope)
+        if verb == "plan":
+            return self._mission_plan(message, scope, parts)
+        if verb == "capabilities":
+            return self._mission_capabilities(message, scope, parts)
+        if verb == "run":
+            from jarvis_v1.plan_execution import PlanExecution
+            return PlanExecution(self).command(message, scope, parts)
+        if verb != "fixture" or len(parts) != 2:
+            return self._mission_reject(message, "UNKNOWN_SEQUENCE")
+        runner = self._mission_runner()
+        try:
+            state, _created = runner.submit_sequence(
+                FIXTURE_SEQUENCE_ID, authorized=FIXTURE_AUTHORIZED,
+                execution_budget=FIXTURE_BUDGET)
+        except ValueError:
+            return self._mission_reject(message, "MISSION_REJECTED")
+        if not state.get("stop_reason"):
+            state = runner.pump()
+            executed = True
+        else:
+            executed = False
+        return self._mission_response(message, state, executed=executed)
+
+    def _mission_capabilities(self, message, scope, parts) -> dict:
+        """Read-only recommendation. It does not queue, approve, or execute."""
+        if not engineering_operator_trusted(scope.user_id):
+            return self._mission_reject(message, "UNAUTHORIZED")
+        if len(parts) != 3:
+            return self._mission_reject(message, "MISSION_REJECTED")
+        result = match_request(build_capability_graph(ROOT), parts[2])
+        status = "UNKNOWN" if result["status"] == "UNKNOWN" else "COMPLETED"
+        summary = (
+            f"Per {parts[2]} lo stato è {result['status']}. "
+            "Nessuna capacità selezionata è stata eseguita."
+        )
+        return self._response(
+            message, "TASK_STATUS", summary, status=status, confidence="HIGH", details={
+                "view": "CAPABILITY_GRAPH",
+                "provenance": "registry_derived",
+                "repository_analysis": False,
+                "department": None,
+                "executable": False,
+                "execution_budget": 0,
+                "executions_used": 0,
+                "tests_ran": False,
+                "activity_executed": False,
+                "match": result,
+            })
+
+    def _mission_reject(self, message, code: str) -> dict:
+        self.ledger.append("TASK_BLOCKED", None, {
+            "code": code, "source": "mission_control", "executable_job": False,
+        }, actor="mission_sequence_runner")
+        return self._response(
+            message, "ERROR", "Sequenza non avviata.", status="REJECTED",
+            confidence="HIGH", details={
+                "view": "MISSION_SEQUENCE", "code": code, "provenance": "offline_fake",
+                "repository_analysis": False, "department": None,
+            })
+
+    def _mission_status(self, message, task_id: str | None) -> dict:
+        engineering_path = self._engineering_root() / "engineering_sequence.json"
+        if task_id and engineering_path.is_file():
+            state = self._engineering_runner()._load()
+            known = [step["task_id"] for step in (state or {}).get("steps", {}).values() if step.get("task_id")]
+            if task_id in known:
+                try:
+                    scope = resolve_authenticated_scope(str(message.get("user_id") or ""))
+                except PermissionError:
+                    return self._mission_reject(message, "UNAUTHORIZED")
+                if not engineering_operator_trusted(scope.user_id):
+                    return self._mission_reject(message, "UNAUTHORIZED")
+                self.ledger.append("TASK_STATUS_REQUESTED", task_id, {
+                    "message_id": message["message_id"], "view": "MISSION_SEQUENCE",
+                    "mission_id": ENGINEERING_SEQUENCE_ID,
+                }, actor="jarvis_service")
+                return self._engineering_response(message, state, focus=task_id, executed=False)
+        runner = self._mission_runner()
+        state = runner._load()
+        if state is None:
+            return self._response(
+                message, "TASK_STATUS", "Nessuna sequenza fixture è stata avviata.",
+                status="NOT_STARTED", confidence="HIGH", details={
+                    "view": "MISSION_SEQUENCE", "provenance": "offline_fake",
+                    "repository_analysis": False, "department": None, "steps": [],
+                })
+        known = [step["task_id"] for step in state["steps"].values() if step.get("task_id")]
+        if task_id and task_id not in known:
+            return self._mission_reject(message, "MISSION_REJECTED")
+        if task_id:
+            self.ledger.append("TASK_STATUS_REQUESTED", task_id, {
+                "message_id": message["message_id"], "view": "MISSION_SEQUENCE",
+            }, actor="jarvis_service")
+        return self._mission_response(message, state, focus=task_id, executed=False)
+
+    def _mission_response(self, message, state, *, focus=None, executed=True) -> dict:
+        steps = []
+        approvals = []
+        errors = []
+        for key, step in state["steps"].items():
+            task_id = step.get("task_id")
+            record = None
+            if task_id:
+                try:
+                    record = self.queue.get(task_id)
+                except KeyError:
+                    record = None
+            current = record["state"] if record else "NOT_CREATED"
+            packet = (record or {}).get("result_packet") or {}
+            decoded = ministral_task_compiler.decode_bounded_output(
+                packet.get("artifacts_created"))
+            summary = (decoded or {}).get("summary")
+            if current == "WAITING_APPROVAL":
+                approvals.append(task_id)
+            if current not in {"COMPLETED", "NOT_CREATED", "QUEUED", "WAITING_DEPENDENCY"}:
+                errors.append({"step": key, "task_id": task_id, "state": current,
+                               "error": (record or {}).get("dispatch_last_error")})
+            steps.append({
+                "step": key, "role": step["role"], "task_id": task_id, "state": current,
+                "authorized": step["authorized"], "summary": summary,
+                "provenance": "offline_fake" if summary else None,
+            })
+        focus_id = focus or next((item["task_id"] for item in steps if item["task_id"]), None)
+        if focus_id:
+            self.conversation_store.update(
+                message["conversation_id"], last_task_id=focus_id,
+                user_id=str(message["user_id"]))
+        completed = [item["step"] for item in steps if item["state"] == "COMPLETED"]
+        pending = [item["step"] for item in steps if item["state"] != "COMPLETED"]
+        stop = state.get("stop_reason")
+        status = "COMPLETED" if stop == "COMPLETED" else (stop or "QUEUED")
+        details = {
+            "view": "MISSION_SEQUENCE",
+            "mission": FIXTURE_SEQUENCE_ID,
+            "sequence_id": state["sequence_id"],
+            "provenance": "offline_fake",
+            "repository_analysis": False,
+            "department": None,
+            "steps": steps,
+            "completed_steps": completed,
+            "pending_steps": pending,
+            "execution_budget": state["execution_budget"],
+            "executions_used": state["executions_used"],
+            "approvals_required": approvals,
+            "errors": errors,
+            "stop_reason": stop,
+            "tests_ran": False,
+            "executed_this_request": executed,
+        }
+        summary = (
+            f"Sequenza fixture {state['sequence_id']}: {status}. "
+            "Risultato sintetico offline, non è un'analisi del repository."
+        )
+        return self._response(
+            message, "TASK_STATUS", summary, task_id=focus_id, status=status,
+            confidence="HIGH", details=details)
 
     # NEXUS_EXECUTIVE_STATE_AND_JARVIS_CONVERSATION_V1 ------------------------
     _EXECUTIVE_WEAK_CLASSES = {"QUERY", "UNKNOWN", "FOLLOW_UP", "STATE_QUERY"}

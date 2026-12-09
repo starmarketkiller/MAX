@@ -22,6 +22,8 @@ from datetime import datetime, timezone
 from business_units.ai_fashion_agency.skills import verify_agency_output
 from jarvis_v1.ministral_task_compiler import encode_bounded_output
 from jarvis_v1.authenticated_scope import canonical_tenant_id
+from jarvis_v1.trading_action_gate import (
+    TradingActionBlocked, broker_capability_reason, broker_effect_reason)
 
 WORKFLOW_ID = "jarvis.fashion.handoff.v1"
 ACTION = "nexus_fashion_handoff_workflow"
@@ -229,6 +231,14 @@ class FloorWorkflowCoordinator:
 
     def submit(self, *, objective, context, created_by, tenant_id=None,
                idempotency_key=None):
+        capabilities = ["json_structured_output", "artifact_field_extraction"]
+        reason = broker_effect_reason(objective, context) or broker_capability_reason(capabilities)
+        if reason:
+            self.orchestrator.ledger.append("TASK_BLOCKED", None, {
+                "code": "TRADING_ACTION_BLOCKED", "reason": reason,
+                "source": "floor_workflow", "executable_job": False,
+            }, actor="jarvis_trading_action_gate")
+            raise TradingActionBlocked(reason)
         tenant_id = tenant_id or canonical_tenant_id()
         manifest = {
             "task_id": f"TASK_{uuid.uuid4().hex[:12].upper()}",
@@ -237,7 +247,7 @@ class FloorWorkflowCoordinator:
             "task_type": "MAINTENANCE", "work_type": "business_analysis",
             "priority": "NORMAL", "risk_level": "A1", "scientific_risk": "NONE",
             "code_risk": "NONE", "financial_risk": "NONE",
-            "required_capabilities": ["json_structured_output", "artifact_field_extraction"],
+            "required_capabilities": capabilities,
             "deterministic_tools_available": False, "repo_scope": "NONE",
             "files_allowed": [], "files_forbidden": ["**/*", ".env"],
             "dependencies": [], "blockers": [], "expected_artifacts": ["RESULT_PACKET_V1"],

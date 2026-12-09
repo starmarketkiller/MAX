@@ -61,7 +61,7 @@ import strategy_census_read_model
 import research_control_plane
 import research_intelligence_read_model
 from jarvis_v1.gateway import JarvisGateway
-from jarvis_v1.service import JarvisService
+from jarvis_v1.service import JarvisService, bind_server_operator, reset_server_operator
 from orchestrator_v1.core.dispatcher import DurableQueueDispatcher
 from orchestrator_v1.core.provider_connector import (ProviderAdapterV1, ProviderConnectorV1,
                                                       ProviderResult)
@@ -89,6 +89,7 @@ from executive_v1.snapshots import SnapshotStore
 from executive_v1.priority import INTERACTIVE_GATE as EXECUTIVE_INTERACTIVE_GATE
 from jarvis_v1.ministral_chat import gateway_status as ministral_gateway_status
 from jarvis_v1.floor_workflow import project_trace
+from jarvis_v1.trading_action_gate import TradingActionBlocked
 from jarvis_v1.authenticated_scope import EndpointRateLimiter, resolve_authenticated_scope
 from jarvis_v1.task_authorization import (
     authorize_task_access, authorized_decision_records,
@@ -1998,9 +1999,15 @@ async def jarvis_message(request: Request, user: str = Depends(require_mutation)
     body["user_id"] = user
     body["channel"] = body.get("channel") or "WEB"
     try:
+        token = bind_server_operator(user)
+    except ValueError as exc:
+        raise HTTPException(status_code=401, detail=str(exc)[:200])
+    try:
         return JARVIS_GATEWAY.handle(body)
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)[:500])
+    finally:
+        reset_server_operator(token)
 
 
 @app.get("/api/jarvis/tasks/{task_id}")
@@ -2058,6 +2065,12 @@ async def jarvis_floor_workflow_launch(
         return task_id, created, JARVIS_SERVICE.queue.get(task_id)
     try:
         task_id, created, record = await run_in_threadpool(_submit_floor_workflow)
+    except TradingActionBlocked as exc:
+        raise HTTPException(status_code=403, detail={
+            "code": "TRADING_ACTION_BLOCKED",
+            "reason": exc.reason,
+            "executable_job": False,
+        })
     except AssertionError as exc:
         raise HTTPException(status_code=409, detail={"code": "IDEMPOTENCY_CONFLICT",
                                                       "message": str(exc)[:200]})

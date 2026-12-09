@@ -157,8 +157,15 @@ class Orchestrator:
         start = now_iso()
         action = record["action"]
         params = record["action_params"]
-        self.ledger.append("TOOL_USED", task_id, {"tool": action, "params_keys": list(params)})
+        tool_payload = {"tool": action, "params_keys": list(params)}
+        if action == "consult_mission_plan":
+            tool_payload["provenance"] = "local_deterministic"
+        self.ledger.append("TOOL_USED", task_id, tool_payload)
         result = deterministic_worker.execute(action, params)
+
+        if action == "consult_mission_plan" and result.get("files_changed"):
+            result["success"] = False
+            result["errors"] = list(result["errors"]) + ["WRITE_FORBIDDEN"]
 
         if result["files_read"]:
             self.ledger.append("FILE_READ", task_id, {"files": result["files_read"]})
@@ -206,8 +213,14 @@ class Orchestrator:
                 commit=None, push_status="NOT_APPLICABLE", decision="COMPLETED",
                 confidence="HIGH", limitations=[], unresolved_issues=[],
                 suggested_next_tasks=[], escalation_needed=False)
-            self.queue.transition(task_id, "COMPLETED", result_packet=packet)
+            updates = {"result_packet": packet}
+            if action == "consult_mission_plan":
+                updates["plan_result"] = result.get("output")
+            self.queue.transition(task_id, "COMPLETED", **updates)
             return self.queue.get(task_id)
+
+        if action == "consult_mission_plan":
+            return self._stop_plan_consult(task_id, start, result)
 
         # FAIL -> classificazione (TOOLING/ENVIRONMENT tipicamente, per un'azione
         # deterministica un "fallimento di logica del modello" non si applica)
@@ -216,6 +229,28 @@ class Orchestrator:
                           "classification": classification})
         target = retry_escalation.decide_escalation_target(classification, record["manifest"])
         return self._escalate(task_id, record, target, classification, result["errors"])
+
+    def _stop_plan_consult(self, task_id, start, result):
+        """A failed plan read stops. It does not escalate to a model."""
+        errors = [str(item) for item in result.get("errors") or ["STOP"]]
+        self.ledger.append("TASK_BLOCKED", task_id, {
+            "action": "consult_mission_plan",
+            "code": errors[0],
+            "provenance": "local_deterministic",
+            "premium_fallback": False,
+        })
+        packet = build_result_packet(
+            task_id=task_id, executor="deterministic_worker", start_time=start,
+            end_time=now_iso(), files_read=result.get("files_read") or [],
+            files_changed=[], tools_or_commands=result.get("tools_or_commands") or [],
+            artifacts_created=[], tests_ran=False, tests_passed=0, tests_failed=0,
+            verifier_ran=True, verifier_passed=False, verifier_errors=errors,
+            commit=None, push_status="NOT_APPLICABLE", decision="STOP",
+            confidence="HIGH", limitations=["plan read stopped before completion"],
+            unresolved_issues=errors, suggested_next_tasks=[], escalation_needed=False)
+        self.queue.transition(task_id, "BLOCKED", result_packet=packet,
+                              plan_result=result.get("output"))
+        return self.queue.get(task_id)
 
     # ---- TIER 1/2 (locale via Ministral) ------------------------------
     def _run_local(self, task_id, record, decision, _attempt=1):
@@ -251,38 +286,50 @@ class Orchestrator:
                                   ["authorized local bridge unavailable"])
 
         start = now_iso()
-        try:
-            prompt = handler.build_prompt(record)
-        except Exception as exc:
-            if type(exc).__name__ != "SnapshotMismatch":
-                raise
-            detail = str(exc)
-            self.ledger.append("TASK_FAILED", task_id, {
-                "reason": "SNAPSHOT_MISMATCH", "detail": detail})
-            self.queue.transition(task_id, "FAILED", dispatch_last_error=detail)
-            return self.queue.get(task_id)
-        configured_model = decision.agent["model_or_runtime"].split(" ")[0]
-        model, model_error = ollama_worker.resolve_model(configured_model)
-        if model_error:
-            self.ledger.append("TASK_FAILED", task_id, {
-                "reason": "LOCAL_MODEL_OVERRIDE_REJECTED",
-                "configured_model": configured_model, "detail": model_error})
-            self.queue.transition(task_id, "FAILED", dispatch_last_error=model_error)
-            return self.queue.get(task_id)
-        call_kwargs = {"model": model}
-        # A named probe model must not unload the other residents of the daemon.
-        if model != configured_model:
-            call_kwargs["ensure_single_resident"] = False
-        # Additive opt-in: legacy handlers and their test doubles retain the
-        # exact two-argument call contract.
-        wants_json = getattr(handler, "wants_json_mode", None)
-        if callable(wants_json) and wants_json(record):
-            call_kwargs["json_mode"] = True
-        elif bool(getattr(handler, "json_mode", False)):
-            call_kwargs["json_mode"] = True
-        call = ollama_worker.call_local_model(prompt, **call_kwargs)
-        self.ledger.append("TOOL_USED", task_id, {"tool": "ollama_local_model",
-                          "model": call["model"], "wall_seconds": call.get("wall_seconds")})
+        # Opt-in for one offline executor. Handlers without this attribute
+        # keep the Ollama call below. This is not a second router or queue.
+        offline_executor = getattr(handler, "offline_executor", None)
+        if offline_executor is not None:
+            call = offline_executor.execute(record)
+            if not call.get("ledger_written"):
+                self.ledger.append("TOOL_USED", task_id, {
+                    "tool": "cursor_cli_offline", "task_id": task_id,
+                    "outcome": call.get("outcome") or "unavailable",
+                    "provenance": "offline_fake"})
+        else:
+            try:
+                prompt = handler.build_prompt(record)
+            except Exception as exc:
+                if type(exc).__name__ != "SnapshotMismatch":
+                    raise
+                detail = str(exc)
+                self.ledger.append("TASK_FAILED", task_id, {
+                    "reason": "SNAPSHOT_MISMATCH", "detail": detail})
+                self.queue.transition(task_id, "FAILED", dispatch_last_error=detail)
+                return self.queue.get(task_id)
+            configured_model = decision.agent["model_or_runtime"].split(" ")[0]
+            model, model_error = ollama_worker.resolve_model(configured_model)
+            if model_error:
+                self.ledger.append("TASK_FAILED", task_id, {
+                    "reason": "LOCAL_MODEL_OVERRIDE_REJECTED",
+                    "configured_model": configured_model, "detail": model_error})
+                self.queue.transition(task_id, "FAILED", dispatch_last_error=model_error)
+                return self.queue.get(task_id)
+            call_kwargs = {"model": model}
+            # A named probe model must not unload the other residents of the daemon.
+            if model != configured_model:
+                call_kwargs["ensure_single_resident"] = False
+            # Additive opt-in: legacy handlers and their test doubles retain the
+            # exact two-argument call contract.
+            wants_json = getattr(handler, "wants_json_mode", None)
+            if callable(wants_json) and wants_json(record):
+                call_kwargs["json_mode"] = True
+            elif bool(getattr(handler, "json_mode", False)):
+                call_kwargs["json_mode"] = True
+            call = ollama_worker.call_local_model(prompt, **call_kwargs)
+            self.ledger.append("TOOL_USED", task_id, {"tool": "ollama_local_model",
+                              "model": call["model"], "wall_seconds": call.get("wall_seconds")})
+        tool_label = call.get("tool_label") or ("ollama:" + str(call.get("model") or "local"))
 
         if not call["success"]:
             errors = [call["error"]]
@@ -307,7 +354,7 @@ class Orchestrator:
                     packet = build_result_packet(
                         task_id=task_id, executor=decision.executor, start_time=start,
                         end_time=now_iso(), files_read=[], files_changed=[],
-                        tools_or_commands=["ollama:" + call["model"]],
+                        tools_or_commands=[tool_label],
                         artifacts_created=apply_result.artifacts_created,
                         tests_ran=True, tests_passed=1, tests_failed=0, verifier_ran=True,
                         verifier_passed=True, verifier_errors=[], commit=None,
@@ -330,7 +377,7 @@ class Orchestrator:
                     packet = build_result_packet(
                         task_id=task_id, executor=decision.executor, start_time=start,
                         end_time=now_iso(), files_read=[], files_changed=[],
-                        tools_or_commands=["ollama:" + call["model"]],
+                        tools_or_commands=[tool_label],
                         artifacts_created=apply_result.artifacts_created,
                         tests_ran=True, tests_passed=1, tests_failed=0, verifier_ran=True,
                         verifier_passed=True, verifier_errors=[], commit=None,
@@ -361,7 +408,7 @@ class Orchestrator:
                 packet = build_result_packet(
                     task_id=task_id, executor=decision.executor, start_time=start,
                     end_time=now_iso(), files_read=[], files_changed=apply_result.files_changed,
-                    tools_or_commands=["ollama:" + call["model"]],
+                    tools_or_commands=[tool_label],
                     artifacts_created=apply_result.artifacts_created, tests_ran=False,
                     tests_passed=0, tests_failed=0, verifier_ran=True, verifier_passed=True,
                     verifier_errors=[], commit=None, push_status="NOT_APPLICABLE",

@@ -16,6 +16,7 @@ from core.result_packet import build_result_packet
 from core.task_queue import new_task_id
 from . import ministral_task_compiler
 from .local_operations import build_execution_plan
+from .trading_action_gate import broker_capability_reason, broker_effect_reason
 from .task_result_view import build_task_result
 
 
@@ -68,6 +69,14 @@ class MultiStageExecutor:
         priority_map = {"P0_JARVIS_INTERACTIVE": "URGENT", "P1_USER_TASK": "HIGH",
                         "P2_TRADING_REVENUE_BACKGROUND": "NORMAL", "P3_RESEARCH": "LOW",
                         "P4_MAINTENANCE": "LOW"}
+        reason = broker_effect_reason(objective, relevant_paths) or broker_capability_reason(
+            ["summaries", "artifact_field_extraction"])
+        if reason:
+            self.ledger.append("TASK_BLOCKED", None, {
+                "code": "TRADING_ACTION_BLOCKED", "reason": reason,
+                "source": "multi_stage_executor", "executable_job": False,
+            }, actor="jarvis_trading_action_gate")
+            return None
         task_id = new_task_id()
         manifest = {
             "task_id": task_id, "title": objective[:120], "objective": objective,
@@ -210,10 +219,18 @@ class MultiStageExecutor:
     def _submit_step(self, parent, plan, step):
         prior = [s.get("result_packet") for s in plan["steps"] if s.get("result_packet")]
         context_note = (" Prior verified steps: " + str(len(prior))) if prior else ""
+        goal = (f"{parent['manifest']['objective']}\nCurrent required capability: "
+                f"{step['required_capability']}.{context_note}")
+        reason = broker_effect_reason(goal)
+        if reason:
+            self.ledger.append("TASK_BLOCKED", parent["task_id"], {
+                "code": "TRADING_ACTION_BLOCKED", "reason": reason,
+                "source": "multi_stage_step", "executable_job": False,
+            }, actor="jarvis_trading_action_gate")
+            return self._block_parent(parent, plan, reason)
         manifest, action, params = ministral_task_compiler.compile_task(
             "repo_inspection_v1",
-            goal=f"{parent['manifest']['objective']}\nCurrent required capability: "
-                 f"{step['required_capability']}.{context_note}",
+            goal=goal,
             relevant_paths=(parent.get("action_params") or {}).get("relevant_paths", []),
             created_by=f"multi_stage:{parent['task_id']}",
             conversation_id=(parent.get("action_params") or {}).get("conversation_id"))
@@ -223,6 +240,14 @@ class MultiStageExecutor:
         manifest["premium_allowed"] = parent["manifest"]["premium_allowed"]
         manifest["fallback_executors"] = parent["manifest"]["fallback_executors"]
         params.update({"parent_task_id": parent["task_id"], "step_id": step["step_id"]})
+        reason = broker_effect_reason(goal) or broker_capability_reason(
+            manifest["required_capabilities"])
+        if reason:
+            self.ledger.append("TASK_BLOCKED", parent["task_id"], {
+                "code": "TRADING_ACTION_BLOCKED", "reason": reason,
+                "source": "multi_stage_step", "executable_job": False,
+            }, actor="jarvis_trading_action_gate")
+            return self._block_parent(parent, plan, reason)
         self.orchestrator.submit(manifest, action=action, action_params=params)
         step.update({"state": "RUNNING", "child_task_id": manifest["task_id"],
                      "started_at": _now()})
