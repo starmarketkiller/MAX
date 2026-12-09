@@ -31,6 +31,7 @@ TECHNOLOGIES = {
     "grok": "RESEARCHED",
     "vegeta": "TESTED",
     "goku": "SOURCE_RECOVERED",
+    "external_trading_gap_analysis": "EVALUATED",
 }
 
 

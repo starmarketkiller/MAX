@@ -55,6 +55,10 @@ def test_coding_mission_writes_a_reviewed_record(tmp_path):
     assert result["goku_channel"] == "MANUAL"
     assert result["goku_autonomous"] is False
     assert 'GROQ = "BLOCKED_PRIVATE"' in text
+    assert "UNAUTHORIZED_HELD = True" in text
+    assert result["next_authorized"] is None
+    assert result["plan_rejects"] >= 1
+    assert result["plan_rows"] >= result["plan_rejects"]
     metrics = {
         "route": result["route"], "model": result["model"], "inference": result["inference"],
         "groq": result["groq"], "review_level": result["review_level"],

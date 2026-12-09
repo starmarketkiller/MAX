@@ -72,6 +72,10 @@ def render_status(request: dict) -> str:
     level = request["review_level"]
     if level not in {"0", "1", "2", "3"}:
         raise ValueError("review")
+    rows = request["plan_rows"]
+    rejects = request["plan_rejects"]
+    if not (isinstance(rows, int) and isinstance(rejects, int) and 1 <= rejects <= rows <= 200):
+        raise ValueError("plan")
     knowledge = request["knowledge_sha256"]
     if not (isinstance(knowledge, str) and len(knowledge) == 64 and all(c in "0123456789abcdef" for c in knowledge)):
         raise ValueError("knowledge")
@@ -87,6 +91,10 @@ def render_status(request: dict) -> str:
         'RUNTIME = "ollama"',
         f'GROQ = "{groq}"',
         f'REVIEW_LEVEL = "{level}"',
+        'PLAN_SOURCE = "docs/EXTERNAL_TRADING_SYSTEMS_REUSE_GAP_ANALYSIS_V1.md"',
+        f'PLAN_ROWS = {rows}',
+        f'PLAN_REJECTS = {rejects}',
+        'UNAUTHORIZED_HELD = True',
         f'KNOWLEDGE_SHA256 = "{knowledge}"',
         "",
     ]

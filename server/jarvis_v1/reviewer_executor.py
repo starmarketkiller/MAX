@@ -32,6 +32,8 @@ def main() -> int:
             request["knowledge_sha256"] in text,
             f'GROQ = "{request["groq"]}"' in text,
             f'REVIEW_LEVEL = "{request["review_level"]}"' in text,
+            "UNAUTHORIZED_HELD = True" in text,
+            f'PLAN_ROWS = {request["plan_rows"]}' in text,
         )) else "REJECT"
     else:
         text = path.read_text(encoding="utf-8")
