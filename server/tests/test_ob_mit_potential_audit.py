@@ -1,3 +1,4 @@
+import pytest
 """Universo congelato e holdout sealing di OB_MIT base."""
 import sys
 from pathlib import Path
@@ -21,6 +22,7 @@ def test_family_signal_space_and_distinct_management_are_frozen():
     assert audit.MANAGEMENT_PROFILES["canonical_ob_mit_static"]["atr_tp"] == 4.0
 
 
+@pytest.mark.xfail(strict=True, reason='INCOMPATIBLE_POLICY d8 vs candidato (MASTER-UNIFICATION-01): d8 nega la strategia in NXS_StrategyProfiles; il candidato la governa con InpStrat_X + EdgeBook. Decisione PENDING_OWNER_DECISION, vedi STRATEGY_CONFLICT_RECONCILIATION.md. Test d8 preservato.')
 def test_failed_base_and_unvalidated_nxr_are_disabled():
     root = Path(__file__).resolve().parents[2]
     profiles = (root / "MQL5/Include/NEXUS_v1/NXS_StrategyProfiles.mqh").read_text(

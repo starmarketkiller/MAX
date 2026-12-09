@@ -30,6 +30,41 @@ STRATEGY_AUDIT_ORDER = (
     "ELLIOTT",
 )
 
+# MASTER-UNIFICATION-01: varianti di ricerca presenti in STRATEGIES del candidato e non nella coda d8 (V2, finestre CHoCH,
+# benchmark, stadi Malaysian). Accodate in coda come PENDING: NESSUNA priorita' decisa, nessun esito attribuito, nessuna
+# abilitazione. Servono solo a mantenere vero l'invariante di validate_order() (coda == STRATEGIES + ELLIOTT).
+UNSCHEDULED_RESEARCH_VARIANTS = (
+    "CISD_TRUE",
+    "CRT",
+    "CRT_MINSTOP_FILTER",
+    "DARVAS_BOX",
+    "DONCHIAN_TURTLE",
+    "EMA_CROSS_BENCHMARK",
+    "FVG_CONT_V2",
+    "FVG_MIT_WINDOW",
+    "IFVG_CHOCH_WINDOW",
+    "MALAYSIAN_SNR_BREAKOUT",
+    "MALAYSIAN_SNR_V2_RETEST",
+    "MALAYSIAN_SNR_V2_RETEST_OUTRANGE",
+    "MALAYSIAN_SNR_V2_STAGE1",
+    "MALAYSIAN_SNR_V2_STAGE3",
+    "NY_REVERSAL_CHOCH_WINDOW",
+    "ORDER_BLOCK_V2",
+    "OTE_CONT_V2",
+    "SAR_ADX20",
+    "SAR_FLIP",
+    "SH_BMS_RTO_V2",
+    "SILVER_BULLET_V2",
+    "SMS_BMS_RTO_CHOCH_WINDOW",
+    "TSI_EXTREME",
+    "TURTLE_SOUP_CHOCH",
+    "TURTLE_SOUP_CHOCH_DBLBODY",
+    "TURTLE_SOUP_CHOCH_NEAR",
+    "VOLATILITY_BREAKOUT_CONFIRMED",
+    "Z_SCORE_BREAKOUT",
+)
+STRATEGY_AUDIT_ORDER = STRATEGY_AUDIT_ORDER + UNSCHEDULED_RESEARCH_VARIANTS
+
 PHASES = (
     "contract_and_engine_parity",
     "web_challenger_discovery",

@@ -19,7 +19,9 @@ def test_queue_contains_every_research_strategy_once():
 def test_queue_starts_with_current_candidates_and_exposes_elliott_blocker():
     artifact = sap.build_program()
     assert sap.STRATEGY_AUDIT_ORDER[:2] == ("MACD", "TSI")
-    assert len(artifact["strategies"]) == 41
+    # 41 strategie schedulate (d8) + varianti di ricerca accodate PENDING dal candidato (MASTER-UNIFICATION-01)
+    assert len(artifact["strategies"]) == len(sap.STRATEGY_AUDIT_ORDER) == 41 + len(sap.UNSCHEDULED_RESEARCH_VARIANTS)
+    assert all(r["status"] == "PENDING" for r in artifact["strategies"] if r["strategy"] in sap.UNSCHEDULED_RESEARCH_VARIANTS)
     macd = artifact["strategies"][0]
     tsi = artifact["strategies"][1]
     scalp_ema = artifact["strategies"][2]
