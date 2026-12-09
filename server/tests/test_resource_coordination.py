@@ -11,6 +11,11 @@ from orchestrator_v1.core import resource_lease
 
 @pytest.fixture
 def leased(monkeypatch):
+    # I moduli vanno importati PRIMA di sostituire http.client.HTTPConnection: un import a freddo che derivi da quella
+    # classe (es. librerie HTTP) fallirebbe con "function() argument 'code' must be code" (passava solo in suite, con i
+    # moduli gia' caricati da altri test).
+    from jarvis_v1 import augmented_mission, multi_agent_workflow  # noqa: F401
+    from jarvis_v1.performance import temp_stream_gateway  # noqa: F401
     monkeypatch.delenv("NEXUS_RESOURCE_LEASE_DISABLED", raising=False)
     monkeypatch.setattr(resource_lease, "model_load_allowed", lambda path=None: (False, "RESOURCE_LEASED_BY_HEAVY_MISSION_PID_1"))
 
