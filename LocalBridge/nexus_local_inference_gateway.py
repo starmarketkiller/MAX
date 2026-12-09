@@ -157,6 +157,21 @@ def build_chat_prompt(text: str, history: list, channel=None) -> str:
     return "\n".join(lines)
 
 
+def prepare_model(explicit=None):
+    """Process-local selection. An unknown override is refused, never replaced."""
+    model, error = ollama_worker.resolve_model(explicit or ollama_worker.DEFAULT_MODEL)
+    if error or not model:
+        return {"ok": False, "error": error or "MODEL_NOT_SELECTED", "status": 409}
+    return {"ok": True, "model": model}
+
+
+def _model_failure(call):
+    error = str(call.get("error") or "MODEL_CALL_FAILED")
+    if error.startswith("MODEL_NOT_INSTALLED"):
+        return {"ok": False, "error": error, "status": 409}
+    return {"ok": False, "error": f"MODEL_CALL_FAILED: {error}", "status": 502}
+
+
 _UNREACHABLE_MARKERS = (
     "connection refused",
     "actively refused",
@@ -257,7 +272,10 @@ def chat(text, history, *, channel=None, model=None, timeout=None, call_local_mo
     prompt = build_chat_prompt(text, history, normalize_chat_channel(channel))
     budget = timeout if timeout is not None else CHAT_READ_TIMEOUT_SECONDS
     request_timeout = budget if isinstance(budget, tuple) else (CONNECT_TIMEOUT_SECONDS, budget)
-    model_name = model or ollama_worker.DEFAULT_MODEL
+    selected = prepare_model(model)
+    if not selected["ok"]:
+        return selected
+    model_name = selected["model"]
     probe_reachable = probe_reachable or (lambda: ollama_worker.is_ollama_reachable(timeout=2))
     probe_resident = probe_resident or (lambda: _model_resident(model_name))
     try:
@@ -267,6 +285,8 @@ def chat(text, history, *, channel=None, model=None, timeout=None, call_local_mo
     except Exception:  # noqa: BLE001 - never leak an unhandled error or the prompt
         return {"ok": False, "error": "INTERNAL_ERROR", "status": 502}
     if not call.get("success"):
+        if str(call.get("error") or "").startswith("MODEL_NOT_INSTALLED"):
+            return _model_failure(call)
         code = classify_chat_failure(str(call.get("error") or ""),
                                      probe_reachable=probe_reachable,
                                      probe_resident=probe_resident)
