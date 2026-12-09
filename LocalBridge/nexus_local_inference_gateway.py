@@ -182,6 +182,10 @@ def _model_failure(call):
     error = str(call.get("error") or "MODEL_CALL_FAILED")
     if error.startswith("MODEL_NOT_INSTALLED"):
         return {"ok": False, "error": error, "status": 409}
+    if error.startswith(("RESOURCE_LEASED_BY_HEAVY_MISSION", "LEASE_UNREADABLE")):
+        # Rinvio deliberato (missione pesante in corso, MASTER-UNIFICATION-01): NON e' un guasto del modello.
+        # 503 = riprovare dopo; il chiamante non deve contare questo esito come modello/infrastruttura rotti.
+        return {"ok": False, "error": error, "status": 503}
     return {"ok": False, "error": f"MODEL_CALL_FAILED: {error}", "status": 502}
 
 

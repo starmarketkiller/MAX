@@ -48,3 +48,18 @@ def test_ram_floor_still_wins_before_the_lease_check(leased):
 def test_operator_rollback_switch_disables_the_coordination(monkeypatch):
     monkeypatch.setenv("NEXUS_RESOURCE_LEASE_DISABLED", "1")
     assert resource_lease.model_load_allowed() == (True, "LEASE_DISABLED_BY_OPERATOR")
+
+
+def test_gateway_maps_a_lease_deferral_to_503_not_a_model_failure():
+    """Il gateway non deve presentare un rinvio per lease come guasto del modello (502): e' un 503 riprovabile."""
+    import importlib.util
+    from pathlib import Path
+    root = Path(__file__).resolve().parents[2]
+    spec = importlib.util.spec_from_file_location("nxs_gateway_under_test", root / "LocalBridge" / "nexus_local_inference_gateway.py")
+    gw = importlib.util.module_from_spec(spec); spec.loader.exec_module(gw)
+    leased = gw._model_failure({"error": "RESOURCE_LEASED_BY_HEAVY_MISSION_PID_123"})
+    assert leased["status"] == 503 and leased["ok"] is False
+    assert gw._model_failure({"error": "LEASE_UNREADABLE_FAIL_CLOSED"})["status"] == 503
+    # invariati: modello assente 409, guasto vero 502
+    assert gw._model_failure({"error": "MODEL_NOT_INSTALLED:x"})["status"] == 409
+    assert gw._model_failure({"error": "timeout"})["status"] == 502
