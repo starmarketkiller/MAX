@@ -102,7 +102,7 @@ class OneRequest:
         started = time.perf_counter()
         workspace.mkdir(parents=True, exist_ok=True)
         repo.mkdir(parents=True, exist_ok=True)
-        knowledge = _knowledge(str(ROOT / "knowledge" / "knowledge_index.md"))
+        knowledge = _knowledge(str(ROOT / "knowledge" / "knowledge_index.md"), objective)
         groq_state = GroqReviewAdapter.from_environment().state()
         if not _allowed(objective):
             return {"status": "REFUSED", "agent_calls": 0, "groq_state": groq_state,
