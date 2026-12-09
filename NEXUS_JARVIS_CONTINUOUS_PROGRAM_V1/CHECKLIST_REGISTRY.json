@@ -1,0 +1,1558 @@
+{
+  "schema": "jarvis-checklist-v1",
+  "verified_at": "2026-11-13",
+  "worktree": "C:\\Users\\User\\ClaudeWork\\MAX-jv23",
+  "baseline_commit": "c917f5e",
+  "v1_rule": "A V1 point counts only with a repeatable non-mock proof. PARTIAL does not add a point.",
+  "v1_verified": "3/10",
+  "items": [
+    {
+      "id": "A01",
+      "section": "A",
+      "milestone": "M1",
+      "description": "Doppio clic e finestra Windows",
+      "state": "DONE",
+      "files": [
+        "JarvisDesktop.vbs",
+        "server/jarvis_v1/desktop/window.py"
+      ],
+      "mission": "JV-23/JV-23R",
+      "depends_on": [],
+      "pass": "La finestra si apre con un doppio clic e mostra l'interfaccia.",
+      "tests": [
+        "test_window_opens_and_closes",
+        "collaudo proprietario"
+      ],
+      "evidence": "Il proprietario ha aperto JarvisDesktop.vbs e ha visto la finestra.",
+      "risks": [
+        "Il processo sulla porta 8765 e' ancora il checkout principale."
+      ],
+      "cost": "0",
+      "authorization": "GRANTED"
+    },
+    {
+      "id": "A02",
+      "section": "A",
+      "milestone": "M1",
+      "description": "Chat locale con cronologia visibile",
+      "state": "DONE",
+      "files": [
+        "server/jarvis_v1/desktop/session.py",
+        "server/jarvis_v1/ministral_chat.py"
+      ],
+      "mission": "JV-23",
+      "depends_on": [
+        "A01"
+      ],
+      "pass": "Un messaggio dell'utente e una risposta Ollama compaiono nella cronologia.",
+      "tests": [
+        "test_send_and_history_reopen",
+        "collaudo proprietario"
+      ],
+      "evidence": "Il proprietario ha visto la risposta. La cronologia si riapre dallo stesso file locale.",
+      "risks": [
+        "La risposta vista dal proprietario usava il prompt Telegram."
+      ],
+      "cost": "0",
+      "authorization": "GRANTED"
+    },
+    {
+      "id": "A03",
+      "section": "A",
+      "milestone": "M1",
+      "description": "Identita' Jarvis anziche' Mistral",
+      "state": "DONE",
+      "files": [
+        "LocalBridge/nexus_local_inference_gateway.py",
+        "NEXUS_JV24S_SAFE_ACTIVATION/JV24S_ACTIVATION_PLAN.md"
+      ],
+      "mission": "JV-24R/JV-24S",
+      "depends_on": [
+        "A02"
+      ],
+      "pass": "Dal doppio clic, la risposta al nome contiene Jarvis e il canale senza channel resta Mistral.",
+      "tests": [
+        "test_jv24r_desktop_identity.py",
+        "misure in-process"
+      ],
+      "evidence": "Il 13 novembre 2026 il proprietario ha verificato nella finestra: Chat pronta, presentazione come Jarvis, coda NEXUS UNKNOWN senza dati verificati, nessuna missione inventata. Il canale senza channel era gia' stato misurato come Mistral sulla porta 8765, PID 7532.",
+      "risks": [
+        "Avviare la prova sulla stessa Ollama puo' allungare le risposte della porta 8765."
+      ],
+      "cost": "0",
+      "authorization": "GRANTED"
+    },
+    {
+      "id": "A04",
+      "section": "A",
+      "milestone": "M1",
+      "description": "Ridurre la latenza e mostrare la risposta in streaming",
+      "state": "PARTIAL",
+      "files": [
+        "server/jarvis_v1/desktop/window.py"
+      ],
+      "mission": "JV-25",
+      "depends_on": [
+        "A02"
+      ],
+      "pass": "Benchmark freddo e caldo ripetibile, primo token visibile, nessuna attesa muta.",
+      "tests": [
+        "test_wait_progress_counts_seconds_without_claiming_a_token"
+      ],
+      "evidence": "Wave 04, porta 8766, PID temporaneo 20336 chiuso. Desktop in streaming: primo token a 16491 ms, chiusura a 17760 ms, risposta con Jarvis. Telegram senza canale: Mistral, campo telegram. Interruzione: marcatore done assente, close 0,00013 s. Follow-up 6046 ms: il campionamento di Ollama non e' dimostrato fermo. Il codice desktop del worktree usa la route streaming senza JARVIS_STREAM_GATEWAY. La finestra aperta, PID 2388, e' ancora il build MAX-jv23 e non mostra i token. PID 7532 invariato.",
+      "risks": [
+        "Un benchmark puo' spostare il modello residente usato dalla porta 8765."
+      ],
+      "cost": "0",
+      "authorization": "APPROVAL_REQUIRED"
+    },
+    {
+      "id": "A05",
+      "section": "A",
+      "milestone": "M1",
+      "description": "Stato chiaro di gateway, chat e modello",
+      "state": "PARTIAL",
+      "files": [
+        "server/jarvis_v1/desktop/session.py"
+      ],
+      "mission": "JV-23R",
+      "depends_on": [
+        "A01"
+      ],
+      "pass": "I guasti di gateway, autenticazione e Ollama sono distinguibili su un processo reale.",
+      "tests": [
+        "test_jv23r_gateway_auth.py"
+      ],
+      "evidence": "Il proprietario ha visto Chat pronta. I guasti reali non sono stati provocati sul PID 1504.",
+      "risks": [
+        "Spegnere il gateway vivo interrompe l'uso attuale."
+      ],
+      "cost": "0",
+      "authorization": "APPROVAL_REQUIRED"
+    },
+    {
+      "id": "A06",
+      "section": "A",
+      "milestone": "M1",
+      "description": "Interfaccia desktop curata, accessibile e semplice",
+      "state": "NOT_STARTED",
+      "files": [
+        "server/jarvis_v1/desktop/window.py"
+      ],
+      "mission": "M1",
+      "depends_on": [
+        "A01"
+      ],
+      "pass": "Ridimensionamento, tema, navigazione e feedback accettati dal proprietario.",
+      "tests": [],
+      "evidence": "La finestra tkinter esiste. Non c'e' un collaudo di accessibilita'.",
+      "risks": [
+        "Un restyling senza accettazione puo' peggiorare la finestra gia' usata."
+      ],
+      "cost": "0",
+      "authorization": "APPROVAL_REQUIRED"
+    },
+    {
+      "id": "A07",
+      "section": "A",
+      "milestone": "M4",
+      "description": "Avvio automatico, riavvio dopo crash e aggiornamenti sicuri",
+      "state": "NOT_STARTED",
+      "files": [],
+      "mission": "JV-31",
+      "depends_on": [
+        "A03"
+      ],
+      "pass": "Dopo un kill, la finestra torna e il rollback e' dimostrato.",
+      "tests": [],
+      "evidence": "In Esecuzione automatica c'e' solo Ollama.lnk. Jarvis non e' stato aggiunto.",
+      "risks": [
+        "Modificare Windows non e' autorizzato."
+      ],
+      "cost": "0",
+      "authorization": "APPROVAL_REQUIRED"
+    },
+    {
+      "id": "B01",
+      "section": "B",
+      "milestone": "M4",
+      "description": "Microfono push-to-talk",
+      "state": "NOT_STARTED",
+      "files": [],
+      "mission": "JV-31",
+      "depends_on": [
+        "A01"
+      ],
+      "pass": "Una frase detta viene trascritta e non resta registrata.",
+      "tests": [],
+      "evidence": "Nessun modulo voce.",
+      "risks": [
+        "Permessi microfono e registrazione."
+      ],
+      "cost": "UNKNOWN",
+      "authorization": "APPROVAL_REQUIRED"
+    },
+    {
+      "id": "B02",
+      "section": "B",
+      "milestone": "M4",
+      "description": "Sintesi vocale locale",
+      "state": "NOT_STARTED",
+      "files": [],
+      "mission": "JV-31",
+      "depends_on": [
+        "B01"
+      ],
+      "pass": "Una risposta italiana puo' essere interrotta e messa in mute.",
+      "tests": [],
+      "evidence": "Nessun sintetizzatore collegato.",
+      "risks": [
+        "Installazione non autorizzata."
+      ],
+      "cost": "UNKNOWN",
+      "authorization": "APPROVAL_REQUIRED"
+    },
+    {
+      "id": "B03",
+      "section": "B",
+      "milestone": "M1",
+      "description": "Conversazione contestuale a piu' turni",
+      "state": "PARTIAL",
+      "files": [
+        "server/jarvis_v1/desktop/session.py"
+      ],
+      "mission": "JV-23",
+      "depends_on": [
+        "A02"
+      ],
+      "pass": "Il secondo turno usa la cronologia e la qualita' e' accettata dal proprietario.",
+      "tests": [
+        "test_send_and_history_reopen"
+      ],
+      "evidence": "La cronologia viene passata al gateway. La qualita' multi-turno non e' stata ricollaudata.",
+      "risks": [
+        "Il processo vivo rietichetta i turni come Mistral."
+      ],
+      "cost": "0",
+      "authorization": "APPROVAL_REQUIRED"
+    },
+    {
+      "id": "B04",
+      "section": "B",
+      "milestone": "M4",
+      "description": "Parola di attivazione opzionale",
+      "state": "NOT_STARTED",
+      "files": [],
+      "mission": "JV-31",
+      "depends_on": [
+        "B01"
+      ],
+      "pass": "Si attiva solo dopo affidabilita' e privacy accettate.",
+      "tests": [],
+      "evidence": "Non progettata nel codice desktop.",
+      "risks": [
+        "Ascolto continuo."
+      ],
+      "cost": "UNKNOWN",
+      "authorization": "APPROVAL_REQUIRED"
+    },
+    {
+      "id": "B05",
+      "section": "B",
+      "milestone": "M2",
+      "description": "Riconoscere domande, comandi e richieste ambigue",
+      "state": "PARTIAL",
+      "files": [
+        "server/jarvis_v1/desktop/permissions.py"
+      ],
+      "mission": "JV-23",
+      "depends_on": [
+        "H01"
+      ],
+      "pass": "Una domanda non esegue un'azione. Un comando parte solo con autorizzazione esplicita.",
+      "tests": [
+        "test_unauthorized_actions_never_run"
+      ],
+      "evidence": "Il gate di codice rifiuta le azioni non esplicite. Non c'e' un classificatore di intenti collaudato.",
+      "risks": [
+        "Il modello puo' descrivere un'azione come gia' fatta."
+      ],
+      "cost": "0",
+      "authorization": "GRANTED"
+    },
+    {
+      "id": "C01",
+      "section": "C",
+      "milestone": "M2",
+      "description": "Schema di profilo personale",
+      "state": "PARTIAL",
+      "files": [
+        "server/jarvis_v1/desktop/profile_store.py",
+        "NEXUS_JV21_PERSONAL_INTELLIGENCE/OWNER_PROFILE_SCHEMA.md"
+      ],
+      "mission": "JV-21/JV-23",
+      "depends_on": [],
+      "pass": "Quattro categorie, valori assenti finche' non sono confermati.",
+      "tests": [
+        "test_profile_stays_unknown_until_manual_save"
+      ],
+      "evidence": "Lo schema c'e'. Le quattro categorie sono UNKNOWN.",
+      "risks": [
+        "Importare dati dalla chat."
+      ],
+      "cost": "0",
+      "authorization": "GRANTED"
+    },
+    {
+      "id": "C02",
+      "section": "C",
+      "milestone": "M2",
+      "description": "Compilazione e conferma del profilo",
+      "state": "PARTIAL",
+      "files": [
+        "server/jarvis_v1/desktop/window.py"
+      ],
+      "mission": "JV-23",
+      "depends_on": [
+        "C01"
+      ],
+      "pass": "Il proprietario salva e corregge preferenze, obiettivi, strumenti e progetti.",
+      "tests": [
+        "test_profile_stays_unknown_until_manual_save"
+      ],
+      "evidence": "I pulsanti di salvataggio esistono. Il proprietario non ha ancora compilato i campi.",
+      "risks": [
+        "Salvare un testo non confermato."
+      ],
+      "cost": "0",
+      "authorization": "GRANTED"
+    },
+    {
+      "id": "C03",
+      "section": "C",
+      "milestone": "M2",
+      "description": "Memoria personale persistente",
+      "state": "NOT_STARTED",
+      "files": [
+        "NEXUS_JV21_PERSONAL_INTELLIGENCE/PERSONAL_MEMORY_ARCHITECTURE.md"
+      ],
+      "mission": "JV-29",
+      "depends_on": [
+        "C02"
+      ],
+      "pass": "Ciclo sintetico di proposta, approvazione, correzione, scadenza e cancellazione.",
+      "tests": [],
+      "evidence": "Solo progetto JV-21. Nessun ciclo eseguito.",
+      "risks": [
+        "Un worker che scrive ricordi confermati."
+      ],
+      "cost": "0",
+      "authorization": "APPROVAL_REQUIRED"
+    },
+    {
+      "id": "C04",
+      "section": "C",
+      "milestone": "M2",
+      "description": "Memoria progetti collegata a report e decisioni",
+      "state": "PARTIAL",
+      "files": [
+        "NEXUS_JV21_PERSONAL_INTELLIGENCE/PROJECT_KNOWLEDGE_MODEL.md"
+      ],
+      "mission": "JV-21",
+      "depends_on": [
+        "C03",
+        "G01"
+      ],
+      "pass": "Un progetto mostra solo report con provenienza.",
+      "tests": [],
+      "evidence": "Modello scritto. Dati non integrati.",
+      "risks": [
+        "Trattare un rapporto di agente come risultato attestato."
+      ],
+      "cost": "0",
+      "authorization": "APPROVAL_REQUIRED"
+    },
+    {
+      "id": "C05",
+      "section": "C",
+      "milestone": "M2",
+      "description": "Memoria episodica delle conversazioni",
+      "state": "NOT_STARTED",
+      "files": [
+        "server/jarvis_v1/desktop/session.py"
+      ],
+      "mission": "JV-29",
+      "depends_on": [
+        "A02"
+      ],
+      "pass": "Lo storico ha conservazione, correzione e cancellazione.",
+      "tests": [],
+      "evidence": "history.json e' la cronologia della sessione, non una memoria episodica con scadenza.",
+      "risks": [
+        "Conservare testo sensibile senza consenso."
+      ],
+      "cost": "0",
+      "authorization": "APPROVAL_REQUIRED"
+    },
+    {
+      "id": "C06",
+      "section": "C",
+      "milestone": "M2",
+      "description": "Ricerca contestuale con fonti e date",
+      "state": "NOT_STARTED",
+      "files": [],
+      "mission": "JV-29",
+      "depends_on": [
+        "C03"
+      ],
+      "pass": "Ogni ricordo mostrato ha fonte e data. I ricordi non verificati restano UNKNOWN.",
+      "tests": [],
+      "evidence": "Nessun indice.",
+      "risks": [
+        "Ricordi falsi."
+      ],
+      "cost": "0",
+      "authorization": "APPROVAL_REQUIRED"
+    },
+    {
+      "id": "C07",
+      "section": "C",
+      "milestone": "M2",
+      "description": "Privacy Center e gestione consensi",
+      "state": "NOT_STARTED",
+      "files": [
+        "NEXUS_JV22_PERSONAL_OS/PRIVACY_CENTER_SPEC.md"
+      ],
+      "mission": "JV-22/JV-29",
+      "depends_on": [
+        "C03"
+      ],
+      "pass": "Il proprietario visualizza, esporta, corregge e cancella.",
+      "tests": [],
+      "evidence": "Specifica JV-22. Nessuna schermata.",
+      "risks": [
+        "Esportare dati nel repository pubblico."
+      ],
+      "cost": "0",
+      "authorization": "APPROVAL_REQUIRED"
+    },
+    {
+      "id": "D01",
+      "section": "D",
+      "milestone": "M2",
+      "description": "Note e promemoria locali",
+      "state": "PARTIAL",
+      "files": [
+        "server/jarvis_v1/desktop/session.py"
+      ],
+      "mission": "JV-23/JV-30",
+      "depends_on": [
+        "B05"
+      ],
+      "pass": "Il proprietario crea un promemoria e lo rivede dopo la riapertura.",
+      "tests": [
+        "test_local_reminder_notification_is_not_a_windows_toast"
+      ],
+      "evidence": "Il codice scrive un file locale solo con autorizzazione esplicita. Nessun collaudo del proprietario.",
+      "risks": [
+        "Un promemoria locale scambiato per una notifica di Windows."
+      ],
+      "cost": "0",
+      "authorization": "GRANTED"
+    },
+    {
+      "id": "D02",
+      "section": "D",
+      "milestone": "M4",
+      "description": "Notifiche Windows e storico avvisi",
+      "state": "NOT_STARTED",
+      "files": [
+        "server/jarvis_v1/desktop/notifications.py"
+      ],
+      "mission": "JV-30",
+      "depends_on": [
+        "D01"
+      ],
+      "pass": "Un avviso Windows parte, fallisce in modo visibile e resta nello storico.",
+      "tests": [
+        "test_local_reminder_notification_is_not_a_windows_toast"
+      ],
+      "evidence": "WINDOWS_TOAST_ENABLED e' false. Lo storico locale esiste.",
+      "risks": [
+        "Attivare notifiche senza consenso."
+      ],
+      "cost": "0",
+      "authorization": "APPROVAL_REQUIRED"
+    },
+    {
+      "id": "D03",
+      "section": "D",
+      "milestone": "M2",
+      "description": "Calendario e appuntamenti",
+      "state": "NOT_STARTED",
+      "files": [],
+      "mission": "JV-30",
+      "depends_on": [
+        "D01"
+      ],
+      "pass": "Un appuntamento manuale e' visibile e correggibile.",
+      "tests": [],
+      "evidence": "Nessun calendario.",
+      "risks": [
+        "Collegare un servizio esterno senza consenso."
+      ],
+      "cost": "UNKNOWN",
+      "authorization": "APPROVAL_REQUIRED"
+    },
+    {
+      "id": "D04",
+      "section": "D",
+      "milestone": "M2",
+      "description": "Briefing mattutino e riepilogo serale",
+      "state": "PARTIAL",
+      "files": [],
+      "mission": "JV-30",
+      "depends_on": [
+        "D01",
+        "G01"
+      ],
+      "pass": "Il testo cita solo attivita' e fonti reali.",
+      "tests": [],
+      "evidence": "Il pulsante Riepilogo operativo nella scheda Conoscenza cita le quattro fonti e le decisioni pendenti. Non e' un invio programmato mattina o sera. Il collaudo del proprietario e' ancora da fare.",
+      "risks": [
+        "Inventare l'agenda."
+      ],
+      "cost": "0",
+      "authorization": "APPROVAL_REQUIRED"
+    },
+    {
+      "id": "D05",
+      "section": "D",
+      "milestone": "M2",
+      "description": "Budget, spese, abbonamenti e scadenze",
+      "state": "NOT_STARTED",
+      "files": [],
+      "mission": "JV-30",
+      "depends_on": [
+        "C07"
+      ],
+      "pass": "Nessun dato finanziario entra senza consenso esplicito.",
+      "tests": [],
+      "evidence": "Nessun modulo.",
+      "risks": [
+        "Dati sensibili."
+      ],
+      "cost": "UNKNOWN",
+      "authorization": "APPROVAL_REQUIRED"
+    },
+    {
+      "id": "D06",
+      "section": "D",
+      "milestone": "M2",
+      "description": "Email, messaggi, clienti e follow-up",
+      "state": "NOT_STARTED",
+      "files": [],
+      "mission": "JV-30",
+      "depends_on": [
+        "C07",
+        "H01"
+      ],
+      "pass": "Lettura e bozze. L'invio richiede un si' separato.",
+      "tests": [],
+      "evidence": "send_email e' sempre rifiutato dal gate.",
+      "risks": [
+        "Invio non autorizzato."
+      ],
+      "cost": "UNKNOWN",
+      "authorization": "APPROVAL_REQUIRED"
+    },
+    {
+      "id": "D07",
+      "section": "D",
+      "milestone": "M2",
+      "description": "Assistente lavoro, ricerca, meccanica e formazione",
+      "state": "NOT_STARTED",
+      "files": [],
+      "mission": "JV-30",
+      "depends_on": [
+        "C04"
+      ],
+      "pass": "Ogni skill ha una verifica di qualita' prima di essere dichiarata disponibile.",
+      "tests": [],
+      "evidence": "Nessuna skill di dominio collegata.",
+      "risks": [
+        "Dichiarare una skill solo perche' il file esiste."
+      ],
+      "cost": "UNKNOWN",
+      "authorization": "APPROVAL_REQUIRED"
+    },
+    {
+      "id": "D08",
+      "section": "D",
+      "milestone": "M2",
+      "description": "Radar opportunita' e proposte proattive",
+      "state": "NOT_STARTED",
+      "files": [],
+      "mission": "JV-30",
+      "depends_on": [
+        "D02"
+      ],
+      "pass": "Priorita', frequenza e notifiche sono limitate dal proprietario.",
+      "tests": [],
+      "evidence": "Nessun radar proattivo.",
+      "risks": [
+        "Notifiche non richieste."
+      ],
+      "cost": "0",
+      "authorization": "APPROVAL_REQUIRED"
+    },
+    {
+      "id": "E01",
+      "section": "E",
+      "milestone": "M3",
+      "description": "Ollama e Ministral disponibili",
+      "state": "DONE",
+      "files": [
+        "server/orchestrator_v1/core/ollama_worker.py"
+      ],
+      "mission": "JV-06/JV-23",
+      "depends_on": [],
+      "pass": "Una risposta locale di ministral-3:3b e' osservata sul PC.",
+      "tests": [
+        "misure JV-23 e JV-24R"
+      ],
+      "evidence": "Piu' risposte locali osservate. Il modello predefinito nel codice e' ministral-3:3b.",
+      "risks": [
+        "Il modello non segue sempre il prompt di identita'."
+      ],
+      "cost": "0",
+      "authorization": "GRANTED"
+    },
+    {
+      "id": "E02",
+      "section": "E",
+      "milestone": "M3",
+      "description": "Aider modifica codice sintetico",
+      "state": "DONE",
+      "files": [
+        "NEXUS_AGENT_RADAR_05",
+        "NEXUS_AGENT_RADAR_07"
+      ],
+      "mission": "AR05/AR07",
+      "depends_on": [
+        "E01"
+      ],
+      "pass": "Una patch sintetica applicata e due rifiuti, con test indipendente dal modello.",
+      "tests": [
+        "Radar 07"
+      ],
+      "evidence": "average.py corretto. notes.txt e il canarino esterno rifiutati.",
+      "risks": [
+        "Promuovere Aider senza isolamento."
+      ],
+      "cost": "0",
+      "authorization": "GRANTED"
+    },
+    {
+      "id": "E03",
+      "section": "E",
+      "milestone": "M3",
+      "description": "Runner con lista file e controllo hash",
+      "state": "PARTIAL",
+      "files": [
+        "NEXUS_AGENT_RADAR_07"
+      ],
+      "mission": "AR07/JV-26",
+      "depends_on": [
+        "E02"
+      ],
+      "pass": "Le scritture fuori lista sono impedite prima dell'esecuzione, non solo misurate dopo.",
+      "tests": [
+        "Radar 07"
+      ],
+      "evidence": "Radar 07 piu' la policy JV-26: un file fuori dalla copia sintetica, nel Vault, nella home o nel repository reale viene rifiutato prima di qualsiasi processo. Il virtualenv non e' una sandbox. Nessun account Windows e' stato creato.",
+      "risks": [
+        "Considerare il controllo successivo una prevenzione."
+      ],
+      "cost": "0",
+      "authorization": "APPROVAL_REQUIRED"
+    },
+    {
+      "id": "E04",
+      "section": "E",
+      "milestone": "M3",
+      "description": "Account Windows separato o VM isolata",
+      "state": "NOT_STARTED",
+      "files": [],
+      "mission": "JV-26",
+      "depends_on": [
+        "E03"
+      ],
+      "pass": "Un utente limitato o una VM impedisce l'accesso al Vault e alla home reale.",
+      "tests": [],
+      "evidence": "Wave 04 ha riletto le ACL senza aprirle come contenuto. CodexSandboxUsers ha ReadAndExecute ereditato su MAX, sulla cartella vault, sul file .env, su MAX-jv23 e su MAX-wave01. L'account nexus-aider-worker non esiste. Nessuna ACL cambiata, nessuna directory pilota creata, nessun Aider avviato.",
+      "risks": [
+        "Modificare gli account Windows."
+      ],
+      "cost": "0",
+      "authorization": "APPROVAL_REQUIRED"
+    },
+    {
+      "id": "E05",
+      "section": "E",
+      "milestone": "M3",
+      "description": "Confronto di modelli locali per qualita' e velocita'",
+      "state": "NOT_STARTED",
+      "files": [],
+      "mission": "JV-25",
+      "depends_on": [
+        "E01"
+      ],
+      "pass": "Benchmark ripetibile, senza download, con qualita' e tempo separati.",
+      "tests": [],
+      "evidence": "Tempi della chat gia' misurati. Nessun confronto standardizzato nuovo.",
+      "risks": [
+        "Scaricare modelli o spostare quello residente."
+      ],
+      "cost": "0",
+      "authorization": "APPROVAL_REQUIRED"
+    },
+    {
+      "id": "E06",
+      "section": "E",
+      "milestone": "M3",
+      "description": "Gestione modelli, memoria RAM e fallback controllato",
+      "state": "NOT_STARTED",
+      "files": [
+        "server/orchestrator_v1/core/ollama_worker.py"
+      ],
+      "mission": "JV-25",
+      "depends_on": [
+        "E05"
+      ],
+      "pass": "Nessun passaggio a un provider a pagamento senza un tetto approvato.",
+      "tests": [],
+      "evidence": "Il worker locale non ha un fallback cloud nel proprio modulo. Non e' un gestore di RAM collaudato.",
+      "risks": [
+        "Fallback premium implicito."
+      ],
+      "cost": "UNKNOWN",
+      "authorization": "APPROVAL_REQUIRED"
+    },
+    {
+      "id": "E07",
+      "section": "E",
+      "milestone": "M3",
+      "description": "Primo worker reale collegato a Jarvis",
+      "state": "NOT_STARTED",
+      "files": [],
+      "mission": "JV-27",
+      "depends_on": [
+        "E04",
+        "F02"
+      ],
+      "pass": "Adapter, permessi, arresto e report su un worker acceso con si' dedicato.",
+      "tests": [],
+      "evidence": "Nessun worker reale. JV-20 e' sintetico.",
+      "risks": [
+        "Attivare il dispatcher di produzione."
+      ],
+      "cost": "0",
+      "authorization": "APPROVAL_REQUIRED"
+    },
+    {
+      "id": "F01",
+      "section": "F",
+      "milestone": "M3",
+      "description": "Task queue, ledger e dispatcher nel codice",
+      "state": "PARTIAL",
+      "files": [
+        "server/orchestrator_v1/core/task_queue.py",
+        "server/orchestrator_v1/core/ledger.py",
+        "server/orchestrator_v1/core/dispatcher.py"
+      ],
+      "mission": "JV-19",
+      "depends_on": [],
+      "pass": "Una task reale percorre coda, ledger e dispatcher e torna all'utente.",
+      "tests": [
+        "test esistenti della coda"
+      ],
+      "evidence": "Il codice c'e'. Il dispatcher di produzione non e' stato avviato. Il file di coda puo' essere assente.",
+      "risks": [
+        "Creare la coda solo leggendola."
+      ],
+      "cost": "0",
+      "authorization": "APPROVAL_REQUIRED"
+    },
+    {
+      "id": "F02",
+      "section": "F",
+      "milestone": "M3",
+      "description": "JV-20 handoff con due worker simulati",
+      "state": "DONE",
+      "files": [
+        "NEXUS_JV20_SYNTHETIC_HANDOFF/TEST_RESULTS.md"
+      ],
+      "mission": "JV-20",
+      "depends_on": [
+        "F01"
+      ],
+      "pass": "11 prove sintetiche nel temporaneo, senza dispatcher di produzione.",
+      "tests": [
+        "JV-20 11/11"
+      ],
+      "evidence": "Pilota sintetico passato. reviewer-sim non e' indipendente.",
+      "risks": [
+        "Trattare il pilota come produzione."
+      ],
+      "cost": "0",
+      "authorization": "GRANTED"
+    },
+    {
+      "id": "F03",
+      "section": "F",
+      "milestone": "M3",
+      "description": "Contratto unico delle task e stati canonici",
+      "state": "PARTIAL",
+      "files": [
+        "NEXUS_JV19_AGENT_HANDOFF",
+        "server/orchestrator_v1/core/task_queue.py"
+      ],
+      "mission": "JV-19",
+      "depends_on": [
+        "F01"
+      ],
+      "pass": "Gli stati usati sono solo quelli canonici, senza alias operativi.",
+      "tests": [],
+      "evidence": "Progetto JV-19. Gli stati della coda esistono nel codice. Non c'e' un contratto unico collaudato end-to-end.",
+      "risks": [
+        "Inventare uno stato."
+      ],
+      "cost": "0",
+      "authorization": "APPROVAL_REQUIRED"
+    },
+    {
+      "id": "F04",
+      "section": "F",
+      "milestone": "M3",
+      "description": "Routing automatico verso agenti disponibili",
+      "state": "NOT_STARTED",
+      "files": [],
+      "mission": "JV-27/JV-32",
+      "depends_on": [
+        "E07"
+      ],
+      "pass": "Una task arriva a un connettore reale autorizzato.",
+      "tests": [],
+      "evidence": "Nessun connettore reale acceso.",
+      "risks": [
+        "Routing verso un provider a pagamento."
+      ],
+      "cost": "UNKNOWN",
+      "authorization": "APPROVAL_REQUIRED"
+    },
+    {
+      "id": "F05",
+      "section": "F",
+      "milestone": "M3",
+      "description": "Passaggio task, esecuzione, review e rapporto",
+      "state": "PARTIAL",
+      "files": [
+        "NEXUS_JV20_SYNTHETIC_HANDOFF"
+      ],
+      "mission": "JV-20/JV-28",
+      "depends_on": [
+        "F02"
+      ],
+      "pass": "Il passaggio e' osservato fuori dal temporaneo, con review separata.",
+      "tests": [
+        "JV-20"
+      ],
+      "evidence": "Wave 04 usa la classe DurableQueueDispatcher su una coda temporanea: review respinta in ESCALATION_REQUIRED, rapporto con digest nel ledger, RUNNING orfano in BLOCKED, stop di emergenza in CANCELLED. Due processi, un solo claim. Il dispatcher di produzione non e stato avviato e task_queue.py non e stato modificato.",
+      "risks": [
+        "Doppia esecuzione."
+      ],
+      "cost": "0",
+      "authorization": "APPROVAL_REQUIRED"
+    },
+    {
+      "id": "F06",
+      "section": "F",
+      "milestone": "M3",
+      "description": "Comunicazione tra agenti con autenticazione e idempotenza",
+      "state": "PARTIAL",
+      "files": [],
+      "mission": "JV-28",
+      "depends_on": [
+        "F03"
+      ],
+      "pass": "Mittente verificato, duplicati rilevati, nessuna falsa approvazione.",
+      "tests": [],
+      "evidence": "Due processi hanno consegnato lo stesso correlation id: uno registrato, uno duplicato. Un execution id diverso non prende la task. I permessi extra sono rifiutati.",
+      "risks": [
+        "Fidarsi di un nome scritto nel JSON."
+      ],
+      "cost": "0",
+      "authorization": "APPROVAL_REQUIRED"
+    },
+    {
+      "id": "F07",
+      "section": "F",
+      "milestone": "M3",
+      "description": "Controllo dipendenze, lock e timeout",
+      "state": "PARTIAL",
+      "files": [
+        "server/orchestrator_v1/core/dispatcher.py"
+      ],
+      "mission": "JV-19/JV-20",
+      "depends_on": [
+        "F01"
+      ],
+      "pass": "Un timeout non diventa FAIL e un lock impedisce la sovrapposizione.",
+      "tests": [
+        "JV-20"
+      ],
+      "evidence": "Il lock del file adiacente serializza i worker fittizi. Wave 03 aggiunge lease, heartbeat e riconciliazione nel candidato, fuori da TaskQueue. Il sorgente di produzione resta single-process, con RLock interno, e non e stato modificato.",
+      "risks": [
+        "Retry cieco."
+      ],
+      "cost": "0",
+      "authorization": "APPROVAL_REQUIRED"
+    },
+    {
+      "id": "F08",
+      "section": "F",
+      "milestone": "M3",
+      "description": "Revisione indipendente e approvazione umana",
+      "state": "NOT_STARTED",
+      "files": [],
+      "mission": "JV-28",
+      "depends_on": [
+        "F05"
+      ],
+      "pass": "Il revisore non vede la soluzione prima della review e non condivide l'ambiente del worker.",
+      "tests": [],
+      "evidence": "JV-20 ha dichiarato reviewer-sim non indipendente.",
+      "risks": [
+        "Due processi sullo stesso PC contati come indipendenza."
+      ],
+      "cost": "0",
+      "authorization": "APPROVAL_REQUIRED"
+    },
+    {
+      "id": "F09",
+      "section": "F",
+      "milestone": "M3",
+      "description": "Raccolta automatica dei report",
+      "state": "NOT_STARTED",
+      "files": [],
+      "mission": "JV-19",
+      "depends_on": [
+        "F05"
+      ],
+      "pass": "Il rapporto archiviato ha provenienza e non e' un risultato attestato solo perche' esiste.",
+      "tests": [],
+      "evidence": "Nessun raccoglitore attivo.",
+      "risks": [
+        "Un report di agente trattato come verifica."
+      ],
+      "cost": "0",
+      "authorization": "APPROVAL_REQUIRED"
+    },
+    {
+      "id": "F10",
+      "section": "F",
+      "milestone": "M3",
+      "description": "Ritorno a ChatGPT e notifiche esterne",
+      "state": "NOT_STARTED",
+      "files": [
+        "NEXUS_JV19_AGENT_HANDOFF"
+      ],
+      "mission": "JV-19",
+      "depends_on": [
+        "F09"
+      ],
+      "pass": "Un canale verificato inserisce il rapporto. Fino ad allora il riepilogo resta un file.",
+      "tests": [],
+      "evidence": "CHAT_RELAY_UNAVAILABLE. Questa chat non ha un relay.",
+      "risks": [
+        "Dichiarare l'inserimento nella conversazione ChatGPT."
+      ],
+      "cost": "UNKNOWN",
+      "authorization": "APPROVAL_REQUIRED"
+    },
+    {
+      "id": "G01",
+      "section": "G",
+      "milestone": "M1",
+      "description": "Lettura stato QUEUE_ABSENT",
+      "state": "DONE",
+      "files": [
+        "server/jarvis_v1/awareness/skills.py",
+        "server/jarvis_v1/desktop/status_view.py"
+      ],
+      "mission": "JV-08/JV-23",
+      "depends_on": [],
+      "pass": "La coda assente e' letta e non viene descritta come missione fallita.",
+      "tests": [
+        "test_queue_absent_is_not_a_failure_and_reported_is_not_verified"
+      ],
+      "evidence": "Osservato in locale. Il file di coda non viene creato dalla lettura.",
+      "risks": [
+        "Il modello, senza il guard del canale desktop, puo' ripetere QUEUE_ABSENT come stato."
+      ],
+      "cost": "0",
+      "authorization": "GRANTED"
+    },
+    {
+      "id": "G02",
+      "section": "G",
+      "milestone": "M5",
+      "description": "Inventario affidabile di tutte le missioni",
+      "state": "PARTIAL",
+      "files": [
+        "NEXUS_JARVIS_CONTINUOUS_PROGRAM_V1/CHECKLIST_REGISTRY.json"
+      ],
+      "mission": "programma continuo",
+      "depends_on": [
+        "G01"
+      ],
+      "pass": "Ogni missione ha commit, worktree e stato, compresi i worktree non aperti.",
+      "tests": [],
+      "evidence": "Lo stato mostra l'elenco git worktree in sola lettura. Non assegna uno stato a ogni missione e non apre i documenti.",
+      "risks": [
+        "Prendere l'ultimo file modificato come baseline."
+      ],
+      "cost": "0",
+      "authorization": "GRANTED"
+    },
+    {
+      "id": "G03",
+      "section": "G",
+      "milestone": "M5",
+      "description": "Dashboard con percentuali e blocchi verificati",
+      "state": "NOT_STARTED",
+      "files": [],
+      "mission": "JV-33",
+      "depends_on": [
+        "G02"
+      ],
+      "pass": "La percentuale di una missione non viene mostrata come percentuale del progetto.",
+      "tests": [],
+      "evidence": "Nessuna dashboard.",
+      "risks": [
+        "Percentuali dichiarate dal modello."
+      ],
+      "cost": "0",
+      "authorization": "APPROVAL_REQUIRED"
+    },
+    {
+      "id": "G04",
+      "section": "G",
+      "milestone": "M5",
+      "description": "Ricerca su documenti e rapporti autorizzati",
+      "state": "PARTIAL",
+      "files": [],
+      "mission": "JV-29",
+      "depends_on": [
+        "H03"
+      ],
+      "pass": "L'indice ha provenienza e non legge il Vault.",
+      "tests": [],
+      "evidence": "La scheda Conoscenza NEXUS interroga le quattro fonti gia' autorizzate e rifiuta il Vault. Il collaudo del proprietario e' ancora da fare.",
+      "risks": [
+        "Aprire il Vault."
+      ],
+      "cost": "0",
+      "authorization": "APPROVAL_REQUIRED"
+    },
+    {
+      "id": "G05",
+      "section": "G",
+      "milestone": "M5",
+      "description": "Memoria delle decisioni e delle autorizzazioni",
+      "state": "PARTIAL",
+      "files": [],
+      "mission": "JV-29",
+      "depends_on": [
+        "C03"
+      ],
+      "pass": "Ogni autorizzazione ha ambito, scadenza, autore e conferma.",
+      "tests": [],
+      "evidence": "Il riepilogo mostra le decisioni pendenti del pilota, con stato PENDING. Non assegna scadenza e autore a ogni si' storico.",
+      "risks": [
+        "Un si' vecchio riusato per un ambito nuovo."
+      ],
+      "cost": "0",
+      "authorization": "APPROVAL_REQUIRED"
+    },
+    {
+      "id": "G06",
+      "section": "G",
+      "milestone": "M5",
+      "description": "Monitoraggio dei progetti senza trading operativo",
+      "state": "NOT_STARTED",
+      "files": [],
+      "mission": "JV-33",
+      "depends_on": [
+        "G01"
+      ],
+      "pass": "Sola lettura, fonti verificabili, nessun ordine.",
+      "tests": [],
+      "evidence": "Nessun monitor. Il trading resta vietato dal gate.",
+      "risks": [
+        "Un monitoraggio che invia ordini."
+      ],
+      "cost": "0",
+      "authorization": "APPROVAL_REQUIRED"
+    },
+    {
+      "id": "H01",
+      "section": "H",
+      "milestone": "M2",
+      "description": "Permessi granulari per skill",
+      "state": "PARTIAL",
+      "files": [
+        "server/jarvis_v1/desktop/permissions.py"
+      ],
+      "mission": "JV-23",
+      "depends_on": [],
+      "pass": "Ogni skill ha un permesso di codice, non solo una frase nel prompt.",
+      "tests": [
+        "test_unauthorized_actions_never_run"
+      ],
+      "evidence": "Livello 2 e lista di rifiuti. Non copre tutte le skill future.",
+      "risks": [
+        "Il canale desktop usato come permesso."
+      ],
+      "cost": "0",
+      "authorization": "GRANTED"
+    },
+    {
+      "id": "H02",
+      "section": "H",
+      "milestone": "M5",
+      "description": "Emergency Stop indipendente dal modello",
+      "state": "PARTIAL",
+      "files": [
+        "server/jarvis_v1/desktop/window.py",
+        "server/jarvis_v1/desktop/session.py"
+      ],
+      "mission": "JV-23",
+      "depends_on": [
+        "A01"
+      ],
+      "pass": "Lo stop ferma invii e azioni nuove e non dipende dal testo del modello.",
+      "tests": [
+        "test_emergency_stop_blocks_chat_and_does_not_import_dispatcher"
+      ],
+      "evidence": "Il pulsante blocca la finestra. Non chiude Ollama ne' altri processi. Il collaudo complessivo non e' stato fatto dal proprietario.",
+      "risks": [
+        "Credere che lo stop fermi il gateway."
+      ],
+      "cost": "0",
+      "authorization": "GRANTED"
+    },
+    {
+      "id": "H03",
+      "section": "H",
+      "milestone": "M3",
+      "description": "Isolamento dei file personali e del Vault",
+      "state": "PARTIAL",
+      "files": [],
+      "mission": "JV-26",
+      "depends_on": [
+        "E04"
+      ],
+      "pass": "Un test negativo impedisce la lettura del Vault.",
+      "tests": [],
+      "evidence": "Il gate desktop rifiuta read_vault. La policy JV-26 rifiuta un percorso di Vault sintetico. Non esiste ancora un account o una VM che impedisca la lettura al sistema operativo.",
+      "risks": [
+        "Accesso dal processo dello stesso utente Windows."
+      ],
+      "cost": "0",
+      "authorization": "APPROVAL_REQUIRED"
+    },
+    {
+      "id": "H04",
+      "section": "H",
+      "milestone": "M5",
+      "description": "Gestione segreti e rotazione credenziali",
+      "state": "PARTIAL",
+      "files": [
+        "server/jarvis_v1/desktop/gateway_auth.py"
+      ],
+      "mission": "JV-23R",
+      "depends_on": [],
+      "pass": "Nessun token nei report o nei prompt. La rotazione e' dimostrata.",
+      "tests": [
+        "test_jv23r_gateway_auth.py",
+        "test_jv24r_desktop_identity.py"
+      ],
+      "evidence": "I token reali non sono stati stampati. La rotazione non e' stata eseguita.",
+      "risks": [
+        "Copiare il .env nel worktree."
+      ],
+      "cost": "0",
+      "authorization": "APPROVAL_REQUIRED"
+    },
+    {
+      "id": "H05",
+      "section": "H",
+      "milestone": "M3",
+      "description": "Autenticazione e audit delle azioni degli agenti",
+      "state": "PARTIAL",
+      "files": [],
+      "mission": "JV-28",
+      "depends_on": [
+        "F06"
+      ],
+      "pass": "Ogni azione ha identita' verificata e un log senza testo segreto.",
+      "tests": [],
+      "evidence": "Gli eventi sintetici del protocollo portano l'identita' verificata del mittente e non contengono token. Non c'e' un audit di agenti reali.",
+      "risks": [
+        "Log con prompt o token."
+      ],
+      "cost": "0",
+      "authorization": "APPROVAL_REQUIRED"
+    },
+    {
+      "id": "H06",
+      "section": "H",
+      "milestone": "M5",
+      "description": "Backup e recovery della memoria e delle missioni",
+      "state": "NOT_STARTED",
+      "files": [],
+      "mission": "JV-33",
+      "depends_on": [
+        "C03"
+      ],
+      "pass": "Un restore di prova conserva l'integrita' e la cancellazione resta possibile.",
+      "tests": [],
+      "evidence": "Nessun backup collaudato.",
+      "risks": [
+        "Ripristinare dati non confermati."
+      ],
+      "cost": "0",
+      "authorization": "APPROVAL_REQUIRED"
+    },
+    {
+      "id": "H07",
+      "section": "H",
+      "milestone": "M5",
+      "description": "Gestione input non attendibili e prompt injection",
+      "state": "PARTIAL",
+      "files": [
+        "LocalBridge/nexus_local_inference_gateway.py"
+      ],
+      "mission": "JV-24R",
+      "depends_on": [
+        "A03"
+      ],
+      "pass": "Documenti e output dei worker restano dati. Non diventano ordini ne' prompt di sistema.",
+      "tests": [
+        "test_arbitrary_prompt_fields_are_ignored"
+      ],
+      "evidence": "I campi system, prompt e profile sono ignorati nel codice nuovo. Il processo vivo non ha quel codice.",
+      "risks": [
+        "Un documento caricato che contiene istruzioni."
+      ],
+      "cost": "0",
+      "authorization": "GRANTED"
+    },
+    {
+      "id": "H08",
+      "section": "H",
+      "milestone": "M5",
+      "description": "Revisione sicurezza end-to-end",
+      "state": "NOT_STARTED",
+      "files": [],
+      "mission": "JV-33",
+      "depends_on": [
+        "H02",
+        "H03",
+        "H07"
+      ],
+      "pass": "Prove reali di violazione, timeout, errore e stop.",
+      "tests": [],
+      "evidence": "Prove sintetiche sparse. Nessuna revisione unica.",
+      "risks": [
+        "Dichiarare sicuro un insieme di test unitari."
+      ],
+      "cost": "0",
+      "authorization": "APPROVAL_REQUIRED"
+    },
+    {
+      "id": "I01",
+      "section": "I",
+      "milestone": "M5",
+      "description": "Monitoraggio gateway, Ollama, GUI e worker",
+      "state": "PARTIAL",
+      "files": [
+        "server/jarvis_v1/awareness/skills.py",
+        "server/jarvis_v1/desktop/session.py"
+      ],
+      "mission": "JV-23",
+      "depends_on": [
+        "A05"
+      ],
+      "pass": "Un health check comprensibile copre i quattro processi.",
+      "tests": [
+        "test_jv23r_gateway_auth.py"
+      ],
+      "evidence": "Health di gateway e Ollama. GUI e worker non hanno un monitor unico.",
+      "risks": [
+        "Un health senza token scambiato per chat pronta."
+      ],
+      "cost": "0",
+      "authorization": "GRANTED"
+    },
+    {
+      "id": "I02",
+      "section": "I",
+      "milestone": "M2",
+      "description": "Activity Center e storico delle azioni",
+      "state": "NOT_STARTED",
+      "files": [
+        "NEXUS_JV22_PERSONAL_OS/ACTIVITY_CENTER_SPEC.md"
+      ],
+      "mission": "JV-22/JV-30",
+      "depends_on": [
+        "D01"
+      ],
+      "pass": "Proposta, simulazione ed esecuzione sono etichette distinte.",
+      "tests": [],
+      "evidence": "Solo specifica.",
+      "risks": [
+        "Una simulazione mostrata come esecuzione."
+      ],
+      "cost": "0",
+      "authorization": "APPROVAL_REQUIRED"
+    },
+    {
+      "id": "I03",
+      "section": "I",
+      "milestone": "M5",
+      "description": "Log minimizzati senza dati sensibili",
+      "state": "PARTIAL",
+      "files": [
+        "server/jarvis_v1/local_chat_cli.py"
+      ],
+      "mission": "JV-06",
+      "depends_on": [
+        "H04"
+      ],
+      "pass": "Rotazione e retention dimostrate. Il log non contiene prompt ne' token.",
+      "tests": [
+        "test_ready_file_shows_chat_pronta_and_hides_the_token"
+      ],
+      "evidence": "diag_record tiene lunghezze e codici. Rotazione non collaudata.",
+      "risks": [
+        "Un log di debug che conserva il testo."
+      ],
+      "cost": "0",
+      "authorization": "GRANTED"
+    },
+    {
+      "id": "I04",
+      "section": "I",
+      "milestone": "M4",
+      "description": "Recovery da crash e ripresa delle task",
+      "state": "NOT_STARTED",
+      "files": [
+        "server/orchestrator_v1/core/task_queue.py"
+      ],
+      "mission": "JV-31/JV-27",
+      "depends_on": [
+        "A07",
+        "F07"
+      ],
+      "pass": "Dopo un crash non parte una seconda esecuzione incerta.",
+      "tests": [],
+      "evidence": "recover_orphaned_running blocca i RUNNING nel codice. Nessun crash della finestra e' stato provato.",
+      "risks": [
+        "Retry automatico."
+      ],
+      "cost": "0",
+      "authorization": "APPROVAL_REQUIRED"
+    },
+    {
+      "id": "I05",
+      "section": "I",
+      "milestone": "M5",
+      "description": "Controllo prestazioni, CPU, RAM, tempi e costi",
+      "state": "NOT_STARTED",
+      "files": [],
+      "mission": "JV-25",
+      "depends_on": [
+        "E05"
+      ],
+      "pass": "Soglie verificabili e costi separati dai tempi.",
+      "tests": [],
+      "evidence": "Tempi di singole risposte, non una statistica continua.",
+      "risks": [
+        "Misurare il costo di un provider non usato."
+      ],
+      "cost": "0",
+      "authorization": "APPROVAL_REQUIRED"
+    },
+    {
+      "id": "I06",
+      "section": "I",
+      "milestone": "M5",
+      "description": "Suite di regressione con prove reali",
+      "state": "PARTIAL",
+      "files": [
+        "server/tests/test_jv23_desktop_v1.py",
+        "server/tests/test_jv24r_desktop_identity.py"
+      ],
+      "mission": "JV-33",
+      "depends_on": [
+        "A03",
+        "A05"
+      ],
+      "pass": "Una suite integrata percorre finestra, gateway vivo, guasto e stop.",
+      "tests": [
+        "12 test desktop",
+        "test identita'"
+      ],
+      "evidence": "Molti test sintetici. Manca il collaudo integrato sul processo vivo.",
+      "risks": [
+        "Contare i test unitari come prontezza."
+      ],
+      "cost": "0",
+      "authorization": "APPROVAL_REQUIRED"
+    },
+    {
+      "id": "J01",
+      "section": "J",
+      "milestone": "M4",
+      "description": "Interfaccia e accesso iPhone progettati",
+      "state": "PARTIAL",
+      "files": [
+        "server/jarvis_v1/desktop/notifications.py",
+        "NEXUS_JV22_PERSONAL_OS/DESKTOP_MOBILE_EXPERIENCE.md"
+      ],
+      "mission": "JV-22",
+      "depends_on": [],
+      "pass": "Il canale resta disattivo finche' non c'e' un si' e un accesso autenticato.",
+      "tests": [
+        "test_local_reminder_notification_is_not_a_windows_toast"
+      ],
+      "evidence": "IPHONE_ENABLED e' false.",
+      "risks": [
+        "Aprire un tunnel per provarlo."
+      ],
+      "cost": "0",
+      "authorization": "APPROVAL_REQUIRED"
+    },
+    {
+      "id": "J02",
+      "section": "J",
+      "milestone": "M4",
+      "description": "Accesso remoto autenticato e sicuro",
+      "state": "NOT_STARTED",
+      "files": [],
+      "mission": "JV-31",
+      "depends_on": [
+        "J01",
+        "H04"
+      ],
+      "pass": "Il gateway locale non e' esposto direttamente.",
+      "tests": [],
+      "evidence": "Il gateway si lega a 127.0.0.1. Nessun accesso remoto autorizzato.",
+      "risks": [
+        "Esposizione della porta."
+      ],
+      "cost": "UNKNOWN",
+      "authorization": "APPROVAL_REQUIRED"
+    },
+    {
+      "id": "J03",
+      "section": "J",
+      "milestone": "M4",
+      "description": "Notifiche su iPhone",
+      "state": "NOT_STARTED",
+      "files": [
+        "server/jarvis_v1/desktop/notifications.py"
+      ],
+      "mission": "JV-30",
+      "depends_on": [
+        "J02"
+      ],
+      "pass": "Una notifica redatta passa da un canale autorizzato.",
+      "tests": [],
+      "evidence": "Canale spento.",
+      "risks": [
+        "Push remoto non autorizzato."
+      ],
+      "cost": "UNKNOWN",
+      "authorization": "APPROVAL_REQUIRED"
+    },
+    {
+      "id": "J04",
+      "section": "J",
+      "milestone": "M4",
+      "description": "Connettori email, calendario e servizi scelti",
+      "state": "NOT_STARTED",
+      "files": [],
+      "mission": "JV-30",
+      "depends_on": [
+        "D06",
+        "D03"
+      ],
+      "pass": "Ogni servizio ha consenso e permesso propri.",
+      "tests": [],
+      "evidence": "Nessun connettore.",
+      "risks": [
+        "Un consenso unico per tutti i servizi."
+      ],
+      "cost": "UNKNOWN",
+      "authorization": "APPROVAL_REQUIRED"
+    },
+    {
+      "id": "J05",
+      "section": "J",
+      "milestone": "M4",
+      "description": "Controllo di casa, dispositivi e PC",
+      "state": "NOT_STARTED",
+      "files": [],
+      "mission": "JV-31",
+      "depends_on": [
+        "H01"
+      ],
+      "pass": "Solo dispositivi elencati e autorizzati.",
+      "tests": [],
+      "evidence": "Nessun controllo dispositivi.",
+      "risks": [
+        "Un comando del modello verso un dispositivo."
+      ],
+      "cost": "UNKNOWN",
+      "authorization": "APPROVAL_REQUIRED"
+    },
+    {
+      "id": "J06",
+      "section": "J",
+      "milestone": "M5",
+      "description": "Motore di miglioramento continuo controllato",
+      "state": "NOT_STARTED",
+      "files": [],
+      "mission": "JV-33",
+      "depends_on": [
+        "F08"
+      ],
+      "pass": "Una proposta misurata passa da review e approvazione prima di entrare nel prodotto.",
+      "tests": [],
+      "evidence": "Nessun motore. Questo registro e' manuale.",
+      "risks": [
+        "Applicare una patch al checkout principale senza si'."
+      ],
+      "cost": "0",
+      "authorization": "APPROVAL_REQUIRED"
+    }
+  ],
+  "wave01_note": "Aggiornato nel worktree cursor/jv-wave01-1242. La prontezza V1 resta 3/10.",
+  "wave02_note": "JV-29, JV-30 e JV-31 non sono stati riassegnati. La prontezza resta 3/10.",
+  "wave03_note": "JV-34, JV-35, JV-36 e JV-37 non alzano la prontezza. Il gateway 8765, PID 7532, non e stato sostituito. JV-29, JV-30 e JV-31 restano le missioni gia assegnate.",
+  "wave04_note": "JV-38, JV-39 e JV-40 non alzano la prontezza. Il pacchetto di attivazione streaming e' pronto e il PID 7532 non e' stato sostituito."
+}

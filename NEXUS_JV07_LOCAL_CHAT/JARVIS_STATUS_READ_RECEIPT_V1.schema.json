@@ -1,0 +1,89 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "JARVIS_STATUS_READ_RECEIPT_V1",
+  "title": "JARVIS_STATUS_READ_RECEIPT_V1",
+  "description": "Read-only receipt for one status projection. The embedded export is JARVIS_STATUS_EXPORT_V1 revision 2 only when every required boolean was observed. Contract constants are not observations. No prompts, commands, paths, mission payloads, or credentials.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema", "revision", "request_id", "outcome", "scope", "identity",
+    "grant", "snapshot", "export", "observations", "limits", "retries",
+    "contract_constants"
+  ],
+  "properties": {
+    "schema": {"const": "JARVIS_STATUS_READ_RECEIPT_V1"},
+    "revision": {"const": 1},
+    "request_id": {"type": "string", "pattern": "^[a-f0-9]{32}$"},
+    "outcome": {
+      "enum": [
+        "OK", "DEGRADED", "AUTHORIZATION_DENIED", "GRANT_REVOKED", "GRANT_EXPIRED",
+        "GRANT_EXPIRY_REQUIRED", "SCOPE_REJECTED", "MALFORMED", "TIMEOUT",
+        "INCOMPATIBLE", "TRANSPORT_ERROR", "AUDIT_FAILED"
+      ]
+    },
+    "scope": {"const": "status-readonly"},
+    "identity": {"type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,63}$"},
+    "grant": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["state", "expires_at", "revoked"],
+      "properties": {
+        "state": {"enum": ["VALID", "REVOKED", "EXPIRED", "EXPIRY_REQUIRED", "SCOPE_REJECTED", "UNAUTHENTICATED", "ABSENT"]},
+        "expires_at": {"type": ["string", "null"]},
+        "revoked": {"type": "boolean"}
+      }
+    },
+    "snapshot": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["state", "generated_at", "expires_at"],
+      "properties": {
+        "state": {"enum": ["FRESH", "SOURCE_STALE", "SOURCE_ABSENT"]},
+        "generated_at": {"type": ["string", "null"]},
+        "expires_at": {"type": ["string", "null"]}
+      }
+    },
+    "export": {"type": ["object", "null"]},
+    "observations": {
+      "type": "array",
+      "maxItems": 16,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["subject", "state", "value", "source", "verification"],
+        "properties": {
+          "subject": {"type": "string", "maxLength": 64},
+          "state": {
+            "enum": [
+              "OBSERVED_POSITIVE", "OBSERVED_NEGATIVE", "UNKNOWN", "SOURCE_ABSENT",
+              "SOURCE_STALE", "AUTHORIZATION_DENIED", "TRANSPORT_ERROR"
+            ]
+          },
+          "value": {"type": ["boolean", "string", "null"], "maxLength": 64},
+          "source": {"type": "string", "maxLength": 64},
+          "verification": {"enum": ["verified", "reported", "absent"]}
+        }
+      }
+    },
+    "limits": {
+      "type": "array",
+      "maxItems": 16,
+      "items": {"type": "string", "pattern": "^[A-Z][A-Z0-9_]{0,63}$"}
+    },
+    "retries": {"const": 0},
+    "contract_constants": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["field", "value", "state", "note"],
+        "properties": {
+          "field": {"type": "string"},
+          "value": {},
+          "state": {"const": "UNKNOWN"},
+          "note": {"const": "REV2_CONSTANT"}
+        }
+      }
+    }
+  }
+}

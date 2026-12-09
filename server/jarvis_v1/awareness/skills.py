@@ -7,7 +7,10 @@ queue contract.
 from __future__ import annotations
 
 import json
+import os
 import re
+import subprocess
+import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -218,24 +221,119 @@ def _next_steps(text: str) -> list[str]:
     return steps
 
 
-def _head(root: Path):
-    path = resolve_allowed(root, ".git/HEAD")
-    if not path.is_file():
+def _budget(deadline, timeout_s: float) -> float:
+    if deadline is None:
+        return timeout_s
+    remaining = deadline - time.monotonic()
+    if remaining <= 0:
+        raise TimeoutError("DEADLINE")
+    return min(float(timeout_s), remaining)
+
+
+def _git_dir(root: Path) -> Path | None:
+    """Resolve only the git directory named by this checkout.
+
+    A linked worktree stores ``gitdir:`` in the ``.git`` file. A checkout
+    without that file or directory is not replaced with a parent repository.
+    """
+    marker = root / ".git"
+    try:
+        if marker.is_dir():
+            return marker.resolve()
+        if not marker.is_file():
+            return None
+        text = marker.read_text(encoding="utf-8").strip()
+    except OSError:
         return None
-    value = path.read_text(encoding="utf-8").strip()
-    observed = datetime.fromtimestamp(path.stat().st_mtime, timezone.utc)
-    return {"source": ".git/HEAD", "observed_at": _iso(observed), "verification": "verified",
+    if not text.lower().startswith("gitdir:"):
+        return None
+    raw = text.split(":", 1)[1].strip().strip('"')
+    if not raw:
+        return None
+    target = Path(raw)
+    if not target.is_absolute():
+        target = marker.parent / target
+    try:
+        target = target.resolve()
+        if not (target / "HEAD").is_file():
+            return None
+    except OSError:
+        return None
+    return target
+
+
+def _git_rev_parse(root: Path, git_dir: Path, timeout_s: float) -> str | None:
+    env = os.environ.copy()
+    env.pop("GIT_DIR", None)
+    env.pop("GIT_WORK_TREE", None)
+    try:
+        completed = subprocess.run(
+            ["git", "--git-dir", str(git_dir), "--work-tree", str(root), "rev-parse", "HEAD"],
+            capture_output=True,
+            text=True,
+            timeout=max(0.1, min(float(timeout_s), 2.0)),
+            env=env,
+            check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    if completed.returncode != 0:
+        return None
+    value = (completed.stdout or "").strip().lower()
+    if len(value) < 7 or len(value) > 64 or any(ch not in "0123456789abcdef" for ch in value):
+        return None
+    return value
+
+
+def _head(root: Path, timeout_s: float = 2.0):
+    git_dir = _git_dir(root)
+    if git_dir is None:
+        return None
+    head_path = git_dir / "HEAD"
+    try:
+        value = head_path.read_text(encoding="utf-8").strip()
+        observed = datetime.fromtimestamp(head_path.stat().st_mtime, timezone.utc)
+    except OSError:
+        return None
+    commit = _git_rev_parse(root, git_dir, timeout_s)
+    fact = {"source": ".git/HEAD", "observed_at": _iso(observed), "verification": "verified",
             "ref": value[:120]}
+    if commit:
+        fact["commit"] = commit
+    if not (root / ".git").is_dir():
+        fact["resolution"] = "gitdir-pointer"
+    return fact
 
 
 def _worktrees(root: Path):
-    base = root / ".git" / "worktrees"
+    git_dir = _git_dir(root)
+    if git_dir is None:
+        return []
+    base = git_dir / "worktrees"
+    common_file = git_dir / "commondir"
+    try:
+        if common_file.is_file():
+            raw = common_file.read_text(encoding="utf-8").strip()
+            if raw:
+                common = Path(raw)
+                if not common.is_absolute():
+                    common = git_dir / common
+                base = common.resolve() / "worktrees"
+    except OSError:
+        return []
     if not base.is_dir():
         return []
     names = []
-    for child in sorted(base.iterdir()):
-        if child.is_dir() and (child / "HEAD").is_file():
-            names.append(child.name)
+    try:
+        children = sorted(base.iterdir())
+    except OSError:
+        return []
+    for child in children:
+        try:
+            if child.is_dir() and (child / "HEAD").is_file():
+                names.append(child.name)
+        except OSError:
+            continue
     return names
 
 
@@ -250,19 +348,20 @@ def probe_gateway(timeout_s: float = 2.0):
 
 
 def get_nexus_status(grant: ReadGrant, root: Path, *, reader=default_reader, timeout_s: float = 2.0,
-                     now=None, health_probe=probe_gateway, stale_after=timedelta(days=2)):
-    grant.require("get_nexus_status")
+                     now=None, health_probe=probe_gateway, stale_after=timedelta(days=2),
+                     deadline=None):
+    grant.require("get_nexus_status", now=now)
     current = _now(now)
     limits = []
     facts = []
-    head = _head(root)
+    head = _head(root, _budget(deadline, timeout_s))
     if head:
         facts.append({"subject": "repository", **head})
     else:
         limits.append("HEAD_ABSENT")
     facts.append({"subject": "worktrees", "source": ".git/worktrees", "verification": "verified",
                   "observed_at": _iso(current), "names": _worktrees(root)})
-    records, queue_state = load_tasks(root, reader=reader, timeout_s=timeout_s)
+    records, queue_state = load_tasks(root, reader=reader, timeout_s=_budget(deadline, timeout_s))
     if records is None:
         facts.append({"subject": "missions", "source": "task_queue", "verification": "verified",
                       "observed_at": _iso(current), "state": "UNAVAILABLE", "reason": queue_state})
@@ -280,7 +379,7 @@ def get_nexus_status(grant: ReadGrant, root: Path, *, reader=default_reader, tim
     facts.append(codex)
     steps_source = "NEXUS_JV07_LOCAL_CHAT/JV07_LOCAL_CHAT_RELIABILITY.md"
     try:
-        text, observed = _report_text(root, steps_source, reader, timeout_s)
+        text, observed = _report_text(root, steps_source, reader, _budget(deadline, timeout_s))
     except TimeoutError:
         text, observed = None, None
         limits.append("SOURCE_TIMEOUT")
@@ -302,9 +401,11 @@ def get_nexus_status(grant: ReadGrant, root: Path, *, reader=default_reader, tim
         limits.append("CONTROL_CENTER_REPORT_ABSENT")
     if health_probe is not None:
         try:
-            health = health_probe(timeout_s)
-        except TimeoutError:
-            health = {"reachable": False, "ollama_reachable": None}
+            health = health_probe(_budget(deadline, timeout_s))
+        except TimeoutError as exc:
+            if exc.args and exc.args[0] == "DEADLINE":
+                raise
+            health = {"reachable": None, "ollama_reachable": None, "error": "SOURCE_TIMEOUT"}
             limits.append("SOURCE_TIMEOUT")
         facts.append({"subject": "local_gateway", "source": "127.0.0.1:8765/v1/jarvis/health",
                       "verification": "verified", "observed_at": _iso(current), **health})

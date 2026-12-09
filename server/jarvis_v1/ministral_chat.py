@@ -108,11 +108,14 @@ def gateway_error_code(payload):
     return None
 
 
-def _call_gateway(text, history, *, timeout, opener=urllib.request.urlopen):
+def _call_gateway(text, history, *, timeout, opener=urllib.request.urlopen, channel=None):
     gateway_url, token, _ = _configuration()
     if not gateway_url or not token:
         return {"ok": False, "error": "GATEWAY_NOT_CONFIGURED"}
-    body = json.dumps({"text": text, "history": history}).encode("utf-8")
+    payload = {"text": text, "history": history}
+    if channel == "desktop":
+        payload["channel"] = "desktop"
+    body = json.dumps(payload).encode("utf-8")
     req = urllib.request.Request(
         gateway_url.rstrip("/") + "/v1/jarvis/chat", data=body,
         headers={"Content-Type": "application/json", "Authorization": f"Bearer {token}"})
@@ -157,13 +160,14 @@ def bounded_history(turns):
     return [t for t in (turns or []) if isinstance(t, dict)][-MAX_HISTORY_TURNS:]
 
 
-def ask_mistral_direct(text, history, *, timeout=None, opener=urllib.request.urlopen):
+def ask_mistral_direct(text, history, *, timeout=None, opener=urllib.request.urlopen,
+                       channel=None):
     """Returns {"ok": True, "reply": str, "latency_ms": float} or
     {"ok": False, "error": str, "latency_ms": float} - uniform, never raises."""
     started = time.monotonic()
     _, _, configured_timeout = _configuration()
     result = _call_gateway(text, bounded_history(history), timeout=timeout or configured_timeout,
-                           opener=opener)
+                           opener=opener, channel=channel)
     latency_ms = round((time.monotonic() - started) * 1000, 2)
     _record(result, latency_ms)
     return {**result, "latency_ms": latency_ms}

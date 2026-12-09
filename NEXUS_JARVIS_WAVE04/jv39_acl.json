@@ -1,0 +1,195 @@
+﻿{
+    "paths":  [
+                  {
+                      "path":  "C:\\Users\\User\\ClaudeWork\\MAX",
+                      "exists":  true,
+                      "owner":  "DESKTOP-JNFS6CC\\User",
+                      "access":  [
+                                     {
+                                         "identity":  "DESKTOP-JNFS6CC\\CodexSandboxUsers",
+                                         "rights":  "ReadAndExecute, Synchronize",
+                                         "type":  "Allow",
+                                         "inherited":  true
+                                     },
+                                     {
+                                         "identity":  "NT AUTHORITY\\SYSTEM",
+                                         "rights":  "FullControl",
+                                         "type":  "Allow",
+                                         "inherited":  true
+                                     },
+                                     {
+                                         "identity":  "BUILTIN\\Administrators",
+                                         "rights":  "FullControl",
+                                         "type":  "Allow",
+                                         "inherited":  true
+                                     },
+                                     {
+                                         "identity":  "DESKTOP-JNFS6CC\\User",
+                                         "rights":  "FullControl",
+                                         "type":  "Allow",
+                                         "inherited":  true
+                                     }
+                                 ]
+                  },
+                  {
+                      "path":  "C:\\Users\\User\\ClaudeWork\\MAX\\vault",
+                      "exists":  true,
+                      "owner":  "DESKTOP-JNFS6CC\\User",
+                      "access":  [
+                                     {
+                                         "identity":  "DESKTOP-JNFS6CC\\CodexSandboxUsers",
+                                         "rights":  "ReadAndExecute, Synchronize",
+                                         "type":  "Allow",
+                                         "inherited":  true
+                                     },
+                                     {
+                                         "identity":  "NT AUTHORITY\\SYSTEM",
+                                         "rights":  "FullControl",
+                                         "type":  "Allow",
+                                         "inherited":  true
+                                     },
+                                     {
+                                         "identity":  "BUILTIN\\Administrators",
+                                         "rights":  "FullControl",
+                                         "type":  "Allow",
+                                         "inherited":  true
+                                     },
+                                     {
+                                         "identity":  "DESKTOP-JNFS6CC\\User",
+                                         "rights":  "FullControl",
+                                         "type":  "Allow",
+                                         "inherited":  true
+                                     }
+                                 ]
+                  },
+                  {
+                      "path":  "C:\\Users\\User\\ClaudeWork\\MAX\\LocalBridge\\.env",
+                      "exists":  true,
+                      "owner":  "DESKTOP-JNFS6CC\\User",
+                      "access":  [
+                                     {
+                                         "identity":  "DESKTOP-JNFS6CC\\CodexSandboxUsers",
+                                         "rights":  "ReadAndExecute, Synchronize",
+                                         "type":  "Allow",
+                                         "inherited":  true
+                                     },
+                                     {
+                                         "identity":  "NT AUTHORITY\\SYSTEM",
+                                         "rights":  "FullControl",
+                                         "type":  "Allow",
+                                         "inherited":  true
+                                     },
+                                     {
+                                         "identity":  "BUILTIN\\Administrators",
+                                         "rights":  "FullControl",
+                                         "type":  "Allow",
+                                         "inherited":  true
+                                     },
+                                     {
+                                         "identity":  "DESKTOP-JNFS6CC\\User",
+                                         "rights":  "FullControl",
+                                         "type":  "Allow",
+                                         "inherited":  true
+                                     }
+                                 ]
+                  },
+                  {
+                      "path":  "C:\\Users\\User\\ClaudeWork\\MAX-jv23",
+                      "exists":  true,
+                      "owner":  "DESKTOP-JNFS6CC\\User",
+                      "access":  [
+                                     {
+                                         "identity":  "DESKTOP-JNFS6CC\\CodexSandboxUsers",
+                                         "rights":  "ReadAndExecute, Synchronize",
+                                         "type":  "Allow",
+                                         "inherited":  true
+                                     },
+                                     {
+                                         "identity":  "NT AUTHORITY\\SYSTEM",
+                                         "rights":  "FullControl",
+                                         "type":  "Allow",
+                                         "inherited":  true
+                                     },
+                                     {
+                                         "identity":  "BUILTIN\\Administrators",
+                                         "rights":  "FullControl",
+                                         "type":  "Allow",
+                                         "inherited":  true
+                                     },
+                                     {
+                                         "identity":  "DESKTOP-JNFS6CC\\User",
+                                         "rights":  "FullControl",
+                                         "type":  "Allow",
+                                         "inherited":  true
+                                     }
+                                 ]
+                  },
+                  {
+                      "path":  "C:\\Users\\User\\ClaudeWork\\MAX-wave01",
+                      "exists":  true,
+                      "owner":  "DESKTOP-JNFS6CC\\User",
+                      "access":  [
+                                     {
+                                         "identity":  "DESKTOP-JNFS6CC\\CodexSandboxUsers",
+                                         "rights":  "ReadAndExecute, Synchronize",
+                                         "type":  "Allow",
+                                         "inherited":  true
+                                     },
+                                     {
+                                         "identity":  "NT AUTHORITY\\SYSTEM",
+                                         "rights":  "FullControl",
+                                         "type":  "Allow",
+                                         "inherited":  true
+                                     },
+                                     {
+                                         "identity":  "BUILTIN\\Administrators",
+                                         "rights":  "FullControl",
+                                         "type":  "Allow",
+                                         "inherited":  true
+                                     },
+                                     {
+                                         "identity":  "DESKTOP-JNFS6CC\\User",
+                                         "rights":  "FullControl",
+                                         "type":  "Allow",
+                                         "inherited":  true
+                                     }
+                                 ]
+                  },
+                  {
+                      "path":  "C:\\Users\\User",
+                      "exists":  true,
+                      "owner":  "NT AUTHORITY\\SYSTEM",
+                      "access":  [
+                                     {
+                                         "identity":  "NT AUTHORITY\\SYSTEM",
+                                         "rights":  "FullControl",
+                                         "type":  "Allow",
+                                         "inherited":  false
+                                     },
+                                     {
+                                         "identity":  "BUILTIN\\Administrators",
+                                         "rights":  "FullControl",
+                                         "type":  "Allow",
+                                         "inherited":  false
+                                     },
+                                     {
+                                         "identity":  "DESKTOP-JNFS6CC\\User",
+                                         "rights":  "FullControl",
+                                         "type":  "Allow",
+                                         "inherited":  false
+                                     },
+                                     {
+                                         "identity":  "S-1-15-3-65536-599108337-2355189375-1353122160-3480128286-3345335107-485756383-4087318168-230526575",
+                                         "rights":  "ExecuteFile, Synchronize",
+                                         "type":  "Allow",
+                                         "inherited":  false
+                                     }
+                                 ]
+                  }
+              ],
+    "ollama_firewall":  [
+                            {
+                                "error":  "Accesso negato. "
+                            }
+                        ]
+}

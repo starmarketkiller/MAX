@@ -1,0 +1,43 @@
+{
+  "temporary_pid": 2872,
+  "ready": true,
+  "unauth_status": 401,
+  "stream_status": 200,
+  "stream_first_token_ms": 17064.5,
+  "stream_total_ms": 17688.9,
+  "stream_chars": 7,
+  "plain_status": 200,
+  "plain_first_byte_ms": 908.8,
+  "plain_total_ms": 909.0,
+  "plain_chars": 7,
+  "warm_stream_status": 200,
+  "warm_stream_first_token_ms": 285.8,
+  "warm_stream_total_ms": 934.7,
+  "warm_stream_chars": 7,
+  "timeout_status": null,
+  "timeout_body": null,
+  "client_abort_drained": null,
+  "token_present_in_log": false,
+  "authorization_header_in_log": false,
+  "health_8765_before": 200,
+  "health_8765_after": 200,
+  "temporary_exit": 1,
+  "prompt": "desktop Jarvis prompt from the wave worktree",
+  "security_trial": {
+    "temporary_pid": 18756,
+    "unauth_status": 401,
+    "timeout_status": 504,
+    "timeout_drained": true,
+    "client_abort_drained": true,
+    "token_present_in_log": false,
+    "authorization_header_in_log": false,
+    "health_8765_after": 200,
+    "gateway_pid_after": 7532,
+    "note": "Measured before the desktop-prompt timing run. The process was killed after the checks."
+  },
+  "short_prompt_followup": {
+    "plain_total_ms": 1362.8,
+    "warm_stream_first_token_ms": 250.1,
+    "warm_stream_total_ms": 1409.4
+  }
+}

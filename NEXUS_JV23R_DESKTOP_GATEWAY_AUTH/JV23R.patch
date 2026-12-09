@@ -1,0 +1,415 @@
+diff --git a/JarvisDesktop.vbs b/JarvisDesktop.vbs
+index e3ec5e3..0fb672f 100644
+--- a/JarvisDesktop.vbs
++++ b/JarvisDesktop.vbs
+@@ -3,5 +3,5 @@ Option Explicit
+ Dim shell, folder, command
+ Set shell = CreateObject("WScript.Shell")
+ folder = CreateObject("Scripting.FileSystemObject").GetParentFolderName(WScript.ScriptFullName)
+-command = "pyw.exe -3 """ & folder & "\server\jarvis_v1\desktop\__main__.py"""
++command = "pyw.exe -3 """ & folder & "\server\jarvis_v1\desktop\__main__.py"" ""C:\Users\User\ClaudeWork\MAX\LocalBridge\.env"""
+ shell.Run command, 0, False
+diff --git a/server/jarvis_v1/desktop/gateway_auth.py b/server/jarvis_v1/desktop/gateway_auth.py
+new file mode 100644
+index 0000000..c41250f
+--- /dev/null
++++ b/server/jarvis_v1/desktop/gateway_auth.py
+@@ -0,0 +1,133 @@
++"""Choose the desktop gateway file from an explicit allowlist.
++
++The token stays inside the existing loader. This module returns only a status
++code and a fixed sentence.
++"""
++from __future__ import annotations
++
++import os
++import sys
++from pathlib import Path
++
++from jarvis_v1.local_chat_cli import TOKEN_ENV, load_local_gateway_env
++
++EXPLICIT_ENV_VAR = "NEXUS_DESKTOP_GATEWAY_ENV"
++AUTHORIZED_MAIN_ENV = Path(r"C:\Users\User\ClaudeWork\MAX\LocalBridge\.env")
++
++AUTH_MESSAGE = {
++    "ready": "Chat autenticata.",
++    "absent": "Chat non autenticata: file di configurazione assente.",
++    "unreadable": "Chat non autenticata: file di configurazione non leggibile.",
++    "token_missing": "Chat non autenticata: token assente nel file autorizzato.",
++    "unauthorized_path": "Chat non autenticata: percorso non autorizzato.",
++    "not_loaded": "Chat non autenticata.",
++}
++
++
++def allowlist(repo_root: Path, main_env: Path = AUTHORIZED_MAIN_ENV) -> tuple[Path, ...]:
++    local = Path(repo_root) / "LocalBridge" / ".env"
++    ordered = (local, Path(main_env))
++    seen = set()
++    allowed = []
++    for path in ordered:
++        key = _path_key(path)
++        if key in seen:
++            continue
++        seen.add(key)
++        allowed.append(path)
++    return tuple(allowed)
++
++
++def explicit_path(argv: list[str] | None = None, environ: dict | None = None) -> Path | None:
++    arguments = sys.argv if argv is None else argv
++    if len(arguments) > 1 and arguments[1].strip():
++        return Path(arguments[1])
++    values = os.environ if environ is None else environ
++    configured = values.get(EXPLICIT_ENV_VAR, "").strip()
++    if configured:
++        return Path(configured)
++    return None
++
++
++def activate_desktop_gateway(repo_root: Path, *, explicit: Path | None = None,
++                             allowed: tuple[Path, ...] | None = None,
++                             environ: dict | None = None,
++                             reader=None) -> dict:
++    chosen = _select(repo_root, explicit=explicit, allowed=allowed, environ=environ, reader=reader)
++    if chosen["status"] != "ready":
++        return _public(chosen["status"], chosen["source"])
++    os.environ.pop("JARVIS_MINISTRAL_GATEWAY_TOKEN", None)
++    load_local_gateway_env(chosen["path"])
++    if not os.environ.get("JARVIS_MINISTRAL_GATEWAY_TOKEN"):
++        return _public("token_missing", chosen["source"])
++    return _public("ready", chosen["source"])
++
++
++def _select(repo_root: Path, *, explicit: Path | None, allowed: tuple[Path, ...] | None,
++            environ: dict | None, reader) -> dict:
++    permitted = allowlist(repo_root) if allowed is None else tuple(allowed)
++    configured = explicit if explicit is not None else explicit_path(argv=[], environ=environ)
++    if configured is not None:
++        match = _match(configured, permitted)
++        if match is None:
++            return {"status": "unauthorized_path", "source": "explicit", "path": None}
++        return {**_classify(match, reader), "source": "explicit", "path": match}
++    local = _match(Path(repo_root) / "LocalBridge" / ".env", permitted)
++    if local is not None and local.is_file():
++        return {**_classify(local, reader), "source": "worktree", "path": local}
++    main = _main_candidate(permitted, repo_root)
++    if main is not None and main.is_file():
++        return {**_classify(main, reader), "source": "authorized_main", "path": main}
++    return {"status": "absent", "source": "none", "path": None}
++
++
++def _main_candidate(permitted: tuple[Path, ...], repo_root: Path) -> Path | None:
++    local_key = _path_key(Path(repo_root) / "LocalBridge" / ".env")
++    for path in permitted:
++        if _path_key(path) != local_key:
++            return path
++    return None
++
++
++def _classify(path: Path, reader) -> dict:
++    if not path.is_file():
++        return {"status": "absent"}
++    read = reader or _read
++    try:
++        text = read(path)
++    except OSError:
++        return {"status": "unreadable"}
++    if not isinstance(text, str) or not _has_token(text):
++        return {"status": "token_missing"}
++    return {"status": "ready"}
++
++
++def _read(path: Path) -> str:
++    return path.read_text(encoding="utf-8")
++
++
++def _has_token(text: str) -> bool:
++    for line in text.splitlines():
++        stripped = line.strip()
++        if not stripped or stripped.startswith("#") or "=" not in stripped:
++            continue
++        key, value = stripped.split("=", 1)
++        if key.strip() == TOKEN_ENV and value.strip().strip('"').strip("'"):
++            return True
++    return False
++
++
++def _match(path: Path, permitted: tuple[Path, ...]) -> Path | None:
++    key = _path_key(path)
++    for candidate in permitted:
++        if _path_key(candidate) == key:
++            return candidate
++    return None
++
++
++def _path_key(path: Path) -> str:
++    return os.path.normcase(os.path.abspath(path))
++
++
++def _public(status: str, source: str) -> dict:
++    return {"status": status, "source": source, "message": AUTH_MESSAGE.get(status, AUTH_MESSAGE["not_loaded"])}
+diff --git a/server/jarvis_v1/desktop/session.py b/server/jarvis_v1/desktop/session.py
+index fddce94..b120aba 100644
+--- a/server/jarvis_v1/desktop/session.py
++++ b/server/jarvis_v1/desktop/session.py
+@@ -10,6 +10,7 @@ from jarvis_v1.awareness.skills import probe_gateway
+ from jarvis_v1.local_chat_cli import append_diag, diag_record, explain
+ from jarvis_v1.ministral_chat import ask_mistral_direct
+ 
++from .gateway_auth import AUTH_MESSAGE
+ from .notifications import NotificationLog
+ from .permissions import decide
+ from .profile_store import CATEGORIES, ProfileStore
+@@ -37,6 +38,7 @@ class DesktopSession:
+         self.ask = ask
+         self.emergency_stop = False
+         self.cancel_requested = False
++        self.chat_auth = "not_loaded"
+         self.history = self._load_history()
+         self.profile.load()
+ 
+@@ -46,16 +48,20 @@ class DesktopSession:
+         elapsed_ms = round((time.monotonic() - started) * 1000, 2)
+         reachable = bool(health.get("reachable"))
+         ollama = health.get("ollama_reachable")
++        authenticated = self.chat_auth == "ready"
++        auth_text = AUTH_MESSAGE.get(self.chat_auth, AUTH_MESSAGE["not_loaded"])
+         if not reachable:
+-            label = "Gateway non raggiungibile"
++            label = "Gateway non raggiungibile. " + auth_text
++        elif not authenticated:
++            label = "Gateway raggiungibile, " + auth_text[0].lower() + auth_text[1:]
+         elif ollama is False:
+-            label = "Ollama non raggiungibile"
++            label = "Chat autenticata, Ollama non raggiungibile"
+         elif ollama is True:
+-            label = "Collegato al computer"
++            label = "Chat pronta"
+         else:
+-            label = "Gateway raggiungibile, Ollama UNKNOWN"
++            label = "Chat autenticata, Ollama sconosciuto"
+         return {"label": label, "reachable": reachable, "ollama_reachable": ollama,
+-                "connect_ms": elapsed_ms}
++                "chat_authenticated": authenticated, "connect_ms": elapsed_ms}
+ 
+     def send(self, text: str, *, timeout: float | None = None) -> dict:
+         if self.emergency_stop:
+diff --git a/server/jarvis_v1/desktop/window.py b/server/jarvis_v1/desktop/window.py
+index f7e7c6f..bfc6b56 100644
+--- a/server/jarvis_v1/desktop/window.py
++++ b/server/jarvis_v1/desktop/window.py
+@@ -7,8 +7,7 @@ from pathlib import Path
+ import tkinter as tk
+ from tkinter import ttk
+ 
+-from jarvis_v1.local_chat_cli import load_local_gateway_env
+-
++from .gateway_auth import activate_desktop_gateway, explicit_path
+ from .profile_store import CATEGORIES
+ from .session import SLOW_NOTICE, DesktopSession
+ 
+@@ -185,7 +184,8 @@ class JarvisWindow:
+         self.root.mainloop()
+ 
+ 
+-def main() -> None:
+-    load_local_gateway_env()
++def main(argv: list[str] | None = None) -> None:
+     session = DesktopSession(default_home(), default_repo())
++    auth = activate_desktop_gateway(session.repo_root, explicit=explicit_path(argv))
++    session.chat_auth = auth["status"]
+     JarvisWindow(session).run()
+diff --git a/server/tests/test_jv23r_gateway_auth.py b/server/tests/test_jv23r_gateway_auth.py
+new file mode 100644
+index 0000000..d6d412e
+--- /dev/null
++++ b/server/tests/test_jv23r_gateway_auth.py
+@@ -0,0 +1,188 @@
++"""JV-23R desktop gateway file selection. These tests never open the real .env."""
++import json
++import os
++import sys
++from pathlib import Path
++
++import pytest
++
++SERVER = Path(__file__).resolve().parents[1]
++sys.path.insert(0, str(SERVER))
++
++from jarvis_v1.desktop.gateway_auth import (
++    AUTHORIZED_MAIN_ENV,
++    EXPLICIT_ENV_VAR,
++    activate_desktop_gateway,
++    allowlist,
++    explicit_path,
++)
++from jarvis_v1.desktop.session import DesktopSession
++from jarvis_v1.local_chat_cli import TOKEN_ENV
++
++ROOT = Path(__file__).resolve().parents[2]
++SECRET = "synthetic-desktop-token"
++
++
++@pytest.fixture(autouse=True)
++def clear_gateway_env(monkeypatch):
++    monkeypatch.delenv("JARVIS_MINISTRAL_GATEWAY_TOKEN", raising=False)
++    monkeypatch.delenv(TOKEN_ENV, raising=False)
++    monkeypatch.delenv(EXPLICIT_ENV_VAR, raising=False)
++
++
++def _write(path: Path, body: str) -> Path:
++    path.parent.mkdir(parents=True, exist_ok=True)
++    path.write_text(body, encoding="utf-8")
++    return path
++
++
++def _online(_timeout):
++    return {"reachable": True, "ollama_reachable": True}
++
++
++def _offline(_timeout):
++    return {"reachable": False, "ollama_reachable": None}
++
++
++def test_allowlist_names_only_the_two_authorized_files():
++    allowed = allowlist(ROOT)
++    keys = {os.path.normcase(os.path.abspath(path)) for path in allowed}
++    assert os.path.normcase(os.path.abspath(AUTHORIZED_MAIN_ENV)) in keys
++    assert os.path.normcase(os.path.abspath(ROOT / "LocalBridge" / ".env")) in keys
++    assert len(allowed) == 2
++    assert "gitdir" not in (SERVER / "jarvis_v1" / "desktop" / "gateway_auth.py").read_text(encoding="utf-8")
++
++
++def test_explicit_argument_wins_over_the_env_var_and_the_worktree(tmp_path):
++    worktree = _write(tmp_path / "repo" / "LocalBridge" / ".env", f"{TOKEN_ENV}=worktree-token\n")
++    chosen = _write(tmp_path / "chosen.env", f"{TOKEN_ENV}={SECRET}\n")
++    argv = ["desktop", str(chosen)]
++    assert explicit_path(argv, {EXPLICIT_ENV_VAR: str(worktree)}) == chosen
++    result = activate_desktop_gateway(
++        tmp_path / "repo", explicit=chosen, allowed=(worktree, chosen), environ={})
++    assert result["status"] == "ready"
++    assert result["source"] == "explicit"
++    assert os.environ["JARVIS_MINISTRAL_GATEWAY_TOKEN"] == SECRET
++
++
++def test_worktree_file_is_used_when_no_explicit_path_is_configured(tmp_path):
++    repo = tmp_path / "repo"
++    local = _write(repo / "LocalBridge" / ".env", f"{TOKEN_ENV}={SECRET}\n")
++    main = _write(tmp_path / "main.env", f"{TOKEN_ENV}=other-token\n")
++    result = activate_desktop_gateway(repo, allowed=(local, main), environ={})
++    assert result["status"] == "ready"
++    assert result["source"] == "worktree"
++    assert os.environ["JARVIS_MINISTRAL_GATEWAY_TOKEN"] == SECRET
++
++
++def test_authorized_main_file_is_used_when_the_worktree_file_is_absent(tmp_path):
++    repo = tmp_path / "repo"
++    local = repo / "LocalBridge" / ".env"
++    main = _write(tmp_path / "main.env", f"{TOKEN_ENV}={SECRET}\n")
++    result = activate_desktop_gateway(repo, allowed=(local, main), environ={})
++    assert result["status"] == "ready"
++    assert result["source"] == "authorized_main"
++    assert os.environ["JARVIS_MINISTRAL_GATEWAY_TOKEN"] == SECRET
++
++
++def test_absent_file_is_not_replaced_by_an_arbitrary_file(tmp_path):
++    missing = tmp_path / "missing.env"
++
++    def forbid(_path):
++        raise AssertionError("the missing file must not be opened")
++
++    result = activate_desktop_gateway(
++        tmp_path / "repo", explicit=missing, allowed=(missing,), environ={}, reader=forbid)
++    assert result["status"] == "absent"
++    assert "assente" in result["message"]
++    assert "JARVIS_MINISTRAL_GATEWAY_TOKEN" not in os.environ
++
++
++def test_unreadable_file_stays_unauthenticated(tmp_path):
++    path = _write(tmp_path / "locked.env", f"{TOKEN_ENV}={SECRET}\n")
++
++    def deny(_path):
++        raise PermissionError("denied")
++
++    result = activate_desktop_gateway(
++        tmp_path / "repo", explicit=path, allowed=(path,), environ={}, reader=deny)
++    assert result["status"] == "unreadable"
++    assert SECRET not in result["message"]
++    assert "denied" not in result["message"]
++    assert "JARVIS_MINISTRAL_GATEWAY_TOKEN" not in os.environ
++
++
++def test_missing_token_is_reported_without_loading_another_value(tmp_path):
++    path = _write(tmp_path / "empty.env", "OTHER=1\n")
++    result = activate_desktop_gateway(
++        tmp_path / "repo", explicit=path, allowed=(path,), environ={})
++    assert result["status"] == "token_missing"
++    blank = _write(path, f"{TOKEN_ENV}=\n")
++    blank_result = activate_desktop_gateway(
++        tmp_path / "repo", explicit=blank, allowed=(blank,), environ={})
++    assert blank_result["status"] == "token_missing"
++    assert "JARVIS_MINISTRAL_GATEWAY_TOKEN" not in os.environ
++
++
++def test_unauthorized_path_is_not_read_even_if_a_worktree_file_exists(tmp_path):
++    repo = tmp_path / "repo"
++    local = _write(repo / "LocalBridge" / ".env", f"{TOKEN_ENV}={SECRET}\n")
++    evil = _write(tmp_path / "evil.env", f"{TOKEN_ENV}={SECRET}\n")
++
++    def forbid(_path):
++        raise AssertionError("an unauthorized file must not be opened")
++
++    result = activate_desktop_gateway(
++        repo, explicit=evil, allowed=(local,), environ={}, reader=forbid)
++    assert result["status"] == "unauthorized_path"
++    assert SECRET not in json.dumps(result)
++    assert "JARVIS_MINISTRAL_GATEWAY_TOKEN" not in os.environ
++
++
++def test_gateway_offline_is_not_described_as_chat_ready(tmp_path):
++    session = DesktopSession(tmp_path / "home", ROOT)
++    session.chat_auth = "ready"
++    info = session.connection(_offline)
++    assert info["chat_authenticated"] is True
++    assert info["reachable"] is False
++    assert info["label"].startswith("Gateway non raggiungibile")
++    assert "Chat pronta" not in info["label"]
++
++
++def test_reachable_gateway_without_authentication_is_not_chat_ready(tmp_path):
++    session = DesktopSession(tmp_path / "home", ROOT)
++    session.chat_auth = "token_missing"
++    info = session.connection(_online)
++    assert info["reachable"] is True
++    assert info["chat_authenticated"] is False
++    assert info["label"].startswith("Gateway raggiungibile")
++    assert "chat non autenticata" in info["label"]
++    assert info["label"] != "Chat pronta"
++
++
++def test_ready_file_shows_chat_pronta_and_hides_the_token(tmp_path):
++    path = _write(tmp_path / "authorized.env", f"{TOKEN_ENV}={SECRET}\n")
++    result = activate_desktop_gateway(
++        tmp_path / "repo", explicit=path, allowed=(path,), environ={})
++    session = DesktopSession(tmp_path / "home", ROOT, ask=lambda *args, **kwargs: {
++        "ok": True, "reply": "pronta", "latency_ms": 1})
++    session.chat_auth = result["status"]
++    info = session.connection(_online)
++    sent = session.send("ciao")
++    diag = (session.home / "diag.jsonl").read_text(encoding="utf-8")
++    visible = json.dumps({"result": result, "info": info, "sent": sent, "diag": diag}, ensure_ascii=True)
++    assert result["status"] == "ready"
++    assert info["label"] == "Chat pronta"
++    assert info["chat_authenticated"] is True
++    assert SECRET not in visible
++    session.chat_auth = SECRET
++    hidden = session.connection(_online)
++    assert SECRET not in hidden["label"]
++    assert hidden["chat_authenticated"] is False
++
++
++def test_launcher_passes_the_authorized_path_and_not_a_token():
++    text = (ROOT / "JarvisDesktop.vbs").read_text(encoding="utf-8")
++    assert r"C:\Users\User\ClaudeWork\MAX\LocalBridge\.env" in text
++    assert TOKEN_ENV not in text
++    assert "gitdir" not in text

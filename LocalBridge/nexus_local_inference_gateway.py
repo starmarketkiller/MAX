@@ -108,19 +108,52 @@ in modo conciso e diretto. Non esegui azioni, non hai accesso a file o task real
 se l'utente ti chiede di fare qualcosa che richiede accesso a dati/file/task reali, dillo chiaramente
 invece di inventare una risposta plausibile."""
 
+JARVIS_DESKTOP_CHAT_PROMPT = """Sei Jarvis. Se ti chiedono come ti chiami, la prima frase contiene la parola Jarvis.
+Il motore che genera queste frasi e' ministral-3:3b, sul computer locale. Nominalo solo se ti chiedono il motore tecnico.
+Rispondi in italiano, in modo breve e legato alla domanda.
+Non dire di chiamarti Mistral e non dire di essere un assistente Telegram.
+
+Profilo: preferenze, obiettivi, strumenti e progetti sono UNKNOWN. Non ricavarli dalla conversazione e non dire di averli salvati.
+
+Funzioni di questa finestra:
+- conversazione locale;
+- cronologia di questa sessione;
+- indicatore di collegamento;
+- consultazione in sola lettura dello stato NEXUS, solo quando questo messaggio contiene un blocco DATI DEL PROGRAMMA;
+- compilazione manuale del profilo da parte dell'utente;
+- promemoria, note o task locali solo se il programma dice di averli gia' eseguiti.
+
+Sperimentali, non pronte: handoff sintetico, task salvate solo come file locale, funzioni ancora in collaudo.
+Non operative: voce, avvio automatico, agenti reali, dispatcher produttivo, Telegram da questa finestra, cloud, trading, deploy, iPhone.
+
+Senza un blocco DATI DEL PROGRAMMA, lo stato NEXUS e' UNKNOWN. Non copiare le definizioni come se fossero lo stato di oggi. QUEUE_ABSENT significa soltanto che il file della coda manca: non e' una missione fallita. REPORT_ABSENT significa che un rapporto manca: non e' un risultato negativo. Non inventare stati, percentuali, risultati o autorizzazioni. Il livello di autonomia 2 non autorizza un'azione."""
+
 CHAT_MAX_HISTORY_TURNS = 12  # difesa in profondita' - il chiamante (Render) e' gia' responsabile
                             # di limitare la finestra inviata, ma questo gateway non si fida
                             # ciecamente di un body arbitrario
 
 
-def build_chat_prompt(text: str, history: list) -> str:
+def normalize_chat_channel(value):
+    """Only the exact desktop channel selects the Jarvis prompt. It grants nothing."""
+    return "desktop" if value == "desktop" else None
+
+
+def chat_fields(body: dict):
+    """Text, history and the normalized channel. system, prompt and profile are ignored."""
+    return body.get("text"), body.get("history"), normalize_chat_channel(body.get("channel"))
+
+
+def build_chat_prompt(text: str, history: list, channel=None) -> str:
+    desktop = normalize_chat_channel(channel) == "desktop"
+    system = JARVIS_DESKTOP_CHAT_PROMPT if desktop else CHAT_SYSTEM_PROMPT
+    assistant = "Jarvis" if desktop else "Mistral"
     bounded = [h for h in (history or []) if isinstance(h, dict)][-CHAT_MAX_HISTORY_TURNS:]
-    lines = [CHAT_SYSTEM_PROMPT, ""]
+    lines = [system, ""]
     for turn in bounded:
-        role = "Utente" if turn.get("role") == "user" else "Mistral"
+        role = "Utente" if turn.get("role") == "user" else assistant
         lines.append(f"{role}: {str(turn.get('text') or '')[:MAX_TEXT_LENGTH]}")
     lines.append(f"Utente: {text}")
-    lines.append("Mistral:")
+    lines.append(f"{assistant}:")
     return "\n".join(lines)
 
 
@@ -183,7 +216,31 @@ def _model_resident(model_name):
     return False
 
 
-def chat(text, history, *, model=None, timeout=None, call_local_model=None,
+def guard_desktop_reply(question: str, reply: str) -> str:
+    """Correct two replies the small model does not keep stable.
+
+    The channel does not grant any action. This only replaces the visible sentence.
+    """
+    folded = (question or "").casefold()
+    if _asks_unverified_state(folded):
+        return ("UNKNOWN. In questa richiesta il programma non ha fornito dati NEXUS. "
+                "Uno stato mancante non è una missione fallita né un risultato negativo.")
+    if _asks_identity(folded) and "jarvis" not in (reply or "").casefold():
+        return "Sono Jarvis. Il motore locale che scrive le frasi è ministral-3:3b."
+    return reply
+
+
+def _asks_identity(text: str) -> bool:
+    return any(part in text for part in ("come ti chiami", "chi sei", "come ti presenti"))
+
+
+def _asks_unverified_state(text: str) -> bool:
+    asks_state = any(part in text for part in ("stato", "coda", "queue"))
+    about_nexus = any(part in text for part in ("nexus", "coda", "queue", "mission"))
+    return asks_state and about_nexus
+
+
+def chat(text, history, *, channel=None, model=None, timeout=None, call_local_model=None,
          probe_reachable=None, probe_resident=None):
     """Pure core logic, no HTTP - mirrors interpret() but free-form: no
     forced JSON schema, no candidate_task_ids validation (this mode never
@@ -194,7 +251,7 @@ def chat(text, history, *, model=None, timeout=None, call_local_model=None,
     text = (text or "")[:MAX_TEXT_LENGTH]
     if not text.strip():
         return {"ok": False, "error": "EMPTY_TEXT", "status": 400}
-    prompt = build_chat_prompt(text, history)
+    prompt = build_chat_prompt(text, history, normalize_chat_channel(channel))
     budget = timeout if timeout is not None else CHAT_READ_TIMEOUT_SECONDS
     request_timeout = budget if isinstance(budget, tuple) else (CONNECT_TIMEOUT_SECONDS, budget)
     model_name = model or ollama_worker.DEFAULT_MODEL
@@ -214,6 +271,8 @@ def chat(text, history, *, model=None, timeout=None, call_local_model=None,
     reply = (call.get("response_text") or "").strip()
     if not reply:
         return {"ok": False, "error": "EMPTY_MODEL_RESPONSE", "status": 502}
+    if normalize_chat_channel(channel) == "desktop":
+        reply = guard_desktop_reply(text, reply)
     return {"ok": True, "output": {"reply": reply}}
 
 
@@ -335,7 +394,8 @@ class GatewayHandler(BaseHTTPRequestHandler):
             self._json(400, {"ok": False, "error": "INVALID_BODY"})
             return
         if self.path == "/v1/jarvis/chat":
-            result = chat(body.get("text"), body.get("history"))
+            text, history, channel = chat_fields(body)
+            result = chat(text, history, channel=channel)
         else:
             result = interpret(body.get("text"), body.get("context_packet"))
         if result["ok"]:

@@ -1,0 +1,30 @@
+{
+  "health_status": 200,
+  "health": {
+    "ok": true,
+    "ollama_reachable": true,
+    "port": 8765
+  },
+  "unauth_status": 401,
+  "desktop_stream": {
+    "status": 200,
+    "first_token_ms": 43784.1,
+    "total_ms": 45110.2,
+    "text": "{\"token\": \"Sono\", \"done\": false}\n{\"token\": \" qui\", \"done\": false}\n{\"token\": \" per\", \"done\": false}\n{\"token\": \" aiut\", \"done\": false}\n{\"token\": \"arti\", \"done\": false}\n{\"token\": \".\", \"done\": false}\n{\"token\": \"\", \"done\": true, \"state\": \"COMPLETED\", \"partial\": false, \"reply\": \"Sono Jarvis. Il motore locale che scrive le frasi è ministral-3:3b.\"}\n"
+  },
+  "desktop_reply_contains_jarvis": true,
+  "telegram_full": {
+    "status": 200,
+    "total_ms": 11513.5,
+    "text": "{\"ok\": true, \"output\": {\"reply\": \"Sono **Mistral-3-3B-Instruct-2512**, l\\u2019assistente linguistico creato da Mistral AI.\"}, \"channel\": \"telegram\", \"state\": \"COMPLETED\"}"
+  },
+  "telegram_channel_field": true,
+  "deadline_status": 504,
+  "deadline_cancelled": true,
+  "pid_8765": 19680,
+  "command_is_stream_gateway": true,
+  "ollama_pid": 8824,
+  "log_token_absent": true,
+  "log_has_upstream_close": true,
+  "passed": true
+}

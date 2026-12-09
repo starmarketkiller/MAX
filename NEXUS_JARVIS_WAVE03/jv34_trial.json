@@ -1,0 +1,50 @@
+{
+  "pid_8765_before": 7532,
+  "pid_8765_after": 7532,
+  "command_8765_unchanged": true,
+  "ollama_listener_pid": 8824,
+  "temporary_pid": 20168,
+  "temporary_command_checked": true,
+  "temporary_exit": 1,
+  "unauth_status": 401,
+  "non_stream": {
+    "status": 200,
+    "first_token_ms": 32478.8,
+    "total_ms": 32479.1,
+    "text": "{\"ok\": true, \"output\": {\"reply\": \"ok\"}, \"channel\": \"telegram\", \"state\": \"COMPLETED\"}"
+  },
+  "stream_desktop": {
+    "status": 200,
+    "first_token_ms": 17173.3,
+    "total_ms": 17816.8,
+    "text": "{\"token\": \"P\", \"done\": false}\n{\"token\": \"ronto\", \"done\": false}\n{\"token\": \".\", \"done\": false}\n{\"token\": \"\", \"done\": true, \"state\": \"COMPLETED\", \"partial\": false, \"reply\": \"Pronto.\"}\n"
+  },
+  "non_stream_desktop": {
+    "status": 200,
+    "first_token_ms": 1008.6,
+    "total_ms": 1008.9,
+    "text": "{\"ok\": true, \"output\": {\"reply\": \"Pronto.\"}, \"channel\": \"desktop\", \"state\": \"COMPLETED\"}"
+  },
+  "abort": {
+    "first_token_ms": 1969.1,
+    "client_close_ms": 1969.6,
+    "saw_done": false,
+    "bytes": 175
+  },
+  "follow_up": {
+    "status": 200,
+    "total_ms": 6079.5,
+    "text": "{\"ok\": true, \"output\": {\"reply\": \"ok\"}, \"channel\": \"telegram\", \"state\": \"COMPLETED\"}"
+  },
+  "short_deadline": {
+    "status": 504,
+    "total_ms": 1741.5,
+    "body": "{\"ok\": false, \"error\": \"TIMEOUT\", \"drained\": false, \"upstream_closed\": true, \"state\": \"CANCELLED\"}",
+    "text": null
+  },
+  "log_has_upstream_close": true,
+  "log_token_absent": true,
+  "ollama_observation": "follow_up_waited",
+  "activated_8765": false,
+  "error": null
+}
