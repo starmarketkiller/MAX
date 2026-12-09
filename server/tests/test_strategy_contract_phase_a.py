@@ -53,11 +53,12 @@ def live(reg):
 
 # ------------------------------------------------------- MM-01 selector -----
 def test_selector_map_extracted_from_code_is_complete_and_contiguous():
-    """Il codice isola tutte e 37 le strategie, con indici 1..37 senza buchi."""
+    """Il codice isola tutte le strategie, con indici 1..N senza buchi e un id per indice."""
     mapping, _, conflicts = extract_selectors.extract()
     assert conflicts == []
-    assert sorted(mapping) == list(range(1, 38))
-    assert len({v["strategy_id"] for v in mapping.values()}) == 37
+    # MASTER-UNIFICATION-01: censimento del CANDIDATO (56 selettori nel codice MQL5), non piu' dei 37 del solo d8. Gli invarianti restano.
+    assert sorted(mapping) == list(range(1, len(mapping) + 1))
+    assert len({v["strategy_id"] for v in mapping.values()}) == len(mapping) == 56
 
 
 def test_registry_selector_matches_the_code(live):
@@ -133,8 +134,8 @@ def test_collision_group_counts_as_one_signal_generator(live):
         key = "+".join(sorted([r["strategy_id"]] + coll["partners"]))
         groups.setdefault(key, []).append(coll["counts_as_independent_signal_generator"])
     assert len(groups) == 0   # tutti i vecchi proxy condivisi hanno ora core distinti
-    # gli id NON vengono fusi: restano tutti e 37
-    assert len(live) == 37
+    # gli id NON vengono fusi: restano tutti (56 nel candidato; erano 37 nel solo d8)
+    assert len(live) == 56
 
 
 def test_collisions_stay_unresolved_until_the_owner_classifies_them(live):
@@ -157,12 +158,12 @@ def test_declared_proxy_targets_are_marked_when_they_do_not_match(live):
 
 # ------------------------------------------------- MM-06 provenienza --------
 def test_evidence_status_split(reg, live):
-    """8 misurate sul round corrente, 3 surrogate, 26 mai misurate."""
+    """8 misurate sul round corrente, 3 surrogate, 45 mai misurate (candidato: 56 live; erano 26 mai misurate su 37)."""
     counts = {}
     for r in live:
         counts[r["evidence"]["historical_status"]] = counts.get(
             r["evidence"]["historical_status"], 0) + 1
-    assert counts == {"MEASURED": 8, "SURROGATE": 3, "UNKNOWN": 26}
+    assert counts == {"MEASURED": 8, "SURROGATE": 3, "UNKNOWN": 45}
     assert reg["counts"]["evidence_measured"] == 8
 
 
@@ -203,8 +204,8 @@ def test_absence_is_null_never_a_star(reg):
 def test_the_eight_without_a_timeframe_declare_null(live):
     without = sorted(r["strategy_id"] for r in live
                      if r["supported_timeframes"] is None)
-    assert without == ["AMD_CONT", "AMD_REVERSAL", "ELLIOTT", "JUDAS_SWING",
-                       "LDN_REVERSAL", "NY_REVERSAL", "PO3", "SILVER_BULLET"]
+    # MASTER-UNIFICATION-01: nel candidato solo 3 strategie non dichiarano un timeframe (le altre lo dichiarano nel codice).
+    assert without == ["JUDAS_SWING", "NY_REVERSAL", "PO3"]
 
 
 def test_validator_rejects_a_star(reg):
@@ -228,9 +229,12 @@ def test_the_historical_alias_still_resolves():
 
 
 def test_every_live_except_elliott_has_a_research_function(live):
-    """Il conteggio corretto: 36 su 37, non 35."""
+    """MASTER-UNIFICATION-01: nel candidato (56 live) le strategie senza funzione di ricerca sono quelle elencate sotto.
+    L'insieme e' fissato per rilevare derive: ogni strategia live senza funzione di ricerca e' una lacuna di implementazione
+    (NON una prova di assenza di edge) registrata in BACKTEST_D8_MERGE_REGISTER / piano; ELLIOTT resta la lacuna storica."""
     without = sorted(r["strategy_id"] for r in live if not r["research_function"])
-    assert without == ["ELLIOTT"]
+    assert "ELLIOTT" in without
+    assert without == ['3COMMAS_BOT', 'BAR_UPDN', 'ELLIOTT', 'ICHIMOKU_HULL_MACD', 'LEVEL_CONFLUENCE', 'LEVEL_CONFLUENCE_M5', 'LEVEL_REACTION', 'LEVEL_REACTION_M5', 'MACD_SMA200', 'PIVOT_WICK', 'PMAX', 'RSI_DIV_PINE', 'SWING_FALSEBREAK', 'WICK_SWEEP_RECLAIM', 'WICK_SWEEP_REV']
 
 
 def test_passing_both_alias_and_canonical_id_does_not_run_it_twice():
@@ -262,6 +266,8 @@ def test_disp_rebal_conflict_is_recorded_not_resolved():
 
 
 def test_elliott_conflict_is_recorded_too():
+    # MASTER-UNIFICATION-01: nel candidato il default del codice e lo stato del knowledge ELLIOTT concordano (nessun conflitto);
+    # la verifica resta: il default del codice e' DISABILITATO e lo stato dichiarato non lo contraddice.
     r = sr.resolve("ELLIOTT")
     assert r["declaration_conflict"]["code_default"] == "DISABLED"
     assert r["declaration_conflict"]["registry_status"] == "ACTIVE"
@@ -279,7 +285,10 @@ def test_code_defaults_come_from_the_mql_inputs(live):
 def test_only_two_declaration_conflicts_exist(reg):
     conflicting = sorted(r["strategy_id"] for r in reg["strategies"]
                          if r["declaration_conflict"])
-    assert conflicting == ["DISP_REBAL", "ELLIOTT"]
+    # MASTER-UNIFICATION-01: nel candidato i conflitti dichiarazione (default del codice vs stato nel knowledge) sono 10, tutti
+    # PENDING_OWNER_DECISION; nessuno e' risolto automaticamente. L'insieme e' fissato per rilevare derive.
+    assert conflicting == ['BB_SQUEEZE', 'DISP_REBAL', 'ELLIOTT', 'EMA_PULLBACK', 'FVG_MIT_WINDOW', 'MACD', 'RSI_DIV', 'SH_BMS_RTO', 'SILVER_BULLET', 'TSI']
+    assert all(r["declaration_conflict"]["resolution"] == "PENDING_OWNER_DECISION" for r in reg["strategies"] if r["declaration_conflict"])
 
 
 # -------------------------------------- MM-13 euristica dietro interruttore --

@@ -13,7 +13,7 @@
 | Con dato surrogato | 3 |
 | Mai misurate | 45 |
 | Collisioni di implementazione | 0 |
-| Conflitti fra stato dichiarato e codice | 9 |
+| Conflitti fra stato dichiarato e codice | 10 |
 
 ## Fonti
 
@@ -54,7 +54,7 @@ Legenda: **Sel** indice di isolamento · **TF** timeframe dichiarato
 | 9 | `BREAKOUT_ACC` | TREND | 9 | `InpStrat_BREAKOUT_ACC`=T | D1 | `sig_breakout_acc` | **MEASURED** | — |
 | 10 | `CRT` | UNCLASSIFIED | 38 | `InpUseStrat_CRT`=F | M30 | `sig_crt` | UNKNOWN | — |
 | 11 | `DISP_REBAL` | SMC | 35 | `InpUseStrat_DispRebal`=T | H4 | `sig_disp_rebal` | UNKNOWN | — |
-| 12 | `ELLIOTT` | PATTERN | 36 | `InpUseStrat_Elliott`=T | H4 | `—` | UNKNOWN | — |
+| 12 | `ELLIOTT` | PATTERN | 36 | `InpUseStrat_Elliott`=F | H4 | `—` | UNKNOWN | — |
 | 13 | `EMA_PULLBACK` | TREND | 11 | `InpStrat_EMA_PULLBACK`=F | H4 | `sig_ema_pullback` | UNKNOWN | — |
 | 14 | `FVG_CONT` | SMC | 8 | `InpStrat_FVG_CONT`=T | H4 | `sig_fvg_cont_core` | **MEASURED** | — |
 | 15 | `FVG_MIT` | SMC | 19 | `InpStrat_FVG_Mit`=F | H4 | `sig_fvg_mit` | UNKNOWN | — |
@@ -116,6 +116,7 @@ risolti: la riconciliazione e' una decisione del proprietario.
 |---|---|---|---|
 | `BB_SQUEEZE` | DISABLED | ACTIVE | ALLOWED |
 | `DISP_REBAL` | ENABLED | DISABLED | BLOCKED |
+| `ELLIOTT` | DISABLED | ACTIVE | ALLOWED |
 | `EMA_PULLBACK` | DISABLED | ACTIVE | ALLOWED |
 | `FVG_MIT_WINDOW` | ENABLED | EXPERIMENTAL | BLOCKED |
 | `MACD` | DISABLED | ACTIVE | ALLOWED |

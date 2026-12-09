@@ -20,7 +20,7 @@
     "evidence_surrogate": 3,
     "evidence_unknown": 45,
     "implementation_collisions": 0,
-    "declaration_conflicts": 9
+    "declaration_conflicts": 10
   },
   "strategies": [
     {
@@ -617,8 +617,13 @@
       "default_enabled": true,
       "auto_disable_eligible": true,
       "code_toggle": "InpUseStrat_Elliott",
-      "code_default_enabled": true,
-      "declaration_conflict": null,
+      "code_default_enabled": false,
+      "declaration_conflict": {
+        "code_default": "DISABLED",
+        "registry_status": "ACTIVE",
+        "dashboard_auto_disable": "ALLOWED",
+        "resolution": "PENDING_OWNER_DECISION"
+      },
       "evidence": {
         "historical_status": "UNKNOWN",
         "source_round": null,

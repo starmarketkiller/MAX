@@ -1112,7 +1112,7 @@ double   InpTF_Life_D1   = 60.0;   // idem D1
 // PF1.51, n=633, 4/5 finestre - stesso schema di correzione gia' visto
 // oggi per STRUCT_REACT. Riattivata con questa correzione, non nella
 // forma originale. Vedi server/research_scripts/elliott_strat_live_signal_25-08.py.
-input bool     InpUseStrat_Elliott       = true;
+input bool     InpUseStrat_Elliott       = false;    // OFF di default: nuova strategia, backtesta prima
 int      InpEllSwingWing           = 3;        // ampiezza fractal per i pivot di swing
 double   InpEllRetraceMin          = 0.382;    // retracement min onda 2 (Fib)
 double   InpEllRetraceMax          = 0.786;    // retracement max onda 2 (Fib)

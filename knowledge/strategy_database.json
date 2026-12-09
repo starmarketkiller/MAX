@@ -639,7 +639,7 @@
     },
     {
       "nome": "SMS_BMS_RTO",
-      "selector_index": null,
+      "selector_index": 22,
       "versione": "baseline e6ce816 (EA 2.50)",
       "stato": "attiva",
       "implementata": "si",
@@ -660,7 +660,7 @@
     },
     {
       "nome": "SILVER_BULLET",
-      "selector_index": null,
+      "selector_index": 23,
       "versione": "baseline e6ce816 (EA 2.50)",
       "stato": "attiva",
       "implementata": "riscritta",
@@ -686,7 +686,7 @@
     },
     {
       "nome": "AMD_REVERSAL",
-      "selector_index": null,
+      "selector_index": 24,
       "versione": "baseline e6ce816 (EA 2.50)",
       "stato": "attiva",
       "implementata": "si",
@@ -707,7 +707,7 @@
     },
     {
       "nome": "MALAYSIAN_SNR",
-      "selector_index": null,
+      "selector_index": 26,
       "versione": "baseline e6ce816 (EA 2.50)",
       "stato": "attiva",
       "implementata": "si",
@@ -735,7 +735,7 @@
     },
     {
       "nome": "THREE_BAR_DELIVERY_BREAK",
-      "selector_index": null,
+      "selector_index": 27,
       "versione": "baseline e6ce816 (EA 2.50)",
       "stato": "attiva nel codice, disabilitata in produzione reale",
       "implementata": "rinominata (ex CISD)",
@@ -762,7 +762,7 @@
     },
     {
       "nome": "AMD_CONT",
-      "selector_index": null,
+      "selector_index": 28,
       "versione": "baseline e6ce816 (EA 2.50)",
       "stato": "attiva nel codice, disabilitata in produzione reale",
       "implementata": "si",
@@ -789,7 +789,7 @@
     },
     {
       "nome": "JUDAS_SWING",
-      "selector_index": null,
+      "selector_index": 29,
       "versione": "baseline e6ce816 (EA 2.50)",
       "stato": "attiva",
       "implementata": "si",
@@ -810,7 +810,7 @@
     },
     {
       "nome": "LDN_REVERSAL",
-      "selector_index": null,
+      "selector_index": 30,
       "versione": "baseline e6ce816 (EA 2.50)",
       "stato": "attiva nel codice, disabilitata in produzione reale",
       "implementata": "si",
@@ -836,7 +836,7 @@
     },
     {
       "nome": "NY_REVERSAL",
-      "selector_index": null,
+      "selector_index": 31,
       "versione": "baseline e6ce816 (EA 2.50)",
       "stato": "attiva",
       "implementata": "riscritta",
@@ -862,7 +862,7 @@
     },
     {
       "nome": "WEEKLY_EXP",
-      "selector_index": null,
+      "selector_index": 32,
       "versione": "baseline e6ce816 (EA 2.50)",
       "stato": "attiva",
       "implementata": "completata (Modello B)",
@@ -888,7 +888,7 @@
     },
     {
       "nome": "PO3",
-      "selector_index": null,
+      "selector_index": 33,
       "versione": "baseline e6ce816 (EA 2.50)",
       "stato": "attiva",
       "implementata": "si",
@@ -909,7 +909,7 @@
     },
     {
       "nome": "LIQ_VOID",
-      "selector_index": null,
+      "selector_index": 34,
       "versione": "baseline e6ce816 (EA 2.50)",
       "stato": "attiva nel codice, disabilitata in produzione reale",
       "implementata": "riscritta",
@@ -936,7 +936,7 @@
     },
     {
       "nome": "DISP_REBAL",
-      "selector_index": null,
+      "selector_index": 35,
       "versione": "baseline e6ce816 (EA 2.50)",
       "stato": "attiva nel codice, disabilitata in produzione reale",
       "implementata": "riscritta",
@@ -991,7 +991,7 @@
     },
     {
       "nome": "OTE_CONT",
-      "selector_index": null,
+      "selector_index": 25,
       "versione": "baseline e6ce816 (EA 2.50)",
       "stato": "attiva",
       "implementata": "si",
