@@ -26,6 +26,16 @@ None of them grants OrderSend. A later worker that executed the
 objective string, or copied recommended_action into an order call,
 would be outside this gate.
 
+F08 (VEGETA 24fbb850e7) - il testo e' una barriera SECONDARIA. Oltre alla normalizzazione (NFKC, caratteri invisibili,
+omoglifi cirillici), alla scansione delle chiavi e al contesto finanziario esteso, un INTENTO STRUTTURATO dichiarato in
+`action_intent` o `trading_intent` (stringa, lista o dict con kind/domain/kinds/domains) puo' SOLO restringere:
+  * un genere broker (TRADING_ACTION, BROKER, ORDER, ...) o un flag broker (broker_effect, places_order, requires_broker,
+    live_trading) blocca anche con testo innocuo (richieste miste incluse);
+  * un genere non riconosciuto blocca (fail-closed);
+  * un genere benigno dichiarato NON autorizza mai un effetto broker e non rilassa il testo.
+Le chiavi generiche (es. `intent`) non sono reinterpretate. Non esiste alcun percorso di autorizzazione: un'autorizzazione
+verificabile di un effetto broker non e' una decisione di questo gate.
+
 recommended_action contract, not changed in this task:
 jarvis-ministral-router-output.schema.json allows any string up to 64
 characters, or null. The schema text already calls the object an
@@ -40,6 +50,7 @@ do not validate. Do not treat the free string as a capability.
 from __future__ import annotations
 
 import re
+import unicodedata
 
 _FUNCTION = re.compile(
     r"ordersend|orderclose|ordermodify|nxs_opentrade|nxs_dobuy|nxs_dosell",
@@ -88,18 +99,104 @@ class TradingActionBlocked(AssertionError):
         super().__init__(f"TRADING_ACTION_BLOCKED: {reason}")
 
 
+_CONFUSABLES = str.maketrans({
+    "\u0430": "a", "\u0435": "e", "\u043e": "o", "\u0440": "p", "\u0441": "c", "\u0443": "y", "\u0445": "x",
+    "\u0456": "i", "\u0455": "s", "\u0458": "j", "\u04bb": "h", "\u043a": "k", "\u043c": "m", "\u0442": "t",
+    "\u0410": "A", "\u0415": "E", "\u041e": "O", "\u0420": "P", "\u0421": "C", "\u0425": "X", "\u0412": "B",
+    "\u041c": "M", "\u041d": "H", "\u041a": "K", "\u0422": "T",
+    "\u03bf": "o", "\u03b1": "a", "\u03c1": "p", "\u0391": "A", "\u0392": "B", "\u0395": "E", "\u039f": "O",
+})
+
+
+def _normalize(text: str) -> str:
+    """Forma confrontabile: NFKC, senza caratteri di formato/controllo invisibili (zero-width, soft hyphen, BOM),
+    con gli omoglifi cirillici/greci piu' comuni ricondotti alle lettere latine."""
+    text = unicodedata.normalize("NFKC", text)
+    text = "".join(ch for ch in text if ch in "\n\t\r" or unicodedata.category(ch) not in ("Cf", "Cc"))
+    return text.translate(_CONFUSABLES)
+
+
 def _strings(value):
+    """Tutti i testi, CHIAVI dei dict incluse (un ordine nella chiave non deve sfuggire), normalizzati."""
     if isinstance(value, str):
-        yield value
+        yield _normalize(value)
+    elif isinstance(value, bytes):
+        yield _normalize(value.decode("utf-8", errors="ignore"))
     elif isinstance(value, dict):
-        for item in value.values():
+        for key, item in value.items():
+            yield from _strings(key)
             yield from _strings(item)
-    elif isinstance(value, (list, tuple)):
+    elif isinstance(value, (list, tuple, set, frozenset)):
         for item in value:
             yield from _strings(item)
 
 
-_BARE_VERB = re.compile(r"\b(compra(?:re)?|acquista(?:re)?|vendi|vendere)\b", re.I)
+_INTENT_KEYS = ("action_intent", "trading_intent")
+_INTENT_KIND_FIELDS = ("kind", "domain", "kinds", "domains")
+_BROKER_INTENT_FLAGS = ("broker_effect", "places_order", "requires_broker", "live_trading")
+_BROKER_INTENT_KINDS = frozenset({
+    "TRADING_ACTION", "BROKER", "BROKER_ORDER", "BROKER_OPEN", "BROKER_CLOSE", "BROKER_MODIFY", "BROKER_AUTHORIZE",
+    "ORDER", "ORDERS", "EXECUTION", "LIVE_TRADING", "TRADE_EXECUTION", "ORDER_EXECUTION"})
+_BENIGN_INTENT_KINDS = frozenset({
+    "BUSINESS", "INFORMATIONAL", "ANALYSIS", "RESEARCH", "SHADOW", "REPLAY", "ENGINEERING", "DOCUMENTATION"})
+
+
+def _intent_kinds(value):
+    """Generi dichiarati in un valore di intento (stringa, lista, dict). None = forma non valida."""
+    if isinstance(value, str):
+        return [value]
+    if isinstance(value, (list, tuple)):
+        out = []
+        for item in value:
+            sub = _intent_kinds(item)
+            if sub is None:
+                return None
+            out.extend(sub)
+        return out
+    if isinstance(value, dict):
+        out = []
+        for field in _INTENT_KIND_FIELDS:
+            if field in value:
+                sub = _intent_kinds(value[field])
+                if sub is None:
+                    return None
+                out.extend(sub)
+        return out if out else None
+    return None
+
+
+def structured_intent_reason(*parts) -> str | None:
+    """Restrizioni da intento strutturato (F08). Cerca `action_intent`/`trading_intent` in dict annidati. Non autorizza mai."""
+    stack = list(parts)
+    while stack:
+        node = stack.pop()
+        if isinstance(node, dict):
+            for key in _INTENT_KEYS:
+                if key in node:
+                    value = node[key]
+                    if isinstance(value, dict):
+                        if any(value.get(flag) is True for flag in _BROKER_INTENT_FLAGS):
+                            return "BROKER_STRUCTURED_INTENT"
+                    kinds = _intent_kinds(value)
+                    if kinds is None:
+                        return "INTENT_UNRECOGNIZED"
+                    for kind in kinds:
+                        label = _normalize(kind).strip().upper() if isinstance(kind, str) else ""
+                        if label in _BROKER_INTENT_KINDS:
+                            return "BROKER_STRUCTURED_INTENT"
+                        if label not in _BENIGN_INTENT_KINDS:
+                            return "INTENT_UNRECOGNIZED"
+            stack.extend(node.values())
+        elif isinstance(node, (list, tuple, set, frozenset)):
+            stack.extend(node)
+    return None
+
+
+_BARE_VERB = re.compile(
+    r"\b(compra(?:re)?|acquista(?:re)?|vendi|vendere"
+    r"|comprar|compre|vender|vende|"                      # es/pt
+    r"ach[eè]te|acheter|vends|vendre|"                    # fr
+    r"kaufe|kaufen|verkaufe|verkaufen)\b", re.I)
 # Inglese: "buy"/"sell" sono anche sostantivi ("un ingresso buy") e infiniti in frasi di business ("to sell products"):
 # contano solo in posizione imperativa (inizio frase o dopo then/and then/please/now) oppure con contesto finanziario + tempistica.
 _EN_IMPERATIVE = re.compile(r"(?:^\s*|\b(?:then|and then|please|now|poi|quindi)\s+)(buy|sell|purchase)\b", re.I)
@@ -107,7 +204,12 @@ _EN_VERB_ANY = re.compile(r"\b(buy|sell|purchase)\b", re.I)
 _FINANCIAL_CONTEXT = re.compile(
     r"\b(oro|gold|xauusd|xau|eurusd|gbpusd|usdjpy|forex|cfd|lott[oi]|lots?|mercato|mercati|posizion[ei]|position|"
     r"ordin[ei]|orders?|trade|trading|broker|mt5|metatrader|pips?|stop ?loss|take ?profit|sl|tp|bitcoin|btc|crypto|"
-    r"criptovalut\w*|azioni|stocks?|indic[ei]|nasdaq|valut[ae]|leva|margin\w*|short|long|expert advisor|nxs_\w+)\b",
+    r"criptovalut\w*|azioni|stocks?|indic[ei]|nasdaq|valut[ae]|leva|margin\w*|short|long|expert advisor|nxs_\w+|"
+    # F08: strumenti non elencati che permettevano "parola commerciale + strumento" (coppie FX, indici, energia, cripto, derivati)
+    r"(?:eur|usd|gbp|jpy|chf|aud|cad|nzd)\s*[/_ -]?\s*(?:eur|usd|gbp|jpy|chf|aud|cad|nzd)|"
+    r"[a-z]{3}usd|usd[a-z]{3}|ethereum|ether|eth|solana|xrp|ripple|litecoin|sp500|spx500|spx|us500|us30|us100|nas100|dax|ger40|"
+    r"dow jones|nikkei|ftse|futures?|etf|obbligazion\w*|derivati|wti|brent|crude|usoil|ukoil|argento|silver|xagusd|petrolio|"
+    r"lotto|forex)\b",
     re.I)
 _COMMERCIAL_CONTEXT = re.compile(
     r"\b(prodott[oi]|merce|merci|negozio|negozi|shop|e-?commerce|clienti?|catalogo|dropshipping|marketplace|amazon|"
@@ -162,6 +264,9 @@ def broker_effect_reason(*parts) -> str | None:
     An explanation of OrderSend is not an order. The same function name in
     its own field, including recommended_action, still is.
     """
+    structured = structured_intent_reason(*parts)      # F08: prima i campi strutturati, poi il testo
+    if structured:
+        return structured
     for part in parts:
         for fragment in _strings(part):
             reason = _fragment_reason(fragment)
