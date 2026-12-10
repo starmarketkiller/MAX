@@ -156,3 +156,54 @@ def test_telemetria_non_viene_persistita(monkeypatch, tmp_path):
     assert err is None and out["telemetry"]["input_tokens"] == 10
     assert _snapshot() == before                 # nessuna riga scritta
     assert list(tmp_path.iterdir()) == []        # nessun file scritto nella cwd
+
+
+# --- VEGETA 26140134cf: protezione PRIMA della lettura del body -------------------------------------------------
+def _direct_request(chunks, counter, headers=None):
+    from starlette.requests import Request
+    it = iter(chunks)
+    hdrs = {"x-nexus-confirm": "backtest-analysis", "content-type": "application/json"}
+    hdrs.update(headers or {})
+
+    async def receive():
+        counter["n"] += 1
+        try:
+            return {"type": "http.request", "body": next(it), "more_body": True}
+        except StopIteration:
+            return {"type": "http.request", "body": b"", "more_body": False}
+    scope = {"type": "http", "method": "POST", "path": "/api/agents/backtest-analysis", "query_string": b"",
+             "headers": [(k.lower().encode(), v.encode()) for k, v in hdrs.items()]}
+    return Request(scope, receive)
+
+
+def _call(request):
+    import asyncio
+    from fastapi import HTTPException
+    try:
+        asyncio.run(nexus_app.agents_backtest_analysis(request, user="testuser"))
+    except HTTPException as e:
+        return e.status_code
+    return 200
+
+
+def test_disabilitato_non_legge_il_corpo(monkeypatch):
+    monkeypatch.delenv("NEXUS_BACKTEST_ANALYST_ENABLED", raising=False)
+    counter = {"n": 0}
+    assert _call(_direct_request([b"x" * 1024] * 50, counter)) == 403
+    assert counter["n"] == 0, "il corpo e' stato letto nonostante l'analyst fosse disabilitato"
+
+
+def test_corpo_senza_content_length_viene_interrotto_al_limite(monkeypatch):
+    monkeypatch.setenv("NEXUS_BACKTEST_ANALYST_ENABLED", "1")
+    counter = {"n": 0}
+    chunks = [b"x" * 65536] * 200     # 12,5 MiB senza Content-Length (chunked)
+    assert _call(_direct_request(chunks, counter)) == 413
+    assert counter["n"] <= 8, "il server ha continuato a leggere oltre il limite: %d letture" % counter["n"]
+
+
+def test_corpo_valido_entro_il_limite_viene_letto_per_intero(monkeypatch):
+    monkeypatch.setenv("NEXUS_BACKTEST_ANALYST_ENABLED", "1")
+    counter = {"n": 0}
+    status = _call(_direct_request([b'{"report": "r", ', b'"question": "q"}'], counter))
+    assert status in (400, 403, 503, 502)       # niente chiave/autorizzazioni: errore controllato, non 413
+    assert status != 413 and counter["n"] >= 2

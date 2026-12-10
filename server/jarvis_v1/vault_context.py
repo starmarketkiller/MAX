@@ -24,6 +24,7 @@ user's own message is never treated as a command.
 """
 from __future__ import annotations
 
+import hashlib
 import os
 import re
 from pathlib import Path
@@ -98,6 +99,43 @@ def _namespace_dirs(namespace: str) -> List[Path]:
     return [vault_root() / rel for rel in NAMESPACE_VAULT_DIRS.get(namespace, [])]
 
 
+# VEGETA 26140134cf: una fonte e' ammissibile PRIMA di essere letta (dentro la radice, non un collegamento simbolico verso
+# l'esterno, non in cartelle riservate/nascoste, entro un limite di dimensione). Il limite e' difensivo, non dedotto da fonti.
+MAX_NOTE_BYTES = 1_048_576
+_EXCLUDED_DIRS = frozenset({".obsidian", ".git", ".trash", "PROTECTED_DO_NOT_SHARE", "node_modules", "__pycache__"})
+_EPI_RX = re.compile(r"^epistemic:\s*(\S+)", re.M)
+
+
+def _admissible(path: Path) -> bool:
+    for base in (vault_root(), ROOT):
+        try:
+            rel = path.relative_to(base)
+        except ValueError:
+            continue
+        if any(part in _EXCLUDED_DIRS for part in rel.parts[:-1]):
+            return False
+        try:
+            if path.is_symlink() or not path.resolve().is_relative_to(base.resolve()):
+                return False
+            return path.stat().st_size <= MAX_NOTE_BYTES
+        except OSError:
+            return False
+    return False
+
+
+def _read_admissible(path: Path):
+    """(testo, sha256 dei byte letti) oppure None se la fonte non e' ammissibile. Una sola lettura: hash e testo coincidono."""
+    if not _admissible(path):
+        return None
+    try:
+        data = path.read_bytes()
+    except OSError:
+        return None
+    if len(data) > MAX_NOTE_BYTES:
+        return None
+    return data.decode("utf-8", errors="ignore"), hashlib.sha256(data).hexdigest()
+
+
 def _query_terms(query: str) -> List[str]:
     return [t for t in (tok.lower() for tok in re.findall(r"\w+", query or ""))
            if len(t) >= MIN_TERM_LENGTH and t not in _STOPWORDS]
@@ -145,11 +183,10 @@ def _score_file(path: Path, terms: List[str], ids: Optional[List[str]] = None) -
     on-topic terms (see _STOPWORDS docstring for the concrete bug this
     fixes). Aggiunta MASTER-UNIFICATION-01: peso agli identificatori e ai termini
     nel titolo (ranking, non soglia)."""
-    try:
-        text = path.read_text(encoding="utf-8", errors="ignore").lower()
-    except OSError:
+    got = _read_admissible(path)
+    if got is None:
         return 0
-    return _score_text(path, text, terms, ids or [])
+    return _score_text(path, got[0].lower(), terms, ids or [])
 
 
 def select_namespace(query: str) -> Optional[str]:
@@ -180,7 +217,7 @@ def select_namespace(query: str) -> Optional[str]:
     return best_namespace
 
 
-def search_namespace(namespace: str, query: str, *, top_k: int = DEFAULT_TOP_K) -> List[dict]:
+def search_namespace(namespace: str, query: str, *, top_k: int = DEFAULT_TOP_K, integrity: bool = False) -> List[dict]:
     """Top-k {title, source, snippet} within one namespace - never the
     whole namespace, never the whole vault."""
     terms = _query_terms(query)
@@ -192,10 +229,10 @@ def search_namespace(namespace: str, query: str, *, top_k: int = DEFAULT_TOP_K) 
         if not directory.is_dir():
             continue
         for path in directory.glob("**/*.md"):
-            try:
-                text = path.read_text(encoding="utf-8", errors="ignore")
-            except OSError:
+            got = _read_admissible(path)
+            if got is None:
                 continue
+            text, digest = got
             lower = text.lower()
             score = _score_text(path, lower, terms, ids)
             if score <= 0:
@@ -205,18 +242,24 @@ def search_namespace(namespace: str, query: str, *, top_k: int = DEFAULT_TOP_K) 
             start = max(0, idx - 80)
             snippet = text[start:start + SNIPPET_CHARS].strip()
             root_for_rel = ROOT if namespace == SKILLS_NAMESPACE else vault_root()
-            scored.append((score, path, snippet, root_for_rel))
+            epi = _EPI_RX.search(text[:2000])
+            scored.append((score, path, snippet, root_for_rel, digest, epi.group(1) if epi else "UNLABELLED"))
     scored.sort(key=lambda item: -item[0])
-    return [{"title": path.stem, "source": str(path.relative_to(root_for_rel)).replace("\\", "/"),
-            "snippet": snippet}
-           for _, path, snippet, root_for_rel in scored[:top_k]]
+    out = []
+    for _, path, snippet, root_for_rel, digest, epi in scored[:top_k]:
+        item = {"title": path.stem, "source": str(path.relative_to(root_for_rel)).replace("\\", "/"), "snippet": snippet}
+        if integrity:   # forma storica invariata di default; hash ed etichetta dalla STESSA lettura dello snippet
+            item["sha256"] = digest
+            item["epistemic"] = epi
+        out.append(item)
+    return out
 
 
-def build_context_pack(query: str, *, top_k: int = DEFAULT_TOP_K) -> dict:
+def build_context_pack(query: str, *, top_k: int = DEFAULT_TOP_K, integrity: bool = False) -> dict:
     """Returns {"namespace": str|None, "notes": [...]} - notes is empty and
     namespace is None when nothing in the vault/skills matched the query.
     Pure read, bounded, never the full vault."""
     namespace = select_namespace(query)
     if namespace is None:
         return {"namespace": None, "notes": []}
-    return {"namespace": namespace, "notes": search_namespace(namespace, query, top_k=top_k)}
+    return {"namespace": namespace, "notes": search_namespace(namespace, query, top_k=top_k, integrity=integrity)}

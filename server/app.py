@@ -7465,9 +7465,18 @@ async def agents_backtest_analysis(request: Request, user: str = Depends(require
     declared = request.headers.get("content-length")
     if declared and declared.isdigit() and int(declared) > _ANALYST_MAX_BODY_BYTES:
         raise HTTPException(status_code=413, detail="Corpo della richiesta troppo grande")
-    raw_body = await request.body()
-    if len(raw_body) > _ANALYST_MAX_BODY_BYTES:
-        raise HTTPException(status_code=413, detail="Corpo della richiesta troppo grande")
+    # VEGETA 26140134cf: rifiutare PRIMA di leggere il corpo se il servizio e' spento (nessun dato elaborato, nessun
+    # lavoro per richieste che non possono essere servite) e interrompere la lettura al limite anche senza Content-Length.
+    if not backtest_analyst.is_enabled():
+        raise HTTPException(status_code=403, detail="Backtest Analyst disabilitato: impostare NEXUS_BACKTEST_ANALYST_ENABLED=1 sul backend "
+                                                    "(trasmette dati a un servizio esterno a pagamento).")
+    chunks, total = [], 0
+    async for chunk in request.stream():
+        total += len(chunk)
+        if total > _ANALYST_MAX_BODY_BYTES:
+            raise HTTPException(status_code=413, detail="Corpo della richiesta troppo grande")
+        chunks.append(chunk)
+    raw_body = b"".join(chunks)
     try:
         body = json.loads(raw_body or b"{}")
     except ValueError:

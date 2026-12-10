@@ -79,7 +79,7 @@ def query(text: str, top_k: int = 3, root: str | None = None) -> dict:
     if root:
         os.environ["NEXUS_KNOWLEDGE_ROOT"] = str(root)
     try:
-        pack = vc.build_context_pack(text, top_k=top_k)
+        pack = vc.build_context_pack(text, top_k=top_k, integrity=True)
         vault = vc.vault_root()
     finally:   # non lasciare la radice nell'ambiente del processo: contaminava i test e i chiamanti successivi
         if root:
@@ -90,15 +90,14 @@ def query(text: str, top_k: int = 3, root: str | None = None) -> dict:
     notes = []
     for n in pack.get("notes", []):
         path = vault / n["source"]
-        data = path.read_bytes() if path.is_file() else b""
-        digest = hashlib.sha256(data).hexdigest()
-        head = data[:2000].decode("utf-8", errors="replace")
-        epi = _EPI.search(head)
+        # hash ed etichetta epistemica arrivano dalla STESSA lettura da cui deriva lo snippet (nessuna seconda lettura)
+        digest = n.get("sha256") or ""
+        epi_label = n.get("epistemic") or "UNLABELLED"
         notes.append({
             "id": "vault:%s@%s" % (n["source"], digest[:12]),
             "title": n.get("title"), "source": n["source"], "sha256": digest,
             "modified": datetime.datetime.fromtimestamp(path.stat().st_mtime).strftime("%Y-%m-%d") if path.is_file() else None,
-            "epistemic": epi.group(1) if epi else "UNLABELLED",
+            "epistemic": epi_label,
             "snippet": _redact(n.get("snippet", "")),
         })
     related = _related(text, notes, vault)
