@@ -164,7 +164,16 @@ def test_telemetria_non_viene_persistita(monkeypatch, tmp_path):
         con = sqlite3.connect(db); tabs = [r[0] for r in con.execute("select name from sqlite_master where type='table'")]
         out = {n: con.execute(f'select count(*) from "{n}"').fetchone()[0] for n in tabs}; con.close(); return out
     before = _snapshot()
-    out, err = ba.analyze("PF 1.5", authorize_transmission=True, authorize_spend=True)
+    import json as _json, tempfile, time as _t
+    from agents import analyst_grants as ag
+    gd = tempfile.mkdtemp(prefix="nx_tel_grants_")                 # concessione e registro FUORI dalla cwd controllata dal test
+    gp = os.path.join(gd, "g.json"); now = int(_t.time())
+    open(gp, "w", encoding="utf-8").write(_json.dumps({"grants": [{"grant_id": "GT", "subject": "t", "report_sha256": ag.report_digest("PF 1.5"),
+        "destination": ba.DESTINATION, "max_calls": 2, "max_output_tokens": 100000, "max_input_bytes": 100000, "not_before": now - 10, "expires_at": now + 600}]}))
+    monkeypatch.setenv(ag.GRANTS_ENV, gp)
+    res, why = ag.reserve(subject="t", report="PF 1.5", destination=ba.DESTINATION, requested_max_tokens=0)
+    assert res is not None, why
+    out, err = ba.analyze("PF 1.5", authorize_transmission=True, authorize_spend=True, reservation=res)
     assert err is None and out["telemetry"]["input_tokens"] == 10
     assert _snapshot() == before                 # nessuna riga scritta
     assert list(tmp_path.iterdir()) == []        # nessun file scritto nella cwd

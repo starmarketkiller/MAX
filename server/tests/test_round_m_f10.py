@@ -13,6 +13,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from orchestrator_v1.core import resource_lease as rl  # noqa: E402
+from orchestrator_v1.core import identity_lock as il  # noqa: E402
 from trading_v1 import supervisor as sv  # noqa: E402
 from trading_v1.supervisor import TradingSupervisor  # noqa: E402
 
@@ -106,15 +107,18 @@ def test_reused_pid_with_different_creation_time_is_recovered(book):
 
 
 # ---------------- formato storico / illeggibile: solo per anzianita'
-def test_unreadable_fresh_lock_is_respected_and_old_one_is_recovered(book):
+def test_unreadable_lock_is_never_removed_by_age(book):
+    """Round N F10 (contratto cambiato di proposito): un lockfile senza identita' valida e' UNKNOWN, non un orfano. Prima si toglieva
+    dopo 30 s di anzianita'; ora non si toglie mai da solo (serve l'operatore), perche' l'eta' non prova che il possessore sia morto."""
     b, path = book
     lk = _lock(path); lk.write_text("x")
     with pytest.raises(TimeoutError):
         b.ingest(_ev(1))
-    assert lk.exists()
-    old = time.time() - 120
+    old = time.time() - 3600
     os.utime(lk, (old, old))
-    assert b.ingest(_ev(1))["state"] == "CONFIRMED"
+    with pytest.raises(TimeoutError):
+        b.ingest(_ev(1))
+    assert lk.exists() and lk.read_text() == "x"
 
 
 def test_identity_without_valid_pid_or_token_counts_as_unreadable(book):
@@ -141,24 +145,31 @@ def test_release_after_normal_use_leaves_no_lock_and_no_reaper_file(book):
 
 
 # ---------------- recuperatore
-def test_stale_reaper_marker_does_not_block_recovery(book):
+def test_reaper_marker_of_a_dead_recoverer_does_not_block_recovery(book):
+    """Il marcatore di un recuperatore morto si recupera perche' il suo processo e' DEAD, non perche' e' vecchio."""
     b, path = book
     _write_lock(path, _dead_pid(), None)
     reap = path.with_name(path.name + ".lock.reap")
-    reap.write_text("")
-    old = time.time() - 60
-    os.utime(reap, (old, old))
+    reap.write_text(json.dumps({"pid": _dead_pid(), "pid_ctime": None, "token": "T-RECUPERATORE-MORTO", "kind": "reaper"}), encoding="utf-8")
     assert b.ingest(_ev(1))["state"] == "CONFIRMED" and not reap.exists()
 
 
-def test_fresh_reaper_marker_defers_recovery_without_corrupting(book):
+def test_reaper_marker_of_a_live_recoverer_defers_recovery_without_corrupting(book):
+    """Un recuperatore VIVO (anche se il marcatore e' vecchio di ore: una pausa non e' una morte) non viene scavalcato."""
     b, path = book
     lk = _write_lock(path, _dead_pid(), None)
-    reap = path.with_name(path.name + ".lock.reap")
-    reap.write_text("")
-    with pytest.raises(TimeoutError):
-        b.ingest(_ev(1))
-    assert lk.exists()                                          # un recupero e' in corso altrove: nessuna rimozione concorrente
+    other = subprocess.Popen([sys.executable, "-I", "-c", "import time; time.sleep(30)"])
+    try:
+        time.sleep(0.3)
+        reap = path.with_name(path.name + ".lock.reap")
+        reap.write_text(json.dumps({"pid": other.pid, "pid_ctime": rl._pid_ctime(other.pid), "token": "T-RECUPERATORE-VIVO", "kind": "reaper"}), encoding="utf-8")
+        old = time.time() - 7200
+        os.utime(reap, (old, old))
+        with pytest.raises(TimeoutError):
+            b.ingest(_ev(1))
+        assert lk.exists() and reap.exists() and json.loads(reap.read_text())["token"] == "T-RECUPERATORE-VIVO"
+    finally:
+        other.kill(); other.wait()
     reap.unlink()
     assert b.ingest(_ev(1))["state"] == "CONFIRMED"
 
@@ -166,16 +177,16 @@ def test_fresh_reaper_marker_defers_recovery_without_corrupting(book):
 def test_recovery_never_removes_a_lock_replaced_after_examination(book, monkeypatch):
     b, path = book
     lk = _write_lock(path, _dead_pid(), None, token="T-ORFANO")
-    real = sv._holder
+    real = il.holder_status
     calls = {"n": 0}
 
-    def holder_then_replace(p):
+    def status_then_replace(p):
         calls["n"] += 1
         r = real(p)
         if calls["n"] == 1:                                      # dopo il primo esame il lock viene ripreso da un processo vivo
             lk.write_text(json.dumps({"pid": os.getpid(), "pid_ctime": rl._pid_ctime(os.getpid()), "token": "T-NUOVO"}))
         return r
-    monkeypatch.setattr(sv, "_holder", holder_then_replace)
+    monkeypatch.setattr(il, "holder_status", status_then_replace)
     assert sv._recover_if_orphan(lk) is True                    # chiede di riprovare...
     assert lk.exists() and json.loads(lk.read_text())["token"] == "T-NUOVO"     # ...ma non ha rimosso il lock nuovo
 
@@ -202,7 +213,11 @@ def test_real_processes_racing_on_an_orphan_lose_no_update(tmp_path):
 
 
 # ---------------- nessun secondo sistema di lease
-def test_supervisor_reuses_the_existing_lease_liveness_logic():
+def test_supervisor_reuses_the_shared_identity_lock_and_the_existing_creation_time():
     src = (SERVER / "trading_v1" / "supervisor.py").read_text(encoding="utf-8")
-    assert sv._rl is rl and "_rl._owner_alive" in src and "_rl._pid_ctime" in src
-    assert "OpenProcess" not in src and "os.kill" not in src
+    lock_src = (SERVER / "orchestrator_v1" / "core" / "identity_lock.py").read_text(encoding="utf-8")
+    assert sv._rl is rl and sv._il is il and "IdentityLock" in src
+    assert "_rl._pid_ctime" in lock_src                         # istante di creazione: meccanismo del lease esistente
+    assert "OpenProcess" not in src and "os.kill" not in src    # nessuna logica PID duplicata nel supervisor
+
+

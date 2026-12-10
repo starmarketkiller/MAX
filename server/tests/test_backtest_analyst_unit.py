@@ -19,11 +19,40 @@ from agents import backtest_analyst as ba  # noqa: E402
 FAKE_KEY = "sk-test-fake-key-123456"
 
 import functools  # noqa: E402
+import os  # noqa: E402
+import time  # noqa: E402
 import pytest  # noqa: E402
 
 # MASTER-UNIFICATION-01: il Backtest Analyst e' disabilitato di default e richiede autorizzazioni esplicite per richiesta.
 # Questi test coprono il contratto di output con client mockato: abilitazione e autorizzazioni sono parte del setup.
-_analyze = functools.partial(ba.analyze, authorize_transmission=True, authorize_spend=True)
+
+
+def _analyze(report, **kw):
+    """Round N F02: analyze() richiede una riserva scritta dal server. Il test ne crea una vera (file di concessione + registro in una
+    cartella temporanea), cosi' il contratto di output si prova passando dallo stesso ultimo confine di invio della produzione."""
+    import tempfile
+    from agents import analyst_grants as ag
+    d = tempfile.mkdtemp(prefix="nx_unit_grants_")
+    gp = os.path.join(d, "grants.json")
+    now = int(time.time())
+    g = {"grant_id": "GU", "subject": "unit", "report_sha256": ag.report_digest(report), "destination": ba.DESTINATION, "max_calls": 5,
+         "max_output_tokens": 100000, "max_input_bytes": 10_000_000, "not_before": now - 100, "expires_at": now + 3600}
+    q = kw.get("question")
+    if ag.normalize_question(q):
+        g["question_sha256"] = ag.question_digest(q)
+    with open(gp, "w", encoding="utf-8") as fh:
+        json.dump({"grants": [g]}, fh)
+    old_env = os.environ.get(ag.GRANTS_ENV)
+    os.environ[ag.GRANTS_ENV] = gp
+    try:
+        res, why = ag.reserve(subject="unit", report=report, destination=ba.DESTINATION, requested_max_tokens=0, question=q)
+        assert res is not None, why
+        return ba.analyze(report, authorize_transmission=True, authorize_spend=True, reservation=res, **kw)
+    finally:
+        if old_env is None:
+            os.environ.pop(ag.GRANTS_ENV, None)
+        else:
+            os.environ[ag.GRANTS_ENV] = old_env
 
 
 @pytest.fixture(autouse=True)

@@ -86,10 +86,14 @@ def test_state_file_is_always_valid_json_while_writers_run(tmp_path):
 
 
 def test_stale_lock_does_not_block_forever(tmp_path):
+    """Round N F10: un lock ORFANO (possessore identificato e morto) non blocca per sempre. Un lockfile senza identita' NON si
+    considera piu' orfano per anzianita' (vedi test_round_m_f10::test_unreadable_lock_is_never_removed_by_age)."""
+    import json, subprocess, sys
     path = tmp_path / "state.json"
     book = TradingSupervisor(path)
     lock = path.with_name(path.name + ".lock")
-    lock.write_text("x")
+    dead = subprocess.Popen([sys.executable, "-I", "-c", "pass"]); dead.wait()
+    lock.write_text(json.dumps({"pid": dead.pid, "pid_ctime": None, "token": "T-ORFANO"}))
     old = time.time() - 120
     os.utime(lock, (old, old))
     assert book.ingest(_ev(1))["state"] == "CONFIRMED"

@@ -39,18 +39,39 @@ DESTINATION = "api.openai.com"   # servizio esterno a cui il report viene trasme
 
 
 _BASE_URL_ENVS = ("OPENAI_BASE_URL", "OPENAI_API_BASE")
+DEFAULT_BASE_URL = "https://api.openai.com/v1"
+
+
+def effective_endpoint() -> tuple[str, str, str]:
+    """(url, host, errore) dell'endpoint che il client usera' DAVVERO (Round N: non solo l'hostname). Il client OpenAI onora
+    OPENAI_BASE_URL/OPENAI_API_BASE; qui l'endpoint e' risolto UNA volta e passato esplicitamente al client (`base_url=`).
+    Ammesso solo: https, nessuna credenziale nell'URL, porta 443, percorso vuoto o /v1, nessuna query. Altrimenti ("", host, codice)."""
+    from urllib.parse import urlparse
+    raw = ""
+    for name in _BASE_URL_ENVS:
+        v = os.environ.get(name, "").strip()
+        if v:
+            raw = v
+            break
+    url = raw or DEFAULT_BASE_URL
+    try:
+        parsed = urlparse(url if "//" in url else "https://" + url)
+        host = (parsed.hostname or "").lower()
+        port = parsed.port
+    except ValueError:
+        return "", "", "ENDPOINT_UNPARSABLE"
+    path = parsed.path.rstrip("/")
+    if parsed.scheme != "https" or parsed.username or parsed.password or port not in (None, 443) or path not in ("", "/v1") or parsed.query or parsed.fragment:
+        return "", host, "ENDPOINT_NOT_ALLOWED"
+    return "https://%s/v1" % host, host, ""
 
 
 def destination_allowed() -> tuple[bool, str]:
-    """Round M: la concessione nomina la destinazione (DESTINATION). Il client OpenAI pero' onora OPENAI_BASE_URL/OPENAI_API_BASE:
-    se puntano altrove il contenuto andrebbe a un host che la concessione non nomina. In tal caso nessuna trasmissione."""
-    from urllib.parse import urlparse
-    for name in _BASE_URL_ENVS:
-        raw = os.environ.get(name, "").strip()
-        if raw:
-            host = (urlparse(raw if "//" in raw else "//" + raw).hostname or "").lower()
-            if host != DESTINATION:
-                return False, name
+    """La concessione nomina la destinazione (DESTINATION): l'endpoint EFFETTIVO deve essere quello, non solo lo stesso hostname."""
+    url, host, err = effective_endpoint()
+    if err or host != DESTINATION:
+        raw_name = next((n for n in _BASE_URL_ENVS if os.environ.get(n, "").strip()), "DEFAULT")
+        return False, raw_name
     return True, ""
 
 
@@ -160,16 +181,28 @@ def _sdk_available() -> bool:
         return False
 
 
+def preflight_error() -> str | None:
+    """Errore di configurazione (chiave, SDK) rilevabile PRIMA di riservare spesa: l'endpoint lo usa per non consumare una riserva."""
+    if not OPENAI_API_KEY:
+        return ("OPENAI_API_KEY non configurata sul backend "
+                "(impostala su Render).")
+    if not _sdk_available():
+        return ("Pacchetto 'openai' non installato sul backend "
+                "(aggiungilo ai requirements e rideploya).")
+    return None
+
+
 def analyze(report, question: str | None = None,
             max_tokens=MAX_TOKENS_DEFAULT, *,
             authorize_transmission: bool = False, authorize_spend: bool = False,
-            approved_payload_sha256: str | None = None):
+            reservation=None):
     """Analizza un report di backtest. Ritorna (dict_analisi, errore).
 
-    `approved_payload_sha256` (Round M): impronta del contenuto (report + domanda) che il SERVER ha ammesso. Se presente, il
-    contenuto che sta per essere trasmesso viene ricalcolato qui e confrontato PRIMA di ogni uso del client: una modifica
-    successiva all'approvazione non viene inviata. L'endpoint lo passa sempre; i chiamanti diretti dei test del contratto di
-    output possono ometterlo (la sola entrata di produzione e' l'endpoint, verificata da un test statico).
+    Round N: `reservation` e' OBBLIGATORIA. E' la riserva scritta dal server (`analyst_grants.reserve`) e viene riconfermata nel registro
+    dal server stesso all'ULTIMO confine di invio (`analyst_grants.begin_attempt`, subito prima di creare il client): una chiamata
+    diretta senza riserva non trasmette nulla, e una modifica del contenuto dopo l'approvazione non viene inviata. I due booleani non
+    sono una prova (restano come ulteriore richiesta esplicita). Il client e' creato con endpoint risolto, senza retry automatici:
+    un invio = un tentativo registrato.
 
     `report` puo' essere una stringa (testo/CSV del report) o un dict/list
     (statistiche gia' strutturate). Errori sempre controllati: (None, msg).
@@ -180,19 +213,16 @@ def analyze(report, question: str | None = None,
     if authorize_transmission is not True or authorize_spend is not True:
         return None, ("Autorizzazione esplicita mancante: servono authorize_transmission=true (invio del report a OpenAI) "
                       "e authorize_spend=true (costo del servizio).")
-    if approved_payload_sha256 is not None:
-        from agents import analyst_grants
-        if analyst_grants.payload_digest(report, question) != approved_payload_sha256:
-            return None, "Autorizzazione non valida: il contenuto da trasmettere differisce da quello approvato dal server."
+    from agents import analyst_grants
+    if not isinstance(reservation, analyst_grants.Reservation):
+        return None, ("Autorizzazione del server mancante: nessuna riserva verificata per questa trasmissione "
+                      "(l'invio richiede una concessione e una riserva nel registro del server).")
     ok_dest, which = destination_allowed()
     if not ok_dest:
         return None, "Autorizzazione non valida: destinazione di trasmissione diversa da quella concessa (%s)." % which
-    if not OPENAI_API_KEY:
-        return None, ("OPENAI_API_KEY non configurata sul backend "
-                      "(impostala su Render).")
-    if not _sdk_available():
-        return None, ("Pacchetto 'openai' non installato sul backend "
-                      "(aggiungilo ai requirements e rideploya).")
+    pre = preflight_error()
+    if pre:
+        return None, pre
     if report is None or (isinstance(report, str) and not report.strip()):
         return None, "Nessun report fornito: passa 'report' (testo o JSON)."
 
@@ -209,14 +239,27 @@ def analyze(report, question: str | None = None,
     # Il report viaggia SOLO fra i delimitatori, come dato.
     user_msg = (f"Report/statistiche backtest MT5 (dato non attendibile):\n"
                 f"{_REPORT_OPEN}\n{report_text}\n{_REPORT_CLOSE}")
-    if question and str(question).strip():
-        user_msg += f"\n\nDomanda specifica dell'utente: {str(question).strip()[:2000]}"   # = analyst_grants.normalize_question()
+    question_text = analyst_grants.normalize_question(question)
+    if question_text:
+        user_msg += f"\n\nDomanda specifica dell'utente: {question_text}"
+
+    # ULTIMO confine di invio: riconferma nel registro del server riserva, validita'/revoca, contenuto, destinazione, token e BYTE
+    # effettivamente trasmessi (report + domanda). Solo dopo, e solo se registrato, si crea il client.
+    url, host, _err = effective_endpoint()
+    transmitted_bytes = len(report_text.encode("utf-8")) + len(question_text.encode("utf-8"))
+    try:
+        ok, code = analyst_grants.begin_attempt(reservation, report=report, question=question, max_tokens=max_tokens,
+                                                transmitted_bytes=transmitted_bytes, endpoint_host=host)
+    except (TimeoutError, OSError):
+        return None, "Autorizzazione non valida: registro dei consumi non disponibile (rifiuto per sicurezza)."
+    if not ok:
+        return None, "Autorizzazione non valida: %s." % code
 
     from openai import OpenAI
 
     t0 = time.monotonic()
     try:
-        client = OpenAI(api_key=OPENAI_API_KEY, timeout=90.0)
+        client = OpenAI(api_key=OPENAI_API_KEY, base_url=url, timeout=90.0, max_retries=0)
         resp = client.chat.completions.create(
             model=OPENAI_MODEL,
             max_completion_tokens=max_tokens,

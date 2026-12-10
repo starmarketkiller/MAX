@@ -7525,16 +7525,17 @@ async def agents_backtest_analysis(request: Request, user: str = Depends(require
         raise HTTPException(status_code=400, detail="Nessun report da analizzare")
     req_tokens = backtest_analyst.clamp_max_tokens(body.get("max_tokens", backtest_analyst.MAX_TOKENS_DEFAULT))
     question = body.get("question")
-    grant, why = analyst_grants.verify(subject=user, report=report, destination=backtest_analyst.DESTINATION, requested_max_tokens=req_tokens, question=question)
-    if grant is None:
+    # Errori di configurazione PRIMA di riservare spesa: una riserva non va consumata se l'invio non puo' avvenire.
+    pre = backtest_analyst.preflight_error()
+    if pre:
+        raise HTTPException(status_code=503, detail=pre)
+    # Round N: riserva scritta dal SERVER (rilegge la concessione sotto lock: revoca e scadenza valgono ora). Il consenso nel body e' ignorato.
+    reservation, why = analyst_grants.reserve(subject=user, report=report, destination=backtest_analyst.DESTINATION, requested_max_tokens=req_tokens, question=question)
+    if reservation is None:
         raise HTTPException(status_code=403, detail="Autorizzazione non concessa dal server (%s)" % why)
-    if not analyst_grants.consume(grant, subject=user, report=report, question=question):
-        raise HTTPException(status_code=403, detail="Autorizzazione non concessa dal server (%s)" % analyst_grants.SPEND_CALLS)
-    # authorize_* nel body sono IGNORATI: la verifica e' quella del server, appena fatta.
     result, err = backtest_analyst.analyze(
         report, question=question, max_tokens=req_tokens,
-        authorize_transmission=True, authorize_spend=True,
-        approved_payload_sha256=analyst_grants.payload_digest(report, question))
+        authorize_transmission=True, authorize_spend=True, reservation=reservation)
     if err:
         # Errore controllato: 403 se disabilitato/non autorizzato, 503 se manca la configurazione,
         # 502 per errori upstream, 400 per input.

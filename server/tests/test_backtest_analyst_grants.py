@@ -41,12 +41,13 @@ def env(monkeypatch, tmp_path):
     monkeypatch.setenv("NEXUS_BACKTEST_ANALYST_ENABLED", "1")
     calls, provider = [], []
 
-    def fake_analyze(report, question=None, max_tokens=0, authorize_transmission=False, authorize_spend=False, approved_payload_sha256=None):
+    def fake_analyze(report, question=None, max_tokens=0, authorize_transmission=False, authorize_spend=False, reservation=None):
         calls.append({"report": report, "max_tokens": max_tokens, "tx": authorize_transmission, "spend": authorize_spend})
-        calls[-1]["question"], calls[-1]["digest"] = question, approved_payload_sha256
+        calls[-1]["question"], calls[-1]["reservation"] = question, reservation
         return {"sintesi": "ok"}, None
 
     monkeypatch.setattr(ba, "analyze", fake_analyze)
+    monkeypatch.setattr(ba, "OPENAI_API_KEY", "sk-test-not-real", raising=False)   # preflight del server: configurazione presente (nessuna chiamata reale)
     fake = types.ModuleType("openai")
     fake.OpenAI = lambda **k: provider.append(k) or (_ for _ in ()).throw(AssertionError("chiamata a provider"))
     monkeypatch.setitem(sys.modules, "openai", fake)
@@ -92,8 +93,10 @@ def test_valid_grant_allows_exactly_the_authorized_report_and_marks_consumption(
     env.write([_grant()])
     st, out, _ = call({"report": REPORT, "max_tokens": 1000})
     assert st == 200 and out["ok"] is True
-    assert env.calls == [{"report": REPORT, "max_tokens": 1000, "tx": True, "spend": True, "question": None,
-                          "digest": ag.payload_digest(REPORT, None)}]
+    assert len(env.calls) == 1
+    res = env.calls[0].pop("reservation")                      # Round N: l'endpoint passa una RISERVA scritta dal server, non un digest
+    assert isinstance(res, ag.Reservation) and res.payload_sha256 == ag.payload_digest(REPORT, None) and res.subject == "alice"
+    assert env.calls == [{"report": REPORT, "max_tokens": 1000, "tx": True, "spend": True, "question": None}]
     assert ag.calls_used("G1") == 1 and env.provider == []
 
 

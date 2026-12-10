@@ -1,29 +1,38 @@
-"""analyst_grants.py - autorizzazione verificata dal SERVER per il Backtest Analyst (F02, VEGETA 24fbb850e7).
+"""analyst_grants.py - autorizzazione verificata dal SERVER per il Backtest Analyst (F02: VEGETA 24fbb850e7, Round M, Round N).
 
-I consensi dichiarati nel body (`authorize_*`) non sono una prova: chiunque abbia un token puo' scriverli. La
-trasmissione del report a un servizio esterno a pagamento richiede una CONCESSIONE (grant) scritta dall'operatore in un
-file sul server (NEXUS_BACKTEST_ANALYST_GRANTS), fuori dal body e fuori dal repo. Una concessione lega:
-  * soggetto   - l'identita' autenticata (username) che puo' usarla;
-  * report     - lo SHA-256 del report autorizzato;
-  * domanda    - (Round M) la `question` e' parte del contenuto TRASMESSO: senza `question_sha256` nella concessione nessuna
-                 domanda puo' essere inoltrata; con `question_sha256` solo quella domanda esatta (dopo normalizzazione);
-  * destinazione - il servizio esterno (es. "api.openai.com");
-  * limite di spesa - max_calls, max_output_tokens, max_input_bytes (limite deterministico, non un prezzo);
-  * validita'  - not_before / expires_at (epoch, secondi).
+I consensi dichiarati nel body (`authorize_*`) non sono una prova: chiunque abbia un token puo' scriverli. La trasmissione del report a un
+servizio esterno a pagamento richiede una CONCESSIONE (grant) scritta dall'operatore in un file sul server (NEXUS_BACKTEST_ANALYST_GRANTS),
+fuori dal body e fuori dal repo. Una concessione lega:
+  * soggetto     - l'identita' autenticata (username) che puo' usarla;
+  * report       - lo SHA-256 del report autorizzato;
+  * domanda      - la `question` e' parte del contenuto TRASMESSO: senza `question_sha256` nella concessione nessuna domanda puo' essere
+                   inoltrata; con `question_sha256` solo quella domanda esatta (dopo normalizzazione);
+  * destinazione - l'host del servizio esterno (es. "api.openai.com"); l'endpoint effettivo del client deve corrispondere (https, porta 443, /v1);
+  * limiti       - max_calls (RISERVE), max_output_tokens, max_input_bytes (byte di report + domanda TRASMESSI: tutto il contenuto autorizzato);
+  * validita'    - not_before / expires_at (epoch, secondi).
+
+Modello a due passi (Round N), entrambi sotto lo stesso lock con identita' del possessore (`orchestrator_v1.core.identity_lock`):
+  1. `reserve()`  - rilegge le concessioni dal file (una concessione revocata o modificata non e' piu' valida), verifica validita', limiti e
+                    conteggio, e scrive nel registro una RISERVA con id univoco e impronta della concessione. Restituisce un `Reservation`.
+  2. `begin_attempt()` - ultimo confine di invio, chiamato da `analyze()` PRIMA di creare il client: rilegge di nuovo concessione e registro,
+                    riverifica validita'/revoca, contenuto (impronta), destinazione, token e byte effettivamente trasmessi, e registra il
+                    TENTATIVO. Senza una riserva presente nel registro non c'e' invio: il `Reservation` e' solo un puntatore, la prova sta
+                    nel registro del server. Un tentativo per riserva (ATTEMPTS_PER_RESERVATION): i retry del client sono disattivati
+                    (max_retries=0) e un nuovo invio richiede una nuova riserva, quindi riserve e tentativi sono contati separatamente.
 Fail-closed: file assente, illeggibile o malformato = nessuna concessione. Nessuna chiamata a provider qui.
-Il consumo e' registrato in un registro append-only affiancato (`<file>.ledger.jsonl`), serializzato da un lock su directory,
-cosi' due richieste concorrenti non superano max_calls.
 """
 from __future__ import annotations
 
 import hashlib
 import json
 import os
-import threading
 import time
 import uuid
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
+
+from orchestrator_v1.core.identity_lock import IdentityLock
 
 GRANTS_ENV = "NEXUS_BACKTEST_ANALYST_GRANTS"
 _REQUIRED = ("grant_id", "subject", "report_sha256", "destination", "max_calls", "max_output_tokens", "max_input_bytes", "not_before", "expires_at")
@@ -38,6 +47,14 @@ SPEND_INPUT = "SPEND_LIMIT_INPUT_BYTES"
 SPEND_CALLS = "SPEND_LIMIT_CALLS_EXHAUSTED"
 QUESTION_DENIED = "QUESTION_NOT_AUTHORIZED"
 QUESTION_MAX_CHARS = 2000   # lo stesso troncamento applicato dall'Analyst prima dell'invio
+REVOKED = "GRANT_REVOKED_OR_CHANGED"
+ENDPOINT_DENIED = "ENDPOINT_NOT_AUTHORIZED"
+NO_RESERVATION = "NO_VALID_RESERVATION"
+ATTEMPT_LIMIT = "ATTEMPT_ALREADY_RECORDED"
+PAYLOAD_MISMATCH = "PAYLOAD_DIFFERS_FROM_RESERVED"
+KIND_RESERVE, KIND_ATTEMPT = "reserve", "attempt"
+ATTEMPTS_PER_RESERVATION = 1
+LOCK_TIMEOUT_S = 10.0
 
 
 def report_digest(report: Any) -> str:
@@ -61,13 +78,15 @@ def question_digest(question: Any) -> str:
 
 
 def payload_digest(report: Any, question: Any = None) -> str:
-    """Impronta dell'INTERO contenuto trasmesso (report + domanda normalizzata). Legata al registro e riverificata da analyze()."""
+    """Impronta dell'INTERO contenuto trasmesso (report + domanda normalizzata)."""
     blob = json.dumps({"report_sha256": report_digest(report), "question_sha256": question_digest(question)}, sort_keys=True, separators=(",", ":"))
     return hashlib.sha256(blob.encode("utf-8")).hexdigest()
 
 
-def input_size(report: Any) -> int:
-    return len(report.encode("utf-8")) if isinstance(report, str) else len(json.dumps(report, sort_keys=True, ensure_ascii=True).encode("utf-8"))
+def input_size(report: Any, question: Any = None) -> int:
+    """Byte dell'INTERO contenuto autorizzato: report + domanda normalizzata (Round N: prima contava solo il report)."""
+    rb = len(report.encode("utf-8")) if isinstance(report, str) else len(json.dumps(report, sort_keys=True, ensure_ascii=True).encode("utf-8"))
+    return rb + len(normalize_question(question).encode("utf-8"))
 
 
 def _path() -> str | None:
@@ -103,24 +122,46 @@ def _well_typed(g: dict) -> bool:
             and ("question_sha256" not in g or (isinstance(g["question_sha256"], str) and len(g["question_sha256"]) == 64)))
 
 
+def grant_fingerprint(g: dict) -> str:
+    """Impronta canonica della concessione: se cambia (o sparisce) tra riserva e invio, la riserva non e' piu' valida."""
+    return hashlib.sha256(json.dumps(g, sort_keys=True, separators=(",", ":")).encode("utf-8")).hexdigest()
+
+
 def _ledger_path() -> str | None:
     p = _path()
     return (p + ".ledger.jsonl") if p else None
 
 
-def calls_used(grant_id: str) -> int:
+def _records() -> list[dict]:
     lp = _ledger_path()
     if not lp or not os.path.exists(lp):
-        return 0
-    n = 0
+        return []
+    out = []
     with open(lp, encoding="utf-8") as fh:
         for line in fh:
             try:
-                if json.loads(line).get("grant_id") == grant_id:
-                    n += 1
+                rec = json.loads(line)
             except ValueError:
                 continue
-    return n
+            if isinstance(rec, dict):
+                out.append(rec)
+    return out
+
+
+def _is_reserve(rec: dict) -> bool:
+    return rec.get("kind", KIND_RESERVE) == KIND_RESERVE        # i record storici senza `kind` sono riserve
+
+
+def calls_used(grant_id: str) -> int:
+    """RISERVE consumate per questa concessione (non i tentativi di invio)."""
+    return sum(1 for r in _records() if r.get("grant_id") == grant_id and _is_reserve(r))
+
+
+def attempts_used(*, reservation_id: str | None = None, grant_id: str | None = None) -> int:
+    """TENTATIVI di invio registrati (per riserva o per concessione): distinti dalle riserve."""
+    return sum(1 for r in _records() if r.get("kind") == KIND_ATTEMPT
+               and (reservation_id is None or r.get("reservation_id") == reservation_id)
+               and (grant_id is None or r.get("grant_id") == grant_id))
 
 
 def has_candidate(subject: str, destination: str, now: float | None = None) -> bool:
@@ -129,13 +170,9 @@ def has_candidate(subject: str, destination: str, now: float | None = None) -> b
     return any(g["subject"] == subject and g["destination"] == destination and g["not_before"] <= t < g["expires_at"] for g in load_grants())
 
 
-def verify(*, subject: str, report: Any, destination: str, requested_max_tokens: int, question: Any = None, now: float | None = None) -> tuple[dict | None, str]:
-    """Ritorna (concessione, codice). Nessun valore sensibile nel codice."""
-    if not _path():
-        return None, NO_STORE
-    t = int(time.time() if now is None else now)
+def _select(grants, *, subject, report, destination, requested_max_tokens, question, t, used) -> tuple[dict | None, str]:
     digest = report_digest(report)
-    cands = [g for g in load_grants() if g["subject"] == subject and g["destination"] == destination and g["report_sha256"] == digest]
+    cands = [g for g in grants if g["subject"] == subject and g["destination"] == destination and g["report_sha256"] == digest]
     if not cands:
         return None, NO_GRANT
     reason = NO_GRANT
@@ -152,106 +189,118 @@ def verify(*, subject: str, report: Any, destination: str, requested_max_tokens:
             reason = EXPIRED; continue
         if requested_max_tokens > g["max_output_tokens"]:
             reason = SPEND_TOKENS; continue
-        if input_size(report) > g["max_input_bytes"]:
+        if input_size(report, question) > g["max_input_bytes"]:       # report + domanda
             reason = SPEND_INPUT; continue
-        if calls_used(g["grant_id"]) >= g["max_calls"]:
+        if used(g["grant_id"]) >= g["max_calls"]:
             reason = SPEND_CALLS; continue
         return g, OK
     return None, reason
 
 
-LOCK_TIMEOUT_S = 10.0
-_THREAD_LOCKS: dict = {}
-_THREAD_LOCKS_GUARD = threading.Lock()
+def verify(*, subject: str, report: Any, destination: str, requested_max_tokens: int, question: Any = None, now: float | None = None) -> tuple[dict | None, str]:
+    """Ritorna (concessione, codice) SENZA riservare nulla (controllo di ammissibilita'). Nessun valore sensibile nel codice."""
+    if not _path():
+        return None, NO_STORE
+    t = int(time.time() if now is None else now)
+    return _select(load_grants(), subject=subject, report=report, destination=destination, requested_max_tokens=requested_max_tokens,
+                   question=question, t=t, used=calls_used)
 
 
-def _thread_lock(path: str):
-    """I thread dello STESSO processo si serializzano prima del lockfile (come nel supervisor): cosi' un lock con il PID di questo
-    processo che nessun thread sta tenendo e' davvero un residuo, e non il lock di un altro thread appena acquisito."""
-    with _THREAD_LOCKS_GUARD:
-        return _THREAD_LOCKS.setdefault(os.path.abspath(path), threading.RLock())
+class _Lock(IdentityLock):
+    """Lock del registro dei consumi: lo stesso `IdentityLock` della telemetria Trading (identita' del possessore, nessun recupero per eta')."""
+
+    def __init__(self, ledger_path: str, timeout: float | None = None):
+        super().__init__(Path(ledger_path + ".lock"), timeout=LOCK_TIMEOUT_S if timeout is None else timeout, label="analyst grants ledger")
 
 
-class _Lock:
-    """Lock del registro dei consumi legato all'IDENTITA' del possessore (Round M, stesso principio di F10 per la telemetria Trading).
+def _append(lp: str, rec: dict) -> None:
+    fd = os.open(lp, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o600)
+    try:
+        os.write(fd, (json.dumps(rec, sort_keys=True) + "\n").encode("utf-8"))
+        os.fsync(fd)
+    finally:
+        os.close(fd)
 
-    Prima: directory `.lock` rimossa dopo 30 s di ANZIANITA' senza guardare chi la teneva. Un possessore vivo ma lento (o un orologio
-    spostato) perdeva il lock e due richieste concorrenti superavano `max_calls` (riprodotto: 5 prove su 40 con orologio avanti, 4 consumi con
-    max_calls=3). Ora: il lockfile nasce GIA' completo di identita' (pid, creazione del processo, token) tramite os.link da un temporaneo,
-    un possessore vivo non si rimuove mai, un orfano o un PID riusato si recupera (un solo recuperatore, token riverificato) e il rilascio
-    cancella solo il proprio lock. Liveness e recupero sono quelli del lease/supervisor esistenti: nessun secondo sistema."""
 
-    def __init__(self, path: str, timeout: float | None = None):
-        self.p, self.timeout = path + ".lock", LOCK_TIMEOUT_S if timeout is None else timeout
-        self.token = uuid.uuid4().hex
+@dataclass(frozen=True)
+class Reservation:
+    """Puntatore a una RISERVA scritta nel registro del server. Non e' una prova da solo: `begin_attempt` la riconferma nel registro."""
+    reservation_id: str
+    grant_id: str
+    grant_sha256: str
+    subject: str
+    payload_sha256: str
+    destination: str
+    max_output_tokens: int
+    max_input_bytes: int
 
-    def _create_with_identity(self) -> bool:
-        from trading_v1 import supervisor as sv
-        pid, ctime = sv._self_identity()
-        tmp = "%s.%d.%s.tmp" % (self.p, pid, self.token)
-        with open(tmp, "w", encoding="utf-8") as fh:
-            json.dump({"pid": pid, "pid_ctime": ctime, "token": self.token, "created_at": time.time()}, fh)
-        try:
-            os.link(tmp, self.p)                      # atomico: fallisce se il lock esiste, e quando esiste e' gia' completo
-            return True
-        except (FileExistsError, PermissionError):    # Windows: PermissionError mentre il file e' in cancellazione
-            return False
-        finally:
-            sv._unlink_retry(Path(tmp))
 
-    def __enter__(self):
-        from trading_v1 import supervisor as sv
-        self._tl = _thread_lock(self.p)
-        self._tl.acquire()
-        try:
-            return self._acquire_file(sv)
-        except BaseException:
-            self._tl.release()
-            raise
-
-    def _acquire_file(self, sv):
-        lock = Path(self.p)
-        if lock.is_dir():                              # residuo del formato precedente (directory): si toglie solo se vecchio e vuoto
-            try:
-                if time.time() - lock.stat().st_mtime > 30.0:
-                    lock.rmdir()
-            except OSError:
-                pass
-        deadline = time.monotonic() + self.timeout
-        while not self._create_with_identity():
-            if sv._recover_if_orphan(lock):
-                continue
-            if time.monotonic() > deadline:
-                raise TimeoutError("lock del registro delle concessioni non acquisito")
-            time.sleep(0.01)
-        sv._HELD.add(str(lock))
-        return self
-
-    def __exit__(self, *a):
-        from trading_v1 import supervisor as sv
-        try:
-            sv._HELD.discard(str(Path(self.p)))
-            mine = sv._holder(Path(self.p))
-            if mine is not None and mine["token"] == self.token:
-                sv._unlink_retry(Path(self.p))
-        finally:
-            self._tl.release()
+def reserve(*, subject: str, report: Any, destination: str, requested_max_tokens: int, question: Any = None,
+            now: float | None = None) -> tuple[Reservation | None, str]:
+    """Passo 1. Sotto lock: rilegge le concessioni dal file (revoca/modifica effettive), verifica tutto e scrive la riserva."""
+    lp = _ledger_path()
+    if not lp:
+        return None, NO_STORE
+    with _Lock(lp):
+        t = int(time.time() if now is None else now)
+        g, code = _select(load_grants(), subject=subject, report=report, destination=destination, requested_max_tokens=requested_max_tokens,
+                          question=question, t=t, used=calls_used)
+        if g is None:
+            return None, code
+        res = Reservation(uuid.uuid4().hex, g["grant_id"], grant_fingerprint(g), subject, payload_digest(report, question), g["destination"],
+                          g["max_output_tokens"], g["max_input_bytes"])
+        _append(lp, {"kind": KIND_RESERVE, "reservation_id": res.reservation_id, "grant_id": res.grant_id, "grant_sha256": res.grant_sha256,
+                     "subject": subject, "report_sha256": report_digest(report), "payload_sha256": res.payload_sha256, "at": t})
+        return res, OK
 
 
 def consume(grant: dict, *, subject: str, report: Any, question: Any = None, now: float | None = None) -> bool:
-    """Riserva UNA chiamata in modo atomico (ri-verifica sotto lock). False se il limite e' gia' stato raggiunto."""
+    """Compatibilita': riserva UNA chiamata per la concessione data, ma ri-leggendola sotto lock: se e' stata revocata o modificata
+    dopo la `verify` (o non e' piu' valida/capiente) non si riserva nulla. Preferire `reserve()`."""
+    res, _code = reserve(subject=subject, report=report, destination=grant.get("destination", ""), requested_max_tokens=0, question=question, now=now) \
+        if _only_this_grant(grant) else (None, REVOKED)
+    return res is not None
+
+
+def _only_this_grant(grant: dict) -> bool:
+    fresh = [g for g in load_grants() if g["grant_id"] == grant.get("grant_id")]
+    return len(fresh) == 1 and fresh[0] == grant
+
+
+def begin_attempt(reservation: Any, *, report: Any, question: Any = None, max_tokens: int, transmitted_bytes: int, endpoint_host: str,
+                  now: float | None = None) -> tuple[bool, str]:
+    """Passo 2: ULTIMO confine di invio. Ritorna (True, OK) e registra il tentativo solo se riserva, concessione, contenuto, destinazione e
+    limiti sono ancora validi in questo istante. Nessuna riserva nel registro = nessun invio."""
+    if not isinstance(reservation, Reservation):
+        return False, NO_RESERVATION
     lp = _ledger_path()
     if not lp:
-        return False
+        return False, NO_STORE
     with _Lock(lp):
-        if calls_used(grant["grant_id"]) >= grant["max_calls"]:
-            return False
-        rec = {"grant_id": grant["grant_id"], "subject": subject, "report_sha256": report_digest(report),
-               "payload_sha256": payload_digest(report, question), "at": int(time.time() if now is None else now)}
-        fd = os.open(lp, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o600)
-        try:
-            os.write(fd, (json.dumps(rec, sort_keys=True) + "\n").encode("utf-8"))
-            os.fsync(fd)
-        finally:
-            os.close(fd)
-    return True
+        t = int(time.time() if now is None else now)
+        recs = _records()
+        mine = next((r for r in recs if r.get("kind") == KIND_RESERVE and r.get("reservation_id") == reservation.reservation_id), None)
+        if mine is None or (mine.get("grant_id"), mine.get("grant_sha256"), mine.get("subject"), mine.get("payload_sha256")) != \
+                (reservation.grant_id, reservation.grant_sha256, reservation.subject, reservation.payload_sha256):
+            return False, NO_RESERVATION
+        if sum(1 for r in recs if r.get("kind") == KIND_ATTEMPT and r.get("reservation_id") == reservation.reservation_id) >= ATTEMPTS_PER_RESERVATION:
+            return False, ATTEMPT_LIMIT
+        if payload_digest(report, question) != mine["payload_sha256"]:
+            return False, PAYLOAD_MISMATCH
+        fresh = [g for g in load_grants() if g["grant_id"] == reservation.grant_id]
+        if len(fresh) != 1 or grant_fingerprint(fresh[0]) != mine["grant_sha256"]:
+            return False, REVOKED
+        g = fresh[0]
+        if t < g["not_before"]:
+            return False, NOT_YET
+        if t >= g["expires_at"]:
+            return False, EXPIRED
+        if not isinstance(endpoint_host, str) or endpoint_host.lower() != g["destination"].lower():
+            return False, ENDPOINT_DENIED
+        if not _is_int(max_tokens) or max_tokens > g["max_output_tokens"]:
+            return False, SPEND_TOKENS
+        if not _is_int(transmitted_bytes) or transmitted_bytes > g["max_input_bytes"]:
+            return False, SPEND_INPUT
+        _append(lp, {"kind": KIND_ATTEMPT, "reservation_id": reservation.reservation_id, "grant_id": g["grant_id"], "subject": reservation.subject,
+                     "endpoint_host": endpoint_host.lower(), "transmitted_bytes": transmitted_bytes, "max_tokens": max_tokens, "at": t})
+        return True, OK

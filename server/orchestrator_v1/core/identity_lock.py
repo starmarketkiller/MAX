@@ -1,0 +1,319 @@
+"""identity_lock.py - lock su file legato all'IDENTITA' del possessore (Round N F10).
+
+Perche' esiste: la telemetria Trading (`trading_v1/supervisor.py`) e il registro dei consumi dell'Analyst (`agents/analyst_grants.py`)
+avevano ciascuno la propria copia di una logica di lock con tre difetti, rilevati dalla revisione indipendente del Round M:
+
+  1. il recuperatore (`.reap`) si poteva rubare per ANZIANITA' (5 s): un recuperatore vivo ma in pausa perdeva il marcatore;
+  2. un errore di interrogazione del processo (OpenProcess negato) valeva "processo morto": una vitalita' IGNOTA autorizzava
+     una nuova acquisizione;
+  3. il lockfile nasceva vuoto e l'identita' veniva scritta dopo: c'era una finestra senza identita' completa.
+
+Regole di questo modulo (nessun recupero per sola eta', mai):
+  * la vitalita' e' a TRE stati: ALIVE, DEAD, UNKNOWN. Si recupera SOLO su DEAD (processo inesistente, oppure PID riusato con un
+    altro istante di creazione). ALIVE e UNKNOWN non autorizzano mai un'acquisizione ne' un recupero;
+  * il lockfile e il marcatore del recuperatore vengono PUBBLICATI con identita' completa (pid, creazione del processo, token) tramite
+    un temporaneo e `os.link` (atomico: esiste gia' completo oppure non esiste);
+  * un lockfile esistente senza identita' valida (vuoto, corrotto, formato storico, directory) e' UNKNOWN: non si rimuove da solo;
+    serve l'intervento dell'operatore (fail-closed, documentato);
+  * il recuperatore e' identificato: un solo recuperatore alla volta, il suo marcatore si recupera solo se il suo processo e' DEAD,
+    prima di agire riverifica di essere ancora il titolare del marcatore (copre pause di qualunque durata) e il lock viene tolto con
+    rinomina atomica + verifica del token (se non e' quello esaminato viene rimesso a posto);
+  * il rilascio cancella SOLO il lock con il proprio token.
+
+Riuso: l'istante di creazione del processo e' `orchestrator_v1.core.resource_lease._pid_ctime` (meccanismo esistente). Il tri-stato e'
+qui perche' `resource_lease._pid_alive` restituisce False anche su accesso negato (F-RL-27, di competenza della riconciliazione con
+Cursor: questo modulo NON modifica `resource_lease.py`).
+
+Limiti dichiarati: richiede un filesystem con collegamenti fisici (NTFS, ext4...: su FAT/exFAT `os.link` fallisce e l'acquisizione fallisce
+in modo esplicito); il recupero del marcatore di un recuperatore morto e' un confronto-poi-rinomina (finestra di microsecondi se due
+recuperatori distinti lo giudicano morto contemporaneamente); processi in sandbox con accesso negato risultano UNKNOWN.
+"""
+from __future__ import annotations
+
+import ctypes
+import json
+import os
+import threading
+import time
+import uuid
+from pathlib import Path
+
+from orchestrator_v1.core import resource_lease as _rl
+
+ALIVE, DEAD, UNKNOWN = "ALIVE", "DEAD", "UNKNOWN"
+ABSENT, INVALID, VALID = "ABSENT", "INVALID", "VALID"
+LOCK_TIMEOUT_S = 10.0
+
+_THREAD_LOCKS: dict = {}
+_THREAD_LOCKS_GUARD = threading.Lock()
+_SELF = {"pid": None, "ctime": None}
+_HELD: set = set()       # lock che QUESTO processo sta tenendo ora dentro una sezione critica (protetto dal lock di thread per percorso)
+_REAPING: set = set()    # marcatori di recupero che QUESTO processo sta tenendo ora
+
+
+def thread_lock(path: Path):
+    """I thread dello stesso processo si serializzano prima del lockfile: un lock con il PID di questo processo che nessun thread
+    sta tenendo e' davvero un residuo, non il lock di un altro thread appena acquisito."""
+    key = str(Path(path).resolve())
+    with _THREAD_LOCKS_GUARD:
+        return _THREAD_LOCKS.setdefault(key, threading.RLock())
+
+
+def unlink_retry(path: Path) -> bool:
+    """Windows: un lettore con il file aperto (senza FILE_SHARE_DELETE) fa fallire la cancellazione per qualche millisecondo."""
+    for _ in range(200):
+        try:
+            Path(path).unlink()
+            return True
+        except FileNotFoundError:
+            return True
+        except PermissionError:
+            time.sleep(0.005)
+        except OSError:
+            return False
+    return False
+
+
+def self_identity():
+    """(pid, creazione del processo), calcolati una volta per processo (e ricalcolati dopo un fork)."""
+    pid = os.getpid()
+    if _SELF["pid"] != pid:
+        _SELF["pid"], _SELF["ctime"] = pid, _rl._pid_ctime(pid)
+    return pid, _SELF["ctime"]
+
+
+def _is_int(x) -> bool:
+    return isinstance(x, int) and not isinstance(x, bool)
+
+
+def process_state(pid) -> str:
+    """ALIVE / DEAD / UNKNOWN. UNKNOWN = non si riesce a stabilire (accesso negato, errore): MAI trattato come morto."""
+    if not _is_int(pid) or pid <= 0:
+        return UNKNOWN
+    if os.name != "nt":
+        try:
+            os.kill(pid, 0)
+        except ProcessLookupError:
+            return DEAD
+        except PermissionError:
+            return ALIVE          # il processo esiste, solo non e' nostro
+        except OSError:
+            return UNKNOWN
+        return ALIVE
+    from ctypes import wintypes
+    k = ctypes.WinDLL("kernel32", use_last_error=True)
+    k.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+    k.OpenProcess.restype = wintypes.HANDLE
+    k.GetExitCodeProcess.argtypes = [wintypes.HANDLE, ctypes.POINTER(wintypes.DWORD)]
+    k.GetExitCodeProcess.restype = wintypes.BOOL
+    k.GetProcessTimes.argtypes = [wintypes.HANDLE] + [ctypes.POINTER(wintypes.FILETIME)] * 4
+    k.GetProcessTimes.restype = wintypes.BOOL
+    k.CloseHandle.argtypes = [wintypes.HANDLE]
+    handle = k.OpenProcess(0x1000, False, pid)          # PROCESS_QUERY_LIMITED_INFORMATION
+    if not handle:
+        err = ctypes.get_last_error()
+        return DEAD if err == 87 else UNKNOWN            # 87 = ERROR_INVALID_PARAMETER (nessun processo); 5 = accesso negato -> ignoto
+    try:
+        code = wintypes.DWORD()
+        if not k.GetExitCodeProcess(handle, ctypes.byref(code)):
+            return UNKNOWN
+        if code.value != 259:                            # 259 = STILL_ACTIVE
+            return DEAD
+        created, exited, kernel, user = (wintypes.FILETIME() for _ in range(4))   # un processo puo' terminare con codice 259
+        if not k.GetProcessTimes(handle, ctypes.byref(created), ctypes.byref(exited), ctypes.byref(kernel), ctypes.byref(user)):
+            return UNKNOWN
+        return DEAD if (exited.dwHighDateTime or exited.dwLowDateTime) else ALIVE
+    finally:
+        k.CloseHandle(handle)
+
+
+def owner_state(held: dict):
+    """(stato, motivo) del possessore descritto da {pid, pid_ctime}. DEAD solo se il processo non esiste o il PID e' stato riusato."""
+    state = process_state(held.get("pid"))
+    if state != ALIVE:
+        return state, "PROCESS_" + state
+    recorded = held.get("pid_ctime")
+    if _is_int(recorded):
+        actual = _rl._pid_ctime(held["pid"])
+        if actual is None:
+            return UNKNOWN, "CREATION_TIME_UNREADABLE"
+        if actual != recorded:
+            return DEAD, "PID_REUSED_CREATION_TIME_MISMATCH"
+    return ALIVE, None
+
+
+def holder_status(path: Path):
+    """(ABSENT|INVALID|VALID, dati). INVALID = esiste ma senza identita' valida (vuoto, corrotto, directory, formato storico)."""
+    p = Path(path)
+    try:
+        raw = p.read_text(encoding="utf-8")
+    except FileNotFoundError:
+        return ABSENT, None
+    except (OSError, ValueError):
+        return INVALID, None
+    try:
+        data = json.loads(raw)
+    except ValueError:
+        return INVALID, None
+    if isinstance(data, dict) and _is_int(data.get("pid")) and data["pid"] > 0 and isinstance(data.get("token"), str) and data["token"]:
+        return VALID, data
+    return INVALID, None
+
+
+def holder(path: Path):
+    st, data = holder_status(path)
+    return data if st == VALID else None
+
+
+def publish(path: Path, payload: dict) -> bool:
+    """Crea `path` GIA' COMPLETO di identita': scrive un temporaneo unico e lo collega con `os.link` (atomico: il file nuovo non esiste mai
+    vuoto o a meta'). False se `path` esiste; un errore diverso (es. filesystem senza collegamenti fisici) si propaga: nessun ripiego."""
+    p = Path(path)
+    tmp = p.with_name("%s.%d.%s.tmp" % (p.name, os.getpid(), uuid.uuid4().hex[:10]))
+    with open(tmp, "w", encoding="utf-8") as fh:
+        json.dump(payload, fh)
+    try:
+        os.link(tmp, p)
+        return True
+    except (FileExistsError, PermissionError):        # Windows: PermissionError mentre il file e' in cancellazione
+        return False
+    finally:
+        unlink_retry(tmp)
+
+
+def remove_if_token(path: Path, token: str) -> bool:
+    """Toglie `path` SOLO se porta `token`: rinomina atomica in un nome unico, verifica, poi cancella. Se quel che e' stato spostato non
+    e' quello esaminato (qualcun altro lo aveva rimpiazzato) viene rimesso al suo posto."""
+    p = Path(path)
+    tomb = p.with_name("%s.%s.reaped" % (p.name, uuid.uuid4().hex[:10]))
+    for _ in range(200):
+        try:
+            os.replace(p, tomb)
+            break
+        except FileNotFoundError:
+            return True
+        except PermissionError:
+            time.sleep(0.005)
+    else:
+        return False
+    moved = holder(tomb)
+    if moved is not None and moved["token"] == token:
+        unlink_retry(tomb)
+        return True
+    try:
+        os.link(tomb, p)
+    except OSError:
+        pass
+    unlink_retry(tomb)
+    return False
+
+
+def _identity_payload(kind: str, token: str) -> dict:
+    pid, ctime = self_identity()
+    return {"pid": pid, "pid_ctime": ctime, "token": token, "created_at": time.time(), "kind": kind}
+
+
+def _own_leftover(path: Path, held: dict, registry: set) -> bool:
+    """Residuo di una NOSTRA sezione gia' conclusa (cancellazione fallita): stesso PID, ma questo processo non lo sta tenendo.
+    Sicuro perche' il lock di thread per percorso e' in mano a chi sta acquisendo."""
+    return held["pid"] == os.getpid() and str(path) not in registry
+
+
+def take_reaper(reap: Path):
+    """Un solo recuperatore alla volta. Ritorna il token del marcatore preso, oppure None. Il marcatore di un recuperatore ALIVE o UNKNOWN
+    (anche se vecchio di ore: una pausa non e' una morte) non si prende; quello di un recuperatore DEAD si toglie con verifica del token."""
+    token = uuid.uuid4().hex
+    for _ in range(3):
+        if publish(reap, _identity_payload("reaper", token)):
+            _REAPING.add(str(reap))
+            return token
+        st, held = holder_status(reap)
+        if st == ABSENT:
+            continue
+        if st == INVALID:
+            return None
+        state, _why = owner_state(held)
+        if state == ALIVE and _own_leftover(reap, held, _REAPING):
+            state = DEAD
+        if state != DEAD or not remove_if_token(reap, held["token"]):
+            return None
+    return None
+
+
+def release_reaper(reap: Path, token: str) -> None:
+    _REAPING.discard(str(reap))
+    mine = holder(reap)
+    if mine is not None and mine["token"] == token:
+        unlink_retry(reap)
+
+
+def recover_if_dead(lock_path: Path) -> bool:
+    """True se il lockfile e' sparito o e' stato rimosso (il chiamante riprova subito); False se va atteso.
+    Si rimuove SOLO il lock di un possessore DEAD; ALIVE, UNKNOWN o senza identita' valida non si rimuovono mai."""
+    lock = Path(lock_path)
+    st, held = holder_status(lock)
+    if st == ABSENT:
+        return True
+    if st == INVALID:
+        return False
+    state, _why = owner_state(held)
+    if state == ALIVE and _own_leftover(lock, held, _HELD):
+        state = DEAD
+    if state != DEAD:
+        return False
+    seen = held["token"]
+    reap = lock.with_name(lock.name + ".reap")
+    mine = take_reaper(reap)
+    if mine is None:
+        return False
+    try:
+        again = holder(reap)
+        if again is None or again["token"] != mine:           # il marcatore non e' piu' nostro (dopo una pausa qualsiasi): non si agisce
+            return False
+        st2, now = holder_status(lock)
+        if st2 != VALID or now["token"] != seen:
+            return True                                        # cambiato nel frattempo: non e' piu' quello esaminato
+        remove_if_token(lock, seen)
+        return True
+    finally:
+        release_reaper(reap, mine)
+
+
+class IdentityLock:
+    """Sezione critica tra thread e processi: `with IdentityLock(path, timeout=..., label=...):`. TimeoutError se non si ottiene."""
+
+    def __init__(self, path, *, timeout: float | None = None, label: str = "lock"):
+        self.path = Path(path)
+        self.timeout = timeout
+        self.label = label
+        self.token = uuid.uuid4().hex
+
+    def __enter__(self):
+        timeout = LOCK_TIMEOUT_S if self.timeout is None else self.timeout
+        tl = thread_lock(self.path)
+        tl.acquire()
+        try:
+            deadline = time.monotonic() + timeout
+            payload = _identity_payload("lock", self.token)
+            while not publish(self.path, payload):
+                if recover_if_dead(self.path):
+                    continue
+                if time.monotonic() > deadline:
+                    raise TimeoutError("%s lock busy: %s" % (self.label, self.path.name))
+                time.sleep(0.005)
+            _HELD.add(str(self.path))
+        except BaseException:
+            tl.release()
+            raise
+        self._tl = tl
+        return self
+
+    def __exit__(self, *exc):
+        try:
+            _HELD.discard(str(self.path))
+            mine = holder(self.path)
+            if mine is not None and mine["token"] == self.token:
+                unlink_retry(self.path)
+        finally:
+            self._tl.release()
+        return False

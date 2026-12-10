@@ -148,22 +148,34 @@ def test_malformed_question_digest_makes_the_grant_invalid(env):
     assert ag.load_grants() == [] and call({"report": REPORT})[0] == 403 and env.built == []
 
 
-# ---------------- negativi: modifica successiva all'approvazione (analyze ricalcola l'impronta)
-def test_analyze_refuses_content_different_from_the_approved_digest(env):
-    approved = ag.payload_digest(REPORT, None)
-    out, err = ba.analyze(REPORT + " (aggiunto dopo l'approvazione)", authorize_transmission=True, authorize_spend=True, approved_payload_sha256=approved)
+# ---------------- negativi: modifica successiva all'approvazione (l'ultimo confine ricalcola l'impronta e rilegge il registro)
+def _reserve(report=REPORT, question=None, user="alice"):
+    res, why = ag.reserve(subject=user, report=report, destination=ba.DESTINATION, requested_max_tokens=800, question=question)
+    assert res is not None, why
+    return res
+
+
+def test_analyze_refuses_content_different_from_the_reserved_one(env):
+    env.write([_grant()])
+    res = _reserve()
+    out, err = ba.analyze(REPORT + " (aggiunto dopo l'approvazione)", authorize_transmission=True, authorize_spend=True, reservation=res)
+    assert out is None and err.startswith("Autorizzazione") and ag.PAYLOAD_MISMATCH in err and env.built == []
+    assert ag.attempts_used(grant_id="G1") == 0
+
+
+def test_analyze_refuses_a_question_added_after_reservation(env):
+    env.write([_grant()])
+    res = _reserve()
+    out, err = ba.analyze(REPORT, question="nuova domanda", authorize_transmission=True, authorize_spend=True, reservation=res)
     assert out is None and err.startswith("Autorizzazione") and env.built == []
 
 
-def test_analyze_refuses_a_question_added_after_approval(env):
-    out, err = ba.analyze(REPORT, question="nuova domanda", authorize_transmission=True, authorize_spend=True,
-                          approved_payload_sha256=ag.payload_digest(REPORT, None))
-    assert out is None and err.startswith("Autorizzazione") and env.built == []
-
-
-def test_analyze_accepts_the_identical_content(env):
-    out, err = ba.analyze(REPORT, question=Q, authorize_transmission=True, authorize_spend=True, approved_payload_sha256=ag.payload_digest(REPORT, Q))
+def test_analyze_accepts_the_identical_reserved_content_and_records_one_attempt(env):
+    env.write([_grant(question_sha256=ag.question_digest(Q))])
+    res = _reserve(question=Q)
+    out, err = ba.analyze(REPORT, question=Q, authorize_transmission=True, authorize_spend=True, reservation=res)
     assert err is None and out and len(env.created) == 1
+    assert ag.calls_used("G1") == 1 and ag.attempts_used(grant_id="G1") == 1
 
 
 def test_mutation_between_admission_and_dispatch_is_not_transmitted(env, monkeypatch):
@@ -203,16 +215,16 @@ def test_no_client_is_built_for_any_denied_request(env):
     assert env.built == [] and env.created == [] and ag.calls_used("G1") == 0
 
 
-# ---------------- guardia statica: l'unica entrata di produzione lega il digest
-def test_every_production_caller_of_analyze_passes_the_approved_digest():
+# ---------------- guardia statica: l'unica entrata di produzione passa la riserva
+def test_every_production_caller_of_analyze_passes_the_reservation():
     root = Path(__file__).resolve().parent.parent
     hits = []
     for p in root.rglob("*.py"):
         if "tests" in p.parts or p.name.startswith("test_") or "venv" in p.parts or p.name == "backtest_analyst.py":
             continue
         txt = p.read_text(encoding="utf-8", errors="ignore")
-        for m in re.finditer(r"backtest_analyst\.analyze\(", txt):
-            hits.append((p.name, "approved_payload_sha256" in txt[m.end():m.end() + 600]))
+        for mm in re.finditer(r"backtest_analyst\.analyze\(", txt):
+            hits.append((p.name, "reservation=" in txt[mm.end():mm.end() + 600]))
     assert hits and all(ok for _n, ok in hits), hits
 
 
@@ -284,12 +296,15 @@ def test_lock_is_created_complete_with_identity(env):
     assert not _lock_file(env).exists() and not list(_lock_file(env).parent.glob("*.tmp"))
 
 
-def test_legacy_directory_lock_is_cleaned_only_when_old(env):
+def test_legacy_directory_lock_is_never_removed_automatically(env):
+    """Round N F10: una directory al posto del lockfile e' un formato storico SENZA identita': non si rimuove per anzianita'."""
     env.write([_grant()])
+    env.mp.setattr(ag, "LOCK_TIMEOUT_S", 0.3)
     d = _lock_file(env)
     d.mkdir()
-    assert ag.consume(ag.load_grants()[0], subject="alice", report=REPORT, now=NOW) is True      # per l'orologio della fixture e' vecchia
-    assert not d.exists()
+    with pytest.raises(TimeoutError):
+        ag.consume(ag.load_grants()[0], subject="alice", report=REPORT, now=NOW)
+    assert d.is_dir() and ag.calls_used("G1") == 0
 
 
 def test_concurrency_never_exceeds_max_calls_even_with_a_skewed_clock(env):
@@ -322,9 +337,9 @@ def test_real_processes_never_exceed_max_calls(env, tmp_path):
     assert sum(1 for o, _e in outs if o.strip() == "True") == 3 and ag.calls_used("G1") == 3
 
 
-def test_the_ledger_lock_has_no_age_based_removal():
+def test_the_ledger_lock_is_the_shared_identity_lock_with_no_age_based_removal():
     src = (SERVER / "agents" / "analyst_grants.py").read_text(encoding="utf-8")
-    cls = src[src.index("class _Lock"):src.index("def consume(")]
-    assert "st_mtime > 30" in cls and "rmdir" in cls                         # solo il residuo del vecchio formato (directory), mai un lockfile con identita'
-    assert "os.link" in cls and "sv._recover_if_orphan" in cls and "sv._self_identity" in cls   # recupero e liveness: quelli esistenti, nessun secondo sistema
-    assert "unlink" not in cls.replace("_unlink_retry", "")
+    cls = src[src.index("class _Lock"):src.index("def _append(")]
+    assert "IdentityLock" in cls and "st_mtime" not in cls and "unlink" not in cls and "rmdir" not in cls     # nessun secondo sistema, nessuna rimozione per eta'
+    lock_src = (SERVER / "orchestrator_v1" / "core" / "identity_lock.py").read_text(encoding="utf-8")
+    assert "st_mtime" not in lock_src and "os.link" in lock_src
