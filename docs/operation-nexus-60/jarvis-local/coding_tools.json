@@ -1,0 +1,19 @@
+{
+  "attempt": "JARVIS-LOCAL-01",
+  "aider": {
+    "preserved_sha256": "e15c0c6456398bd69a066bfd3eec7d079eab7356b4f3ecc4580b4c8e316f2fd6",
+    "preserved_status": "PASS",
+    "source_changed": true,
+    "registered_on_jarvis": false,
+    "used_through_dispatcher": false,
+    "operational_executor": false,
+    "minimum_path": "A LocalTaskHandler on the JarvisService orchestrator can call the existing aider_command. That handler is not registered, so this attempt does not use Aider."
+  },
+  "opencode": {
+    "preserved_sha256": "b6e3e43fed7918c0f2dce876e8d5fce7c0bb27e21cd0f8bc475d68f2a8de34bb",
+    "inference": "PASS",
+    "echo_case": true,
+    "coding_demonstrated": false,
+    "operational_executor": false
+  }
+}

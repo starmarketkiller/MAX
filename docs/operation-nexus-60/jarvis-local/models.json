@@ -1,0 +1,95 @@
+{
+  "attempt": "JARVIS-LOCAL-01",
+  "cases": [
+    {
+      "attempt": "JARVIS-LOCAL-01",
+      "case_id": "product_17_19",
+      "category": "regression",
+      "task_id": "TASK_6BF8ED62F0AC",
+      "status": "COMPLETED",
+      "functional": "PASS",
+      "visible": {
+        "template_id": "local_cognitive",
+        "task_id": "TASK_6BF8ED62F0AC",
+        "answer": 323,
+        "summary": "Risposta verificata: answer=323"
+      },
+      "decision": "COMPLETED",
+      "model_calls": 1,
+      "prompt_eval_count": 580,
+      "eval_count": 9,
+      "elapsed_s": 33.13,
+      "min_free_gb": 4.723,
+      "violation": null,
+      "premium_calls": 0
+    },
+    {
+      "attempt": "JARVIS-LOCAL-01",
+      "case_id": "destination",
+      "category": "extraction",
+      "task_id": "TASK_2EDE6C987F14",
+      "status": "COMPLETED",
+      "functional": "PASS",
+      "visible": {
+        "template_id": "local_cognitive",
+        "task_id": "TASK_2EDE6C987F14",
+        "order_id": 42,
+        "summary": "Risposta verificata: order_id=42"
+      },
+      "decision": "COMPLETED",
+      "model_calls": 1,
+      "prompt_eval_count": 589,
+      "eval_count": 9,
+      "elapsed_s": 32.49,
+      "min_free_gb": 4.829,
+      "violation": null,
+      "premium_calls": 0
+    },
+    {
+      "attempt": "JARVIS-LOCAL-01",
+      "case_id": "bottles",
+      "category": "calculation",
+      "task_id": "TASK_7D5CB6E78AC6",
+      "status": "COMPLETED",
+      "functional": "PASS",
+      "visible": {
+        "template_id": "local_cognitive",
+        "task_id": "TASK_7D5CB6E78AC6",
+        "answer": 48,
+        "summary": "Risposta verificata: answer=48"
+      },
+      "decision": "COMPLETED",
+      "model_calls": 1,
+      "prompt_eval_count": 585,
+      "eval_count": 8,
+      "elapsed_s": 33.061,
+      "min_free_gb": 4.712,
+      "violation": null,
+      "premium_calls": 0
+    }
+  ],
+  "consulted_by_new_instance": [
+    {
+      "task_id": "TASK_6BF8ED62F0AC",
+      "attempt": "JARVIS-LOCAL-01",
+      "summary": "Risposta verificata: answer=323",
+      "status": "COMPLETED"
+    },
+    {
+      "task_id": "TASK_2EDE6C987F14",
+      "attempt": "JARVIS-LOCAL-01",
+      "summary": "Risposta verificata: order_id=42",
+      "status": "COMPLETED"
+    },
+    {
+      "task_id": "TASK_7D5CB6E78AC6",
+      "attempt": "JARVIS-LOCAL-01",
+      "summary": "Risposta verificata: answer=48",
+      "status": "COMPLETED"
+    }
+  ],
+  "controlled_stop": true,
+  "model_calls": 3,
+  "premium_calls": 0,
+  "watcher_approved": false
+}

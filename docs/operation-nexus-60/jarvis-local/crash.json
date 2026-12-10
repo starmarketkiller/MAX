@@ -1,0 +1,8 @@
+{
+  "attempt": "JARVIS-LOCAL-01",
+  "task_id": "TASK_BF1AD09CA3EE",
+  "crashed_state": "BLOCKED",
+  "crash_wrote_stop": false,
+  "controlled_stop": true,
+  "recovery_class": "ORPHANED_RUNNING_AFTER_RESTART"
+}

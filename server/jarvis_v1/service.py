@@ -39,6 +39,7 @@ from . import ministral_chat
 from . import ministral_task_compiler
 from . import task_handoff
 from . import vault_context
+from .local_cognitive import ACTION as LOCAL_COGNITIVE_ACTION, LocalCognitiveHandler, local_manifest, recognize_local_case
 from .local_operations import is_complex_mistral_request
 from .task_result_view import build_task_result
 from .authenticated_scope import resolve_authenticated_scope
@@ -369,6 +370,7 @@ class JarvisService:
         bounded_handler = BoundedLocalTaskHandler(project_root=ROOT)
         for template_id in ministral_task_compiler.TEMPLATES:
             self.orchestrator.register_local_handler(template_id, bounded_handler)
+        self.orchestrator.register_local_handler(LOCAL_COGNITIVE_ACTION, LocalCognitiveHandler())
         # NEXUS TASK #0009 - cache process-local (stessa disciplina gia'
         # dichiarata per self.conversations): un WORK_PRODUCT_V1 va calcolato
         # una sola volta per task_id, mai ricalcolato/ri-escalato a ogni
@@ -411,6 +413,28 @@ class JarvisService:
 
     def set_multi_stage_executor(self, executor):
         self.multi_stage_executor = executor
+
+    def queue_local_cognitive(self, message, case_id):
+        """Queue one registered local case. The model call stays in the dispatcher."""
+        task_id = new_task_id()
+        self.ledger.append("USER_MESSAGE_RECEIVED", task_id,
+                           {"message_id": message["message_id"], "channel": message["channel"],
+                            "request_class": "LOCAL_COGNITIVE", "case_id": case_id},
+                           actor="jarvis_gateway")
+        manifest = local_manifest(task_id, case_id)
+        self.orchestrator.submit(
+            manifest, action=LOCAL_COGNITIVE_ACTION,
+            action_params={"case_id": case_id, "request_class": "LOCAL_COGNITIVE",
+                           "source_message_id": message["message_id"],
+                           "conversation_id": message["conversation_id"]})
+        self.conversation_store.update(message["conversation_id"], last_task_id=task_id,
+                                       user_id=str(message["user_id"]))
+        record = self.queue.get(task_id)
+        return self._response(
+            message, "TASK_ACK", f"Task {task_id} created.", task_id=task_id,
+            status=record["state"],
+            details={"case_id": case_id, "action": LOCAL_COGNITIVE_ACTION,
+                     "approval_required": "AUTO", "model_called_by_handle": False})
 
     def delegate_to_ministral(self, template_id, *, goal, relevant_paths,
                               created_by="jarvis:claude_supervisor", conversation_id=None,
@@ -466,6 +490,9 @@ class JarvisService:
         # must remain stable regardless of router mode or conversation state.
         if (message.get("text") or "").strip().startswith("/"):
             return self._dispatch_classifier(message)
+        local_case = recognize_local_case(message.get("text") or "")
+        if local_case:
+            return self.queue_local_cognitive(message, local_case)
         # JARVIS_EXECUTIVE_CONVERSATION_V4 (A): a pending TASK_DRAFT
         # confirmation is resolved BEFORE normal classify()-based routing -
         # a bare "sì"/"no" reply has no intent signal of its own and would
