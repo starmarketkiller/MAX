@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import threading
 import time
 import uuid
@@ -105,7 +106,7 @@ class OperationalCycle:
             if spec.get("stop_after") == "received":
                 return {**state, "mission_id": spec["mission_id"], "outcome": "INTERRUPTED",
                         "executed_now": False, "model_calls": 0}
-        knowledge = _knowledge(spec["knowledge_path"])
+        knowledge = _knowledge(spec["knowledge_path"], spec.get("objective"))
         state["knowledge_sha256"] = knowledge["sha256"]
         if "knowledge" not in state["steps"]:
             state["steps"].append("knowledge")
@@ -218,9 +219,27 @@ def consume(package: dict, expected_sha: str, skill: str) -> dict:
     return package["body"]
 
 
-def _knowledge(path: str) -> dict:
+CANONICAL_DEFAULT_QUERY = "piano di continuazione per priorita knowledge vault"
+_SECRET_LINE = re.compile(r"(?i)((?:token|secret|password|api[_-]?key)\s*[:=]\s*)\S+")
+
+
+def _knowledge(path: str, objective: str | None = None) -> dict:
+    """Canonical knowledge first: the Vault under NEXUS_KNOWLEDGE_ROOT (one namespace, top-1, bounded,
+    secrets redacted). The legacy knowledge/knowledge_index.md (frozen 2026-07-19) is only the fallback.
+    The result states which source was used; no second index or memory is created."""
+    try:
+        from jarvis_v1.vault_context import build_context_pack
+
+        notes = build_context_pack(objective or CANONICAL_DEFAULT_QUERY, top_k=1).get("notes") or []
+        if notes:
+            text = _SECRET_LINE.sub(r"\1<redacted>", notes[0]["snippet"])[:500]
+            return {"excerpt": text, "sha256": hashlib.sha256(text.encode("utf-8")).hexdigest(),
+                    "source": "vault:" + notes[0]["source"], "canonical": True}
+    except Exception:  # retrieval must never break a mission; the fallback is explicit
+        pass
     text = Path(path).read_text(encoding="utf-8")[:500]
-    return {"excerpt": text, "sha256": hashlib.sha256(text.encode("utf-8")).hexdigest()}
+    return {"excerpt": text, "sha256": hashlib.sha256(text.encode("utf-8")).hexdigest(),
+            "source": "legacy:knowledge_index.md (frozen 2026-07-19)", "canonical": False}
 
 
 def _review(path: str, expected: str, consumed: dict) -> str:
