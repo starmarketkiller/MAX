@@ -2338,13 +2338,35 @@ def revenue_automation_telemetry(user: str = Depends(require_user)):
     return REVENUE_TELEMETRY.snapshot()
 
 
+# F04 (VEGETA 24fbb850e7): REVENUE_STORE e' UNO store condiviso, non uno store per identita'. Due file distinti non
+# bastano a isolare le identita' e qui non c'e' un'architettura multi-tenant: nel perimetro attuale Lead Research e'
+# riservato al solo owner autorizzato (ADMIN_USER, piu' eventuali owner elencati esplicitamente dall'operatore).
+def _lead_research_owners() -> set:
+    extra = {x.strip() for x in os.environ.get("NEXUS_LEAD_RESEARCH_OWNERS", "").split(",") if x.strip()}
+    return {ADMIN_USER} | extra
+
+
+def _lead_owner_or_403(user: str) -> str:
+    if user not in _lead_research_owners():
+        raise HTTPException(status_code=403, detail="Lead Research e' riservato al proprietario autorizzato")
+    return user
+
+
+def require_lead_owner(user: str = Depends(require_user)) -> str:
+    return _lead_owner_or_403(user)
+
+
+def require_lead_owner_mutation(user: str = Depends(require_mutation)) -> str:
+    return _lead_owner_or_403(user)
+
+
 @app.get("/api/revenue/lead-research/status")
-def lead_research_status(user: str = Depends(require_user)):
+def lead_research_status(user: str = Depends(require_lead_owner)):
     return lead_research_cycle.public_status(REVENUE_STORE)
 
 
 @app.post("/api/revenue/lead-research/open")
-async def lead_research_open(request: Request, user: str = Depends(require_mutation)):
+async def lead_research_open(request: Request, user: str = Depends(require_lead_owner_mutation)):
     body = await read_json_body(request)
     try:
         return lead_research_cycle.open_prospect(
@@ -2355,7 +2377,7 @@ async def lead_research_open(request: Request, user: str = Depends(require_mutat
 
 
 @app.post("/api/revenue/lead-research/delivery")
-async def lead_research_delivery(request: Request, user: str = Depends(require_mutation)):
+async def lead_research_delivery(request: Request, user: str = Depends(require_lead_owner_mutation)):
     body = await read_json_body(request)
     try:
         return lead_research_cycle.attach_delivery(
@@ -2365,7 +2387,7 @@ async def lead_research_delivery(request: Request, user: str = Depends(require_m
 
 
 @app.post("/api/revenue/lead-research/payment")
-async def lead_research_payment(request: Request, user: str = Depends(require_mutation)):
+async def lead_research_payment(request: Request, user: str = Depends(require_lead_owner_mutation)):
     body = await read_json_body(request)
     try:
         revenue = lead_research_cycle.book_observed_payment(
