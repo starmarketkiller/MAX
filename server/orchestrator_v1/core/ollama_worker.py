@@ -17,9 +17,15 @@ parametro a caso):
   riceve un errore esplicito, mai un tentativo silenzioso su un provider
   premium)."""
 import json
+import os
 import time
 
 import requests
+
+try:
+    from . import resource_lease
+except ImportError:  # pragma: no cover
+    import resource_lease
 
 OLLAMA_HOST = "127.0.0.1"
 OLLAMA_PORT = 11434
@@ -42,6 +48,19 @@ def _unload_other_models(keep_model):
             pass
 
 
+DEFAULT_KEEP_ALIVE = os.environ.get("NEXUS_OLLAMA_KEEP_ALIVE", "5m")
+
+
+def release_model(model):
+    """Unload one model. Best-effort, explicit result, no process is killed."""
+    try:
+        response = requests.post(
+            f"{OLLAMA_BASE}/api/generate", json={"model": model, "keep_alive": 0}, timeout=15)
+        return {"released": response.status_code < 400, "model": model}
+    except Exception as exc:  # noqa: BLE001
+        return {"released": False, "model": model, "error": type(exc).__name__}
+
+
 def call_local_model(prompt, model=DEFAULT_MODEL, num_ctx=8192, timeout=180, json_mode=False,
                     ensure_single_resident=True):
     """Un SINGOLO tentativo (nessun retry qui - vedi core/retry_escalation.py).
@@ -49,10 +68,15 @@ def call_local_model(prompt, model=DEFAULT_MODEL, num_ctx=8192, timeout=180, jso
     (un timeout/errore di connessione e' un ESITO, non un crash del
     chiamante - stessa lezione appresa e corretta nel pilot v2 della fase
     precedente)."""
+    allowed, lease_reason = resource_lease.model_load_allowed()
+    if not allowed:
+        return {"success": False, "response_text": None, "error": lease_reason,
+               "wall_seconds": 0, "model": model}
     if ensure_single_resident:
         _unload_other_models(model)
 
-    payload = {"model": model, "prompt": prompt, "stream": False, "options": {"num_ctx": num_ctx}}
+    payload = {"model": model, "prompt": prompt, "stream": False,
+               "keep_alive": DEFAULT_KEEP_ALIVE, "options": {"num_ctx": num_ctx}}
     if json_mode:
         payload["format"] = "json"
 

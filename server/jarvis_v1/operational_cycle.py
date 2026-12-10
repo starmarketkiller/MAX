@@ -252,8 +252,12 @@ def _review(path: str, expected: str, consumed: dict) -> str:
 
 
 def _blocked(objective: str) -> bool:
-    text = objective.lower()
-    return "holdout" in text or "vault" in text
+    """Keep the existing holdout/vault block, then apply the same authorization as one_request."""
+    text = (objective or "").lower()
+    if "holdout" in text or "vault" in text:
+        return True
+    from jarvis_v1.one_request import _allowed
+    return not _allowed(objective)
 
 
 def _manifest(spec: dict) -> dict:

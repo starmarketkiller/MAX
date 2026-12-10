@@ -26,11 +26,12 @@ def test_screen_does_not_invent_scores_below_the_memory_floor():
     assert nexus[1]["status"] == "RUN" and nexus[1]["success"] is True
     assert nexus[1]["historical_index_used"] is False
     assert nexus[9]["status"] == "RUN" and nexus[9]["success"] is True
-    assert nexus[9]["cycle_blocked"] is False
+    assert nexus[9]["cycle_blocked"] is True
     assert nexus[9]["model_calls"] == 0
     assert nexus[2]["success"] is True
     assert "Piano di Continuazione" in nexus[2]["source"]
-    assert nexus[3]["success"] is False
+    assert nexus[3]["success"] is True
+    assert "squalificato" in nexus[3]["excerpt"].lower()
     assert "Bake-Off" in nexus[3]["source"]
     for item_id in (4, 5, 6, 7, 8):
         assert nexus[item_id]["status"] == "NOT_RUN"

@@ -94,7 +94,8 @@ def _nexus_knowledge(fixture: dict) -> dict:
     relative = source.removeprefix("vault:")
     local_copy = ROOT / "vault" / relative
     source_ok = fixture.get("expect_source_contains", "") in source
-    excerpt_ok = fixture.get("expect_excerpt_contains", "") in excerpt if "expect_excerpt_contains" in fixture else True
+    wanted = fixture.get("expect_excerpt_contains")
+    excerpt_ok = True if wanted is None else wanted.casefold() in excerpt.casefold()
     copy_ok = not local_copy.exists() if fixture.get("absent_from_worktree") else True
     success = bool(
         found.get("canonical") and rule == "main_worktree_vault"
@@ -103,6 +104,7 @@ def _nexus_knowledge(fixture: dict) -> dict:
     return {
         "id": fixture["id"], "system": "nexus", "name": fixture["name"],
         "status": "RUN", "success": success, "source": source, "rule": rule,
+        "excerpt": excerpt,
         "canonical": found.get("canonical"), "model_calls": 0,
         "historical_index_used": "frozen 2026-07-19" in source,
     }

@@ -180,6 +180,29 @@ def select_namespace(query: str) -> Optional[str]:
     return best_namespace
 
 
+def _relevant_passage(text: str, lower: str, terms: List[str]) -> str:
+    """Keep the existing snippet length. Choose the window that contains the most query terms."""
+    hits = []
+    for term in terms:
+        start = 0
+        while True:
+            found = lower.find(term, start)
+            if found < 0:
+                break
+            hits.append(found)
+            start = found + max(1, len(term))
+    best_start = 0
+    best_count = -1
+    for index in hits or [0]:
+        start = max(0, index - 80)
+        window = lower[start:start + SNIPPET_CHARS]
+        count = sum(1 for term in terms if term in window)
+        if count > best_count:
+            best_count = count
+            best_start = start
+    return text[best_start:best_start + SNIPPET_CHARS].strip()
+
+
 def search_namespace(namespace: str, query: str, *, top_k: int = DEFAULT_TOP_K) -> List[dict]:
     """Top-k {title, source, snippet} within one namespace - never the
     whole namespace, never the whole vault."""
@@ -200,10 +223,7 @@ def search_namespace(namespace: str, query: str, *, top_k: int = DEFAULT_TOP_K) 
             score = _score_text(path, lower, terms, ids)
             if score <= 0:
                 continue
-            probe = [*terms, *ids]
-            idx = next((lower.find(term) for term in probe if lower.find(term) != -1), 0)
-            start = max(0, idx - 80)
-            snippet = text[start:start + SNIPPET_CHARS].strip()
+            snippet = _relevant_passage(text, lower, [*terms, *ids])
             root_for_rel = ROOT if namespace == SKILLS_NAMESPACE else vault_root()
             scored.append((score, path, snippet, root_for_rel))
     scored.sort(key=lambda item: -item[0])

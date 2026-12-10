@@ -183,6 +183,14 @@ def _model_resident(model_name):
     return False
 
 
+def _lease_deferral(error):
+    """A resource lease is retryable. It is not a broken model."""
+    text = str(error or "")
+    if text.startswith("RESOURCE_LEASED_") or text == "LEASE_UNREADABLE_FAIL_CLOSED":
+        return {"ok": False, "error": text, "status": 503}
+    return None
+
+
 def chat(text, history, *, model=None, timeout=None, call_local_model=None,
          probe_reachable=None, probe_resident=None):
     """Pure core logic, no HTTP - mirrors interpret() but free-form: no
@@ -207,6 +215,9 @@ def chat(text, history, *, model=None, timeout=None, call_local_model=None,
     except Exception:  # noqa: BLE001 - never leak an unhandled error or the prompt
         return {"ok": False, "error": "INTERNAL_ERROR", "status": 502}
     if not call.get("success"):
+        deferred = _lease_deferral(call.get("error"))
+        if deferred:
+            return deferred
         code = classify_chat_failure(str(call.get("error") or ""),
                                      probe_reachable=probe_reachable,
                                      probe_resident=probe_resident)
@@ -240,6 +251,9 @@ def interpret(text, context_packet, *, model=None, timeout=None, call_local_mode
     except Exception as exc:  # noqa: BLE001 - never leak an unhandled error to the caller
         return {"ok": False, "error": f"MODEL_CALL_FAILED: {type(exc).__name__}", "status": 502}
     if not call.get("success"):
+        deferred = _lease_deferral(call.get("error"))
+        if deferred:
+            return deferred
         return {"ok": False, "error": f"MODEL_CALL_FAILED: {call.get('error')}", "status": 502}
     parsed = ollama_worker.try_parse_json(call.get("response_text") or "")
     if not isinstance(parsed, dict):

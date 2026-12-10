@@ -35,6 +35,13 @@ def aider_command(message: str) -> list[str]:
 
 
 def attempt(free_ram_gb: float, message: str) -> dict:
+    from jarvis_v1.one_request import _allowed
+    from orchestrator_v1.core import resource_lease
+    if not _allowed(message):
+        return {"status": "AUTHORIZATION_REQUIRED", "calls": 0, "model": MODEL}
+    allowed, why = resource_lease.model_load_allowed()
+    if not allowed:
+        return {"status": "QUEUED_RESOURCE", "calls": 0, "model": MODEL, "reason": why}
     command = aider_command(message)
     if any(flag in command for flag in ("--yes-always", "--auto-commits")):
         raise ValueError("confinement")
