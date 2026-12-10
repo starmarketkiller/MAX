@@ -214,3 +214,117 @@ def test_every_production_caller_of_analyze_passes_the_approved_digest():
         for m in re.finditer(r"backtest_analyst\.analyze\(", txt):
             hits.append((p.name, "approved_payload_sha256" in txt[m.end():m.end() + 600]))
     assert hits and all(ok for _n, ok in hits), hits
+
+
+# ================= lock del registro dei consumi: identita' del possessore, non anzianita'
+import subprocess  # noqa: E402
+import textwrap  # noqa: E402
+import threading  # noqa: E402
+import time as _real_time  # noqa: E402
+from orchestrator_v1.core import resource_lease as _rl  # noqa: E402
+
+SERVER = Path(__file__).resolve().parents[1]
+
+
+def _lock_file(env):
+    return Path(ag._ledger_path() + ".lock")
+
+
+def _write_holder(env, pid, ctime, token="T-EXT"):
+    lk = _lock_file(env)
+    lk.write_text(json.dumps({"pid": pid, "pid_ctime": ctime, "token": token}), encoding="utf-8")
+    return lk
+
+
+def _dead_pid():
+    p = subprocess.Popen([sys.executable, "-I", "-c", "pass"])
+    p.wait()
+    return p.pid
+
+
+def test_live_foreign_holder_is_not_removed_even_if_the_clock_says_it_is_ancient(env):
+    env.write([_grant()])
+    env.mp.setattr(ag, "LOCK_TIMEOUT_S", 0.4)                   # la fixture porta l'orologio in avanti: ogni lock "sembra" vecchio
+    g = ag.load_grants()[0]
+    other = subprocess.Popen([sys.executable, "-I", "-c", "import time; time.sleep(30)"])
+    try:
+        _real_time.sleep(0.3)
+        lk = _write_holder(env, other.pid, _rl._pid_ctime(other.pid))
+        with pytest.raises(TimeoutError):
+            ag.consume(g, subject="alice", report=REPORT, now=NOW)
+        assert lk.exists() and json.loads(lk.read_text())["token"] == "T-EXT" and ag.calls_used("G1") == 0
+    finally:
+        other.kill(); other.wait()
+
+
+def test_orphan_lock_of_a_dead_process_is_recovered(env):
+    env.write([_grant()])
+    _write_holder(env, _dead_pid(), None)
+    assert ag.consume(ag.load_grants()[0], subject="alice", report=REPORT, now=NOW) is True and not _lock_file(env).exists()
+
+
+def test_reused_pid_with_other_creation_time_is_recovered(env):
+    env.write([_grant()])
+    _write_holder(env, os.getpid(), _rl._pid_ctime(os.getpid()) - 777)
+    assert ag.consume(ag.load_grants()[0], subject="alice", report=REPORT, now=NOW) is True
+
+
+def test_release_removes_only_its_own_lock(env):
+    env.write([_grant()])
+    with ag._Lock(ag._ledger_path()):
+        _write_holder(env, os.getpid(), None, token="T-ALTRUI")
+    assert _lock_file(env).exists() and json.loads(_lock_file(env).read_text())["token"] == "T-ALTRUI"
+
+
+def test_lock_is_created_complete_with_identity(env):
+    env.write([_grant()])
+    with ag._Lock(ag._ledger_path()):
+        held = json.loads(_lock_file(env).read_text())
+    assert held["pid"] == os.getpid() and len(held["token"]) == 32 and held["pid_ctime"] == _rl._pid_ctime(os.getpid())
+    assert not _lock_file(env).exists() and not list(_lock_file(env).parent.glob("*.tmp"))
+
+
+def test_legacy_directory_lock_is_cleaned_only_when_old(env):
+    env.write([_grant()])
+    d = _lock_file(env)
+    d.mkdir()
+    assert ag.consume(ag.load_grants()[0], subject="alice", report=REPORT, now=NOW) is True      # per l'orologio della fixture e' vecchia
+    assert not d.exists()
+
+
+def test_concurrency_never_exceeds_max_calls_even_with_a_skewed_clock(env):
+    for i in range(10):
+        gid = "GC%d" % i
+        env.write([_grant(grant_id=gid, max_calls=3)])
+        g = ag.load_grants()[0]
+        res, bar = [], threading.Barrier(12)
+
+        def w():
+            bar.wait(); res.append(ag.consume(g, subject="alice", report=REPORT, now=NOW))
+        ts = [threading.Thread(target=w) for _ in range(12)]
+        [t.start() for t in ts]; [t.join() for t in ts]
+        assert sum(res) == 3 and ag.calls_used(gid) == 3, (i, res)
+
+
+def test_real_processes_never_exceed_max_calls(env, tmp_path):
+    env.write([_grant(max_calls=3)])
+    script = textwrap.dedent('''
+        import sys
+        sys.path.insert(0, %r)
+        from agents import analyst_grants as ag
+        g = ag.load_grants()[0]
+        print(ag.consume(g, subject="alice", report=%r, now=1_800_000_000))
+    ''' % (str(SERVER), REPORT))
+    e = dict(os.environ, **{ag.GRANTS_ENV: os.environ[ag.GRANTS_ENV]})
+    procs = [subprocess.Popen([sys.executable, "-I", "-c", script], env=e, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True) for _ in range(8)]
+    outs = [p.communicate(timeout=120) for p in procs]
+    assert [p.returncode for p in procs] == [0] * 8, outs
+    assert sum(1 for o, _e in outs if o.strip() == "True") == 3 and ag.calls_used("G1") == 3
+
+
+def test_the_ledger_lock_has_no_age_based_removal():
+    src = (SERVER / "agents" / "analyst_grants.py").read_text(encoding="utf-8")
+    cls = src[src.index("class _Lock"):src.index("def consume(")]
+    assert "st_mtime > 30" in cls and "rmdir" in cls                         # solo il residuo del vecchio formato (directory), mai un lockfile con identita'
+    assert "os.link" in cls and "sv._recover_if_orphan" in cls and "sv._self_identity" in cls   # recupero e liveness: quelli esistenti, nessun secondo sistema
+    assert "unlink" not in cls.replace("_unlink_retry", "")

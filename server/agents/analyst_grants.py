@@ -19,7 +19,10 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import threading
 import time
+import uuid
+from pathlib import Path
 from typing import Any
 
 GRANTS_ENV = "NEXUS_BACKTEST_ANALYST_GRANTS"
@@ -157,34 +160,82 @@ def verify(*, subject: str, report: Any, destination: str, requested_max_tokens:
     return None, reason
 
 
+LOCK_TIMEOUT_S = 10.0
+_THREAD_LOCKS: dict = {}
+_THREAD_LOCKS_GUARD = threading.Lock()
+
+
+def _thread_lock(path: str):
+    """I thread dello STESSO processo si serializzano prima del lockfile (come nel supervisor): cosi' un lock con il PID di questo
+    processo che nessun thread sta tenendo e' davvero un residuo, e non il lock di un altro thread appena acquisito."""
+    with _THREAD_LOCKS_GUARD:
+        return _THREAD_LOCKS.setdefault(os.path.abspath(path), threading.RLock())
+
+
 class _Lock:
-    def __init__(self, path: str, timeout: float = 10.0, stale: float = 30.0):
-        self.p, self.timeout, self.stale = path + ".lock", timeout, stale
+    """Lock del registro dei consumi legato all'IDENTITA' del possessore (Round M, stesso principio di F10 per la telemetria Trading).
+
+    Prima: directory `.lock` rimossa dopo 30 s di ANZIANITA' senza guardare chi la teneva. Un possessore vivo ma lento (o un orologio
+    spostato) perdeva il lock e due richieste concorrenti superavano `max_calls` (riprodotto: 5 prove su 40 con orologio avanti, 4 consumi con
+    max_calls=3). Ora: il lockfile nasce GIA' completo di identita' (pid, creazione del processo, token) tramite os.link da un temporaneo,
+    un possessore vivo non si rimuove mai, un orfano o un PID riusato si recupera (un solo recuperatore, token riverificato) e il rilascio
+    cancella solo il proprio lock. Liveness e recupero sono quelli del lease/supervisor esistenti: nessun secondo sistema."""
+
+    def __init__(self, path: str, timeout: float | None = None):
+        self.p, self.timeout = path + ".lock", LOCK_TIMEOUT_S if timeout is None else timeout
+        self.token = uuid.uuid4().hex
+
+    def _create_with_identity(self) -> bool:
+        from trading_v1 import supervisor as sv
+        pid, ctime = sv._self_identity()
+        tmp = "%s.%d.%s.tmp" % (self.p, pid, self.token)
+        with open(tmp, "w", encoding="utf-8") as fh:
+            json.dump({"pid": pid, "pid_ctime": ctime, "token": self.token, "created_at": time.time()}, fh)
+        try:
+            os.link(tmp, self.p)                      # atomico: fallisce se il lock esiste, e quando esiste e' gia' completo
+            return True
+        except (FileExistsError, PermissionError):    # Windows: PermissionError mentre il file e' in cancellazione
+            return False
+        finally:
+            sv._unlink_retry(Path(tmp))
 
     def __enter__(self):
-        start = time.time()
-        while True:
+        from trading_v1 import supervisor as sv
+        self._tl = _thread_lock(self.p)
+        self._tl.acquire()
+        try:
+            return self._acquire_file(sv)
+        except BaseException:
+            self._tl.release()
+            raise
+
+    def _acquire_file(self, sv):
+        lock = Path(self.p)
+        if lock.is_dir():                              # residuo del formato precedente (directory): si toglie solo se vecchio e vuoto
             try:
-                os.mkdir(self.p)
-                return self
-            except FileExistsError:
-                try:
-                    if time.time() - os.path.getmtime(self.p) > self.stale:
-                        os.rmdir(self.p)
-                        continue
-                except OSError:
-                    pass
-                if time.time() - start > self.timeout:
-                    raise TimeoutError("lock del registro delle concessioni non acquisito")
-                time.sleep(0.01)
-            except PermissionError:      # Windows: directory in cancellazione
-                time.sleep(0.01)
+                if time.time() - lock.stat().st_mtime > 30.0:
+                    lock.rmdir()
+            except OSError:
+                pass
+        deadline = time.monotonic() + self.timeout
+        while not self._create_with_identity():
+            if sv._recover_if_orphan(lock):
+                continue
+            if time.monotonic() > deadline:
+                raise TimeoutError("lock del registro delle concessioni non acquisito")
+            time.sleep(0.01)
+        sv._HELD.add(str(lock))
+        return self
 
     def __exit__(self, *a):
+        from trading_v1 import supervisor as sv
         try:
-            os.rmdir(self.p)
-        except OSError:
-            pass
+            sv._HELD.discard(str(Path(self.p)))
+            mine = sv._holder(Path(self.p))
+            if mine is not None and mine["token"] == self.token:
+                sv._unlink_retry(Path(self.p))
+        finally:
+            self._tl.release()
 
 
 def consume(grant: dict, *, subject: str, report: Any, question: Any = None, now: float | None = None) -> bool:
