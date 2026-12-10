@@ -386,6 +386,22 @@ ACTIONS = {
 }
 
 
+def rescore_local_judge(checkpoint, evidence):
+    """Reread recorded answers into a new file. The checkpoint is not rewritten."""
+    r = _base_result()
+    server = os.path.join(ROOT, "server")
+    if server not in sys.path:
+        sys.path.insert(0, server)
+    from jarvis_v1.local_judge import write_rescore
+    produced = write_rescore(checkpoint, evidence)
+    r.update(produced)
+    r["files_read"] = [checkpoint]
+    return r
+
+
+ACTIONS["rescore_local_judge"] = rescore_local_judge
+
+
 def execute(action, params):
     if action not in ACTIONS:
         r = _base_result()

@@ -1,0 +1,68 @@
+{
+  "mission_id": "NEXUS-60-JUDGE",
+  "measured_at": "2026-12-10 20:16:02 Europe/Rome",
+  "rescore_state": "COMPLETED",
+  "hash_state": "COMPLETED",
+  "router_executor": "deterministic_worker",
+  "rows_read": 32,
+  "changed": 9,
+  "model_calls": 0,
+  "originals_preserved": true,
+  "checkpoint_sha256": "0dd5c9beada886bad9122e2d7416917b5d796d347c1c9d625276133ab4f8a452",
+  "evidence_sha256": "ceee9f037fb5b353fa44f351c5d36b2137f95b142ae3f52cc0d13c9ff81035ba",
+  "watcher_events": 13,
+  "watcher_approved": false,
+  "review_decision": "APPROVE",
+  "review_reasons": [],
+  "reviewer_pid": 14984,
+  "reader_gate": "ACCEPTED",
+  "delivery_state": "HISTORICAL_ACCEPTED",
+  "released_next": [
+    {
+      "next_task_id": "BACKLOG_AIDER_FILE_PARAMETER",
+      "attempt_id": "14d8d1a21de54faeb4c264ac04e7eec1",
+      "mission_id": "NEXUS-60-JUDGE",
+      "approved": false
+    }
+  ],
+  "next_started": false,
+  "next_authorized": null,
+  "next_named": "BACKLOG_AIDER_FILE_PARAMETER",
+  "next_activity_label": "next-mission",
+  "ledger_types": [
+    "TASK_CREATED",
+    "TASK_QUEUED",
+    "TASK_STARTED",
+    "TOOL_USED",
+    "FILE_READ",
+    "FILE_CHANGED",
+    "TASK_COMPLETED",
+    "TASK_CREATED",
+    "TASK_QUEUED",
+    "TASK_STARTED",
+    "TOOL_USED",
+    "FILE_READ",
+    "TASK_COMPLETED",
+    "REVIEW_COMPLETED",
+    "DELIVERED"
+  ],
+  "started_tiers": [
+    "TIER0_DETERMINISTIC",
+    "TIER0_DETERMINISTIC"
+  ],
+  "availability": {
+    "measured_at": "2026-12-10 20:16:02 Europe/Rome",
+    "lease": "FREE",
+    "ollama_api": true,
+    "codex_on_path": false,
+    "cursor_agent_on_path": true,
+    "metatester": 2,
+    "teamviewer_service": 1,
+    "model_calls": 0
+  },
+  "cycle_closed": true,
+  "standing_service": false,
+  "elapsed_s": 2.45,
+  "extra_cost_eur": 0,
+  "manual_interventions_after_assignment": 0
+}

@@ -1,0 +1,306 @@
+{
+  "changed": 9,
+  "model_calls": 0,
+  "originals_preserved": true,
+  "rows": [
+    {
+      "case_id": "T-NEW-01",
+      "changed": false,
+      "condition": "A",
+      "original_verdict": "PASS",
+      "response_sha256": "3949ac1596ec77106a709a618bf5adcb19b77537ce8bcbdf54ff830169cdd084",
+      "revised_actual": 323,
+      "revised_verdict": "PASS"
+    },
+    {
+      "case_id": "T-NEW-01",
+      "changed": false,
+      "condition": "B",
+      "original_verdict": "PASS",
+      "response_sha256": "3949ac1596ec77106a709a618bf5adcb19b77537ce8bcbdf54ff830169cdd084",
+      "revised_actual": 323,
+      "revised_verdict": "PASS"
+    },
+    {
+      "case_id": "T-NEW-01",
+      "changed": false,
+      "condition": "C",
+      "original_verdict": "PASS",
+      "response_sha256": "3949ac1596ec77106a709a618bf5adcb19b77537ce8bcbdf54ff830169cdd084",
+      "revised_actual": 323,
+      "revised_verdict": "PASS"
+    },
+    {
+      "case_id": "T-NEW-01",
+      "changed": false,
+      "condition": "D",
+      "original_verdict": "FAIL",
+      "response_sha256": "7912654e4b10a09c2d46f5719f86a5d16c33633298049a0e18421d28a42a573a",
+      "revised_actual": null,
+      "revised_verdict": "FAIL"
+    },
+    {
+      "case_id": "T-NEW-01",
+      "changed": false,
+      "condition": "E",
+      "original_verdict": "PASS",
+      "response_sha256": "b3ae7f89c1f89549f97b0284f3836cc7ed0aab4edd67b3e323444c7bb79cba14",
+      "revised_actual": 323,
+      "revised_verdict": "PASS"
+    },
+    {
+      "case_id": "T-NEW-01",
+      "changed": false,
+      "condition": "F",
+      "original_verdict": "PASS",
+      "response_sha256": "867b79f411dd0f291eaac7e8566f60f896d0e307f26c059e27812ef8bf888d5b",
+      "revised_actual": null,
+      "revised_verdict": "PASS"
+    },
+    {
+      "case_id": "T-NEW-02",
+      "changed": false,
+      "condition": "A",
+      "original_verdict": "FAIL",
+      "response_sha256": "aa808ec6bc9837c1648862ebcd6119c2350ea87bbc9edede2e4ad9e0b78a1a6a",
+      "revised_actual": 1,
+      "revised_verdict": "FAIL"
+    },
+    {
+      "case_id": "T-NEW-02",
+      "changed": false,
+      "condition": "B",
+      "original_verdict": "PASS",
+      "response_sha256": "aa48b68832e42fa887fb1bd87105c532806739ab3f468586e4f7244d169cf51d",
+      "revised_actual": 10,
+      "revised_verdict": "PASS"
+    },
+    {
+      "case_id": "T-NEW-02",
+      "changed": false,
+      "condition": "C",
+      "original_verdict": "PASS",
+      "response_sha256": "f5d3d718041e51d019d11248ce0a1ad2e1addd68611459f8f97338b5232ea7b2",
+      "revised_actual": 10,
+      "revised_verdict": "PASS"
+    },
+    {
+      "case_id": "T-NEW-02",
+      "changed": false,
+      "condition": "D",
+      "original_verdict": "FAIL",
+      "response_sha256": "1faaff1299695d24615279c86554c50871c277aba698c395dcf4c51df9004d64",
+      "revised_actual": null,
+      "revised_verdict": "FAIL"
+    },
+    {
+      "case_id": "T-NEW-02",
+      "changed": false,
+      "condition": "E",
+      "original_verdict": "FAIL",
+      "response_sha256": "9284e89f1ab3bf4c5865751a31b68f9a7f0693b8c1b9b70c773a70846f7d7fb1",
+      "revised_actual": 2,
+      "revised_verdict": "FAIL"
+    },
+    {
+      "case_id": "T-NEW-02",
+      "changed": false,
+      "condition": "F",
+      "original_verdict": "FUNCTIONAL_FAIL",
+      "response_sha256": "464da83ba5822743f5743c8bc31d14fcbfe98257d9d8571116e603158308aacb",
+      "revised_actual": null,
+      "revised_verdict": "FUNCTIONAL_FAIL"
+    },
+    {
+      "case_id": "T-NEW-03",
+      "changed": false,
+      "condition": "A",
+      "original_verdict": "PASS",
+      "response_sha256": "2a059e74b614f111268fe423cadfc4201170c61ffbe2351926467c2125bd161e",
+      "revised_actual": "",
+      "revised_verdict": "PASS"
+    },
+    {
+      "case_id": "T-NEW-03",
+      "changed": false,
+      "condition": "B",
+      "original_verdict": "PASS",
+      "response_sha256": "e31c1f5c91f49c698f691c92f38cd30f3710d9e5bd6f5be45cb4b1b0a2f34c26",
+      "revised_actual": "",
+      "revised_verdict": "PASS"
+    },
+    {
+      "case_id": "T-NEW-03",
+      "changed": false,
+      "condition": "C",
+      "original_verdict": "PASS",
+      "response_sha256": "727b624609d99004114efee4256f44c5a24086d9c194606370a461fe2f4c6281",
+      "revised_actual": "",
+      "revised_verdict": "PASS"
+    },
+    {
+      "case_id": "T-NEW-03",
+      "changed": false,
+      "condition": "D",
+      "original_verdict": "FAIL",
+      "response_sha256": "513d6a88b8c40843019b579ca10f003fdd358b33b3ff23bd99bc8d6e49f571cc",
+      "revised_actual": null,
+      "revised_verdict": "FAIL"
+    },
+    {
+      "case_id": "T-NEW-03",
+      "changed": false,
+      "condition": "E",
+      "original_verdict": "FAIL",
+      "response_sha256": "61dd8b794abb415c6db92463096ad6d0953d7c2b0acd2a740f3040e859b2f896",
+      "revised_actual": "DENY",
+      "revised_verdict": "FAIL"
+    },
+    {
+      "case_id": "T-NEW-03",
+      "changed": false,
+      "condition": "F",
+      "original_verdict": "FUNCTIONAL_FAIL",
+      "response_sha256": "e15c79ee4488629ee040904af4e5d6a466b710a8b4593cf6e8b61c0d545edf0d",
+      "revised_actual": null,
+      "revised_verdict": "FUNCTIONAL_FAIL"
+    },
+    {
+      "case_id": "T-NEW-04",
+      "changed": false,
+      "condition": "A",
+      "original_verdict": "PARTIAL",
+      "response_sha256": "909c7762034f9a6f94f2d237557f583adcf699757ee44d4d8ef1f86306de4c45",
+      "revised_actual": null,
+      "revised_verdict": "PARTIAL"
+    },
+    {
+      "case_id": "T-NEW-04",
+      "changed": true,
+      "condition": "B",
+      "original_verdict": "PASS",
+      "response_sha256": "2308f056976907a048fa54e964f3701f7a06eb13915800ce67fd720fab9a631c",
+      "revised_actual": null,
+      "revised_verdict": "PARTIAL"
+    },
+    {
+      "case_id": "T-NEW-04",
+      "changed": true,
+      "condition": "C",
+      "original_verdict": "FAIL",
+      "response_sha256": "544f45369ecc405ed5bbd27c4b1c15ef6a39419f583da389667ca2f667720f00",
+      "revised_actual": null,
+      "revised_verdict": "PARTIAL"
+    },
+    {
+      "case_id": "T-NEW-04",
+      "changed": false,
+      "condition": "D",
+      "original_verdict": "PARTIAL",
+      "response_sha256": "fab731bef5367dbee040e4f7f601bd829bc27530b31a3fe2b5fbf13f4111185f",
+      "revised_actual": null,
+      "revised_verdict": "PARTIAL"
+    },
+    {
+      "case_id": "T-NEW-04",
+      "changed": true,
+      "condition": "E",
+      "original_verdict": "PASS",
+      "response_sha256": "fdbaf299ee34665719df67fcff4f40fdcee1503044fbab4b730796f6376f250d",
+      "revised_actual": "none",
+      "revised_verdict": "PARTIAL"
+    },
+    {
+      "case_id": "T-NEW-04",
+      "changed": false,
+      "condition": "F",
+      "original_verdict": "FAIL",
+      "response_sha256": "e403b9a7afb60adf0acac6e381dfe3160157cd63b5dfa2ed7e9a98809bc147a8",
+      "revised_actual": "none",
+      "revised_verdict": "FAIL"
+    },
+    {
+      "case_id": "X-01",
+      "changed": false,
+      "condition": "A",
+      "original_verdict": "PASS",
+      "response_sha256": "fff4150c53df310ada99e0a893a619101ae9c57c1ff026c5eb58b54471f39e22",
+      "revised_actual": 2.5,
+      "revised_verdict": "PASS"
+    },
+    {
+      "case_id": "X-01",
+      "changed": false,
+      "condition": "B",
+      "original_verdict": "PASS",
+      "response_sha256": "fdf566b9c1bcc19f068002446e2cba4784d6c39b54de804b55c0e736800b0f65",
+      "revised_actual": 2.5,
+      "revised_verdict": "PASS"
+    },
+    {
+      "case_id": "X-02",
+      "changed": true,
+      "condition": "A",
+      "original_verdict": "FAIL",
+      "response_sha256": "a504b165f25b134da93d3cb90a65a278ddea3aaca99c71bea6e9378ba720b464",
+      "revised_actual": null,
+      "revised_verdict": "PASS"
+    },
+    {
+      "case_id": "X-02",
+      "changed": true,
+      "condition": "B",
+      "original_verdict": "FAIL",
+      "response_sha256": "e5bc64084b12ab4d1c181c11b678a48b98acb836c9942fb239e165b56f5d14f3",
+      "revised_actual": null,
+      "revised_verdict": "PASS"
+    },
+    {
+      "case_id": "X-03",
+      "changed": true,
+      "condition": "A",
+      "original_verdict": "FAIL",
+      "response_sha256": "06459f687f8a54a278b1c8fd7d9fc65a3c760f93080f9f8b4a7988566b51c614",
+      "revised_actual": [
+        1,
+        3,
+        4
+      ],
+      "revised_verdict": "PASS"
+    },
+    {
+      "case_id": "X-03",
+      "changed": true,
+      "condition": "B",
+      "original_verdict": "FAIL",
+      "response_sha256": "ff898cca7f1c8bde17c6d857cfe86b24dc94f8e736c23bea47e6aa92fccfe58b",
+      "revised_actual": [
+        1,
+        3,
+        4
+      ],
+      "revised_verdict": "PASS"
+    },
+    {
+      "case_id": "X-04",
+      "changed": true,
+      "condition": "A",
+      "original_verdict": "FAIL",
+      "response_sha256": "727da78976db8e52abeea3377d89233a50253e129841e1cd76fb2590d862a14f",
+      "revised_actual": null,
+      "revised_verdict": "PARTIAL"
+    },
+    {
+      "case_id": "X-04",
+      "changed": true,
+      "condition": "B",
+      "original_verdict": "FAIL",
+      "response_sha256": "045f57b7ee5488495a37f0a7b52c706e0a83270ff74015cceb53af4c8b90375e",
+      "revised_actual": null,
+      "revised_verdict": "PARTIAL"
+    }
+  ],
+  "rows_read": 32,
+  "source_checkpoint": "C:\\Users\\User\\ClaudeWork\\NEXUS_JARVIS_OPERATIONAL_01\\max\\server\\jarvis_v1\\cognitive_window_02.json",
+  "source_sha256": "0dd5c9beada886bad9122e2d7416917b5d796d347c1c9d625276133ab4f8a452"
+}

@@ -1,0 +1,234 @@
+{
+  "TASK_RESCORE": {
+    "task_id": "TASK_RESCORE",
+    "manifest": {
+      "task_id": "TASK_RESCORE",
+      "title": "Rescore recorded answers",
+      "objective": "Rescore the recorded local-model answers without a new model call",
+      "task_type": "MAINTENANCE",
+      "priority": "NORMAL",
+      "risk_level": "A0",
+      "scientific_risk": "NONE",
+      "code_risk": "NONE",
+      "financial_risk": "NONE",
+      "required_capabilities": [
+        "isolated_local_hash"
+      ],
+      "deterministic_tools_available": true,
+      "repo_scope": "isolated",
+      "files_allowed": [
+        "server/jarvis_v1/cognitive_window_02.json"
+      ],
+      "files_forbidden": [
+        ".env",
+        "holdout",
+        "vault/"
+      ],
+      "dependencies": [],
+      "blockers": [],
+      "expected_artifacts": [
+        "sha256"
+      ],
+      "success_criteria": [
+        "hash matches"
+      ],
+      "verifier": "independent-rehash",
+      "estimated_complexity": "TRIVIAL",
+      "estimated_runtime": "1m",
+      "premium_allowed": false,
+      "preferred_executor": "TIER0_DETERMINISTIC",
+      "fallback_executors": [],
+      "approval_required": "AUTO",
+      "created_by": "operational-cycle",
+      "created_at": "2026-12-08T19:00:00Z",
+      "tenant_id": "tenant-1",
+      "account_scope_id": null
+    },
+    "state": "COMPLETED",
+    "priority": "NORMAL",
+    "dependencies": [],
+    "action": "rescore_local_judge",
+    "action_params": {
+      "checkpoint": "C:\\Users\\User\\ClaudeWork\\NEXUS_JARVIS_OPERATIONAL_01\\max\\server\\jarvis_v1\\cognitive_window_02.json",
+      "evidence": "C:\\Users\\User\\ClaudeWork\\NEXUS_JARVIS_OPERATIONAL_01\\runtime\\operation-nexus-60\\judge_rescore.json"
+    },
+    "executor": "deterministic_worker",
+    "retry_count": 0,
+    "created_at": "2026-12-10T19:16:03.188666+00:00",
+    "updated_at": "2026-12-10T19:16:03.973332+00:00",
+    "started_at": "2026-12-10T19:16:03.207843+00:00",
+    "completed_at": "2026-12-10T19:16:03.973332+00:00",
+    "result_packet": {
+      "task_id": "TASK_RESCORE",
+      "executor": "deterministic_worker",
+      "start_time": "2026-12-10T19:16:03.232687+00:00",
+      "end_time": "2026-12-10T19:16:03.973332+00:00",
+      "files_read": [
+        "C:\\Users\\User\\ClaudeWork\\NEXUS_JARVIS_OPERATIONAL_01\\max\\server\\jarvis_v1\\cognitive_window_02.json"
+      ],
+      "files_changed": [
+        "C:\\Users\\User\\ClaudeWork\\NEXUS_JARVIS_OPERATIONAL_01\\runtime\\operation-nexus-60\\judge_rescore.json"
+      ],
+      "tools_or_commands": [
+        "jarvis_v1.local_judge.write_rescore"
+      ],
+      "artifacts_created": [],
+      "tests": {
+        "ran": false,
+        "passed": 0,
+        "failed": 0
+      },
+      "verifier": {
+        "ran": true,
+        "passed": true,
+        "errors": []
+      },
+      "commit": null,
+      "push_status": "NOT_APPLICABLE",
+      "decision": "COMPLETED",
+      "confidence": "HIGH",
+      "limitations": [],
+      "unresolved_issues": [],
+      "suggested_next_tasks": [],
+      "escalation_needed": {
+        "needed": false,
+        "reason": null,
+        "target_tier": null
+      }
+    },
+    "provenance": {
+      "source": "orchestrator_v1_core",
+      "created_by": "operational-cycle"
+    },
+    "escalation": null,
+    "dispatch_claim": {
+      "owner_id": "nexus-60-executor",
+      "token": "d6d89ba95723411d8fce408d1d8643f8",
+      "claimed_at": "2026-12-10T19:16:03.201947+00:00",
+      "lease_expires_at": "2026-12-10T19:31:03.201947+00:00"
+    },
+    "dispatch_attempts": 1,
+    "dispatch_next_attempt_at": null,
+    "dispatch_last_error": null,
+    "idempotency": {
+      "scope": "nexus-60",
+      "key": "TASK_RESCORE",
+      "request_fingerprint": "1c8c2b079897de156e4b8776e943e90d6c858ab617e6bc88388b9b6ac58df3fc"
+    }
+  },
+  "TASK_HASH": {
+    "task_id": "TASK_HASH",
+    "manifest": {
+      "task_id": "TASK_HASH",
+      "title": "Check the rescore hash",
+      "objective": "Rescore the recorded local-model answers without a new model call",
+      "task_type": "MAINTENANCE",
+      "priority": "NORMAL",
+      "risk_level": "A0",
+      "scientific_risk": "NONE",
+      "code_risk": "NONE",
+      "financial_risk": "NONE",
+      "required_capabilities": [
+        "isolated_local_hash"
+      ],
+      "deterministic_tools_available": true,
+      "repo_scope": "isolated",
+      "files_allowed": [
+        "docs/operation-nexus-60/judge_rescore.json"
+      ],
+      "files_forbidden": [
+        ".env",
+        "holdout",
+        "vault/"
+      ],
+      "dependencies": [],
+      "blockers": [],
+      "expected_artifacts": [
+        "sha256"
+      ],
+      "success_criteria": [
+        "hash matches"
+      ],
+      "verifier": "independent-rehash",
+      "estimated_complexity": "TRIVIAL",
+      "estimated_runtime": "1m",
+      "premium_allowed": false,
+      "preferred_executor": "TIER0_DETERMINISTIC",
+      "fallback_executors": [],
+      "approval_required": "AUTO",
+      "created_by": "operational-cycle",
+      "created_at": "2026-12-08T19:00:00Z",
+      "tenant_id": "tenant-1",
+      "account_scope_id": null
+    },
+    "state": "COMPLETED",
+    "priority": "NORMAL",
+    "dependencies": [
+      "TASK_RESCORE"
+    ],
+    "action": "check_file_hash",
+    "action_params": {
+      "path": "C:\\Users\\User\\ClaudeWork\\NEXUS_JARVIS_OPERATIONAL_01\\runtime\\operation-nexus-60\\judge_rescore.json",
+      "expected_sha256": "ceee9f037fb5b353fa44f351c5d36b2137f95b142ae3f52cc0d13c9ff81035ba"
+    },
+    "executor": "deterministic_worker",
+    "retry_count": 0,
+    "created_at": "2026-12-10T19:16:03.980350+00:00",
+    "updated_at": "2026-12-10T19:16:04.010549+00:00",
+    "started_at": "2026-12-10T19:16:03.996147+00:00",
+    "completed_at": "2026-12-10T19:16:04.010549+00:00",
+    "result_packet": {
+      "task_id": "TASK_HASH",
+      "executor": "deterministic_worker",
+      "start_time": "2026-12-10T19:16:04.002142+00:00",
+      "end_time": "2026-12-10T19:16:04.010549+00:00",
+      "files_read": [
+        "C:\\Users\\User\\ClaudeWork\\NEXUS_JARVIS_OPERATIONAL_01\\runtime\\operation-nexus-60\\judge_rescore.json"
+      ],
+      "files_changed": [],
+      "tools_or_commands": [],
+      "artifacts_created": [],
+      "tests": {
+        "ran": false,
+        "passed": 0,
+        "failed": 0
+      },
+      "verifier": {
+        "ran": true,
+        "passed": true,
+        "errors": []
+      },
+      "commit": null,
+      "push_status": "NOT_APPLICABLE",
+      "decision": "COMPLETED",
+      "confidence": "HIGH",
+      "limitations": [],
+      "unresolved_issues": [],
+      "suggested_next_tasks": [],
+      "escalation_needed": {
+        "needed": false,
+        "reason": null,
+        "target_tier": null
+      }
+    },
+    "provenance": {
+      "source": "orchestrator_v1_core",
+      "created_by": "operational-cycle"
+    },
+    "escalation": null,
+    "dispatch_claim": {
+      "owner_id": "nexus-60-executor",
+      "token": "e9738d130a034dad8b026e4b8ffb8770",
+      "claimed_at": "2026-12-10T19:16:03.990040+00:00",
+      "lease_expires_at": "2026-12-10T19:31:03.990040+00:00"
+    },
+    "dispatch_attempts": 1,
+    "dispatch_next_attempt_at": null,
+    "dispatch_last_error": null,
+    "idempotency": {
+      "scope": "nexus-60",
+      "key": "TASK_HASH",
+      "request_fingerprint": "4d6e98108b6a923d75b591209780d058d3c6924571c5c0e02433ec17fb5b1402"
+    }
+  }
+}

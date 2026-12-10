@@ -57,3 +57,7 @@ Lo stato di qualificazione è FAIL, non NOT_EXECUTED. Il modello locale non è s
 ## Cosa non è stato toccato
 
 MetaTester, Desktop Commander, il servizio TeamViewer e il Python 3.12 principale sono rimasti al loro posto. Nessuna attività pytest di Claude era in corso al momento delle esecuzioni. Il lease a fine lavoro è libero.
+
+## Seguito NEXUS 60
+
+La correzione del giudice è in `docs/operation-nexus-60/`. Il checkpoint originale non è stato riscritto. Nessuna nuova chiamata ai modelli.
