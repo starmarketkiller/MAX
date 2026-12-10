@@ -13,6 +13,8 @@
 #ifndef __NXS_EDGEBOOK_MQH__
 #define __NXS_EDGEBOOK_MQH__
 
+#include <NEXUS_v1\NXS_AccountGuard.mqh>   // classificazione dell'ambiente (TESTER/DEMO/CONTEST/LIVE/UNKNOWN)
+
 bool NXS_EdgeBook_IsShortlist(const string name){
    return (name == "FVG_CONT"
         || name == "LIQ_SWEEP"
@@ -43,11 +45,24 @@ string NXS_EdgeBook_DenyReason(const string name){
    return "";
 }
 
-// Research Mode may isolate a denied name on purpose. Uses InpResearchMode
-// directly so this header can load before NXS_Globals.mqh. Identity is
-// stratName, never the STRAT_* enum.
+// Research Mode may isolate a denied name on purpose, but only where no real
+// money or ranking is at stake. VEGETA review of 26140134cf: the previous
+// `if(InpResearchMode) return true` was not tied to the environment, so a
+// copied .set on a LIVE/CONTEST/unidentified account re-enabled FAILED and
+// DEFECT_BLOCKED strategies. Now: Strategy Tester/optimization yes; DEMO only
+// with InpResearchDemoAuthorized; LIVE, CONTEST and UNKNOWN never (fail-closed).
+// Uses inputs directly so this header can load before NXS_Globals.mqh.
+// Identity is stratName, never the STRAT_* enum.
+bool NXS_EdgeBook_ResearchOverrideAllowed(){
+   if(!InpResearchMode) return false;
+   string mode = NXS_AccountModeName();
+   if(mode == "TESTER") return true;
+   if(mode == "DEMO")   return InpResearchDemoAuthorized;
+   return false;   // LIVE, CONTEST, UNKNOWN
+}
+
 bool NXS_EdgeBook_Allows(const string name){
-   if(InpResearchMode) return true;
+   if(NXS_EdgeBook_ResearchOverrideAllowed()) return true;
    if(InpBookMode == NXS_BOOK_EDGE_SHORTLIST)
       return NXS_EdgeBook_IsShortlist(name);
    return !NXS_EdgeBook_IsHardDenied(name);

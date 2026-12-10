@@ -200,6 +200,10 @@ input int      InpDataCollectionMaxOpen= 40;     // tetto posizioni aperte conte
 // gestione post-apertura, il lotto e il multi-TF, con log esplicito per
 // tutto cio' che resta acceso (niente silenzi come ESL/DailyDD prima).
 input bool     InpResearchMode         = false;
+// VEGETA 26140134cf: ResearchMode puo' isolare strategie negate SOLO nel Strategy
+// Tester. Su un conto DEMO serve questa autorizzazione esplicita (e quella del
+// protocollo di prova); su LIVE, CONTEST o conto non identificato non si applica mai.
+input bool     InpResearchDemoAuthorized = false;
 // 08/11 - Book mode (credit-safe edge shortlist). Default FULL = comportamento
 // precedente. EDGE_SHORTLIST limita le aperture allo shortlist del loop
 // credit-safe (docs/EDGE_CREDIT_SAFE_OPERATING_LOOP_V1.md). NON e' un claim
