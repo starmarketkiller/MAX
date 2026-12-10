@@ -1,0 +1,9 @@
+{
+  "attempt": "JARVIS-CONV-01",
+  "candidate": "completamento della missione nella conversazione di origine",
+  "generated": true,
+  "delivery_channel": "LEDGER",
+  "telegram_called": false,
+  "receipt": true,
+  "permanent_service": false
+}

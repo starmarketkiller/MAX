@@ -57,6 +57,16 @@ class ConversationStore:
             return False
         return age > self.ttl_seconds
 
+    def freshness(self, conversation_id):
+        """active, missing, or stale. A stale entry is not turned into a task id."""
+        with self._lock:
+            entry = self._load().get(conversation_id)
+            if not entry:
+                return "missing"
+            if self._is_stale(entry):
+                return "stale"
+            return "active"
+
     def get(self, conversation_id):
         """Fail-closed on staleness: an entry older than ttl_seconds is
         returned as empty, never as a stale task_id/preference a caller

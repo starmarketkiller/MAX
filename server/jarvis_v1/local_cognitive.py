@@ -50,6 +50,12 @@ CLASSIFICATION = {
 }
 
 
+def is_conversation_result_question(text: str) -> bool:
+    folded = " ".join((text or "").casefold().replace("?", "").split())
+    folded = folded.replace("è", "e").replace("é", "e").replace("'", "")
+    return folded in {"hai finito", "qual e il risultato", "quale e il risultato"}
+
+
 def recognize_local_case(text: str) -> str | None:
     folded = " ".join((text or "").casefold().split())
     for case_id, case in CASES.items():

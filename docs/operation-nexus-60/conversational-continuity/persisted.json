@@ -1,0 +1,22 @@
+{
+  "attempt": "JARVIS-CONV-01",
+  "source_queue_sha256": "0c7b9c43ff60140c7fa388440e2c69cdc86e607d5346e3db1b307c54f20c9f7f",
+  "product_task_id": "TASK_6BF8ED62F0AC",
+  "same_conversation": {
+    "summary": "Risposta verificata: answer=323",
+    "status": "COMPLETED",
+    "finished_summary": "Risposta verificata: answer=323",
+    "tasks_before": 1,
+    "tasks_after": 1,
+    "model_calls": 0
+  },
+  "restarted_instance": {
+    "summary": "Risposta verificata: answer=323",
+    "status": "COMPLETED"
+  },
+  "ambiguous_real_conversation": {
+    "status": "AMBIGUOUS",
+    "summary": "In questa conversazione ci sono 3 missioni. Non ne scelgo una.",
+    "mission_count": 3
+  }
+}
