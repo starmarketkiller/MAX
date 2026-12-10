@@ -24,7 +24,7 @@ def client():
 
 def _auth(client):
     # login dashboard per gli endpoint require_user
-    r = client.post("/api/auth/login", json={"username": "admin", "password": "admin"})
+    r = client.post("/api/auth/login", json={"username": backend.ADMIN_USER, "password": backend.ADMIN_PASSWORD})   # credenziali effettive: `app` puo' essere gia' importata da un altro modulo
     assert r.status_code == 200, r.text
     return {"Authorization": f"Bearer {r.json()['token']}"} if "token" in r.json() else {}
 
