@@ -1,0 +1,169 @@
+{
+  "workspace": "C:\\Users\\User\\ClaudeWork\\NEXUS_JARVIS_OPERATIONAL_01\\runtime\\operation-nexus-60-local",
+  "measured_at": "2026-12-10 22:05:59 Europe/Rome",
+  "base_oid": "d98544b33a47565adf475de02fe6d2e50ff63998",
+  "source_sha256": "34cf6f033541293a2244e220a00570183b8936f52a36ff01a28f68817d2bbed2",
+  "elapsed_s": 224.735,
+  "reconstruction": {
+    "run_json_remaining_after_stop": [],
+    "run_json_resumed_steps": 0,
+    "run_json_first_claim": false,
+    "run_json_elapsed_s": 0.121,
+    "ledger_events": 54,
+    "dispatcher_owners": [
+      "dispatcher:13984:99ef80c2f761",
+      "dispatcher:13984:91c10527cda8",
+      "dispatcher:13984:bb0d91cf522e",
+      "dispatcher:8900:80a876930768",
+      "dispatcher:8900:5d73833a6af8",
+      "dispatcher:8900:e879f198026e"
+    ],
+    "claim_owners": [
+      "dispatcher:13984:99ef80c2f761",
+      "dispatcher:13984:91c10527cda8"
+    ],
+    "owners_without_claims": [
+      "dispatcher:13984:bb0d91cf522e",
+      "dispatcher:8900:80a876930768",
+      "dispatcher:8900:5d73833a6af8",
+      "dispatcher:8900:e879f198026e"
+    ],
+    "first_stop": "2026-12-10T20:38:26.798980+00:00",
+    "last_stop": "2026-12-10T20:38:53.573565+00:00",
+    "claimed_after_first_stop": [
+      "TASK_BACKLOG_GOKU_BUNDLE",
+      "TASK_BACKLOG_AIDER_FILE_PARAMETER",
+      "TASK_BACKLOG_OPENCODE_LOCAL_PROVIDER",
+      "TASK_EXECUTOR_AVAILABILITY",
+      "TASK_QUEUE_LEDGER_RECOVERY"
+    ],
+    "ledger_shows_resume": true,
+    "run_json_shows_resume": false,
+    "explanation": "The ledger records a first dispatcher that refused trading and stopped, then a second owner that claimed the remaining tasks. The published run.json comes from a later idempotent pass on the same workspace, when nothing was left queued."
+  },
+  "resume": {
+    "claimed_before_stop": true,
+    "stopped": true,
+    "remaining_after_stop": [
+      "TASK_RESUME_TWO"
+    ],
+    "resumed_steps": 1,
+    "states": {
+      "TASK_RESUME_ONE": "COMPLETED",
+      "TASK_RESUME_TWO": "COMPLETED"
+    },
+    "resume_demonstrated": true
+  },
+  "opencode": {
+    "configuration": "PROJECT_LOCAL",
+    "global_config_unchanged": true,
+    "reachability": "REACHABLE",
+    "model_identified": true,
+    "models_exit": 0,
+    "models_tail": "ollama-local/ministral-3:3b\n",
+    "inference": {
+      "executed": true,
+      "exit": 0,
+      "functional": "PASS",
+      "cloud_called": false,
+      "elapsed_s": 129.508,
+      "min_free_gb": 4.229,
+      "output_tail": "zC5bn\",\"sessionID\":\"ses_d9e3c7687ffepQUhQcUPzksdlF\",\"type\":\"text\",\"text\":\"323\",\"time\":{\"start\":1796936660212,\"end\":1796936660776}}}\n{\"type\":\"step_finish\",\"timestamp\":1796936660894,\"sessionID\":\"ses_d9e3c7687ffepQUhQcUPzksdlF\",\"part\":{\"id\":\"prt_261c577460013wy7jp63j2IHQp\",\"reason\":\"stop\",\"messageID\":\"msg_261c38e4c001FgMGSiDWuzC5bn\",\"sessionID\":\"ses_d9e3c7687ffepQUhQcUPzksdlF\",\"type\":\"step-finish\",\"tokens\":{\"total\":2055,\"input\":2047,\"output\":4,\"reasoning\":0,\"cache\":{\"write\":0,\"read\":4}},\"cost\":0}}\n"
+    },
+    "rollback": "OPENCODE_CONFIG was process-local; the global file was not written"
+  },
+  "aider": {
+    "status": "PASS",
+    "exit": 0,
+    "source_changed": true,
+    "functional": "PASS",
+    "sentinel_unchanged": true,
+    "file_argument": "clamp.py",
+    "elapsed_s": 64.793,
+    "min_free_gb": 3.965,
+    "model_calls": 1,
+    "premium_calls": 0,
+    "output_tail": "/warnings.html\nOpen documentation url for more info? (Y)es/(N)o/(D)on't ask again [Yes]: \nAider v0.86.2\nModel: ollama_chat/ministral-3:3b with whole edit format\nGit repo: .git with 0 files\nRepo-map: disabled\nAdded clamp.py to the chat.\n\nclamp.py\n\n```diff\n@@ -1,2 +1,7 @@\n def clamp(value, low, high):\n-    return value\n+    if value < low:\n+        return low\n+    elif value > high:\n+        return high\n+    else:\n+        return value\n```\n\n\nTokens: 659 sent, 42 received.\nApplied edit to clamp.py\n",
+    "coding_demonstrated": true
+  },
+  "cognitive": {
+    "status": "COMPLETED",
+    "tier": "TIER1_LOCAL_CHEAP",
+    "model": "ministral-3:3b",
+    "model_calls": 1,
+    "success": true,
+    "answer": 323,
+    "functional": "PASS",
+    "prompt_eval_count": 580,
+    "eval_count": 9,
+    "wall_seconds": 30.24,
+    "elapsed_s": 30.434,
+    "min_free_gb": 4.37,
+    "watcher_events": 10,
+    "watcher_approved": false,
+    "ledger_types": [
+      "TASK_CREATED",
+      "TASK_QUEUED",
+      "TASK_CLAIMED",
+      "TASK_EXECUTION_STARTED",
+      "TASK_STARTED",
+      "TOOL_USED",
+      "TEST_PASSED",
+      "TASK_COMPLETED",
+      "TASK_CLAIM_RELEASED",
+      "DISPATCHER_STOPPED"
+    ],
+    "packet_decision": "COMPLETED",
+    "premium_calls": 0
+  },
+  "first_attempt": {
+    "aider": {
+      "status": "BLOCKED",
+      "reason": "claude pytest pid 17444",
+      "functional": "NOT_EXECUTED",
+      "source_changed": false,
+      "model_calls": 0
+    },
+    "cognitive": {
+      "status": "BLOCKED",
+      "reason": "claude pytest pid 17444,10104",
+      "model_calls": 0,
+      "functional": "NOT_EXECUTED"
+    },
+    "opencode": {
+      "configuration": "PROJECT_LOCAL",
+      "global_config_unchanged": true,
+      "reachability": "REACHABLE",
+      "model_identified": true,
+      "models_exit": 0,
+      "models_tail": "ollama-local/ministral-3:3b\n",
+      "inference": {
+        "executed": false,
+        "functional": "NOT_EXECUTED",
+        "status": "BLOCKED",
+        "reason": "claude pytest pid 17444"
+      },
+      "rollback": "OPENCODE_CONFIG was process-local; the global file was not written"
+    }
+  },
+  "resources": {
+    "opencode_elapsed_s": 129.508,
+    "opencode_input": 2047,
+    "opencode_output": 4,
+    "opencode_min_free_gb": 4.229,
+    "aider_elapsed_s": 64.793,
+    "aider_sent": 659,
+    "aider_received": 42,
+    "aider_min_free_gb": 3.965,
+    "cognitive_elapsed_s": 30.434,
+    "cognitive_prompt_eval": 580,
+    "cognitive_eval": 9,
+    "cognitive_min_free_gb": 4.37,
+    "model_calls": 3,
+    "premium_calls": 0
+  },
+  "metatester": 2,
+  "teamviewer_service": 1,
+  "next_link": "Registrare il controllo 17*19 sul percorso handler che JarvisService usa gi\u00e0, cos\u00ec una missione in coda raggiunge il modello locale senza un processo una tantum.",
+  "manual_interventions": 0
+}

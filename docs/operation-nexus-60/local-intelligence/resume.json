@@ -1,0 +1,13 @@
+{
+  "claimed_before_stop": true,
+  "stopped": true,
+  "remaining_after_stop": [
+    "TASK_RESUME_TWO"
+  ],
+  "resumed_steps": 1,
+  "states": {
+    "TASK_RESUME_ONE": "COMPLETED",
+    "TASK_RESUME_TWO": "COMPLETED"
+  },
+  "resume_demonstrated": true
+}
