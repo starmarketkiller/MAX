@@ -543,7 +543,7 @@ input bool     InpBollingerUseCandleFilter = false;  // hammer/engulfing (buy), 
 // Python del 24/08. Lock di direzione per isolare il numero pulito.
 input bool     InpBollingerBuyOnly         = false;
 input bool     InpStrat_MACD         = false;  // registry FAILED — off until a powered claim exists
-input bool     InpStrat_SAR          = true;
+input bool     InpStrat_SAR          = false; /* MU-DIVERGENZA: base Cursor = true; false per decisione owner 2026-12-10 (strategia non validata, in conflitto d8-vs-candidato). Implementazione invariata: riabilitabile da .set. */
 input bool     InpSAR_RequireCandleAlign = false;  // 31/08 - vedi NXS_Strat_SAR: filtro trovato analizzando i 112 trade nudi
 input bool     InpSAR_RequirePressureContrary = false;  // 31/08 - vedi NXS_SAR_PressureContrary: non ridondante col filtro candela, si sommano
 input double   InpSARRiskPctOverride = 0;          // 31/08 - override cauto del rischio%/trade di SAR (0 = usa il default 1.0%, vedi NXS_Profile_Risk)
@@ -576,12 +576,12 @@ input bool     InpStrat_LIQ_SWEEP    = false;  // 12/08 staged audit d8: TEST PF
 input bool     InpStrat_FVG_CONT     = false;  // 06/08 staged audit d8: TEST PF0.67; H1 lungo mancante (default OFF; MASTER-UNIFICATION-01)
 input bool     InpStrat_BREAKOUT_ACC = true;
 input bool     InpStrat_VolBreakoutConfirmed = false;  // 17/09 - Strategy Foundry Phase 3, mai verificata su MT5 - default OFF
-input bool     InpStrat_LONDON_BO    = true;
+input bool     InpStrat_LONDON_BO    = false; /* MU-DIVERGENZA: base Cursor = true; false per decisione owner 2026-12-10 (strategia non validata, in conflitto d8-vs-candidato). Implementazione invariata: riabilitabile da .set. */
 input bool     InpStrat_EMA_PULLBACK = false; // ops 2026-11-08: shortlist book destroyed by EMA_PB (-1007 on 9 trades); keep research-on via toggle
 input bool     InpStrat_BB_SQUEEZE   = false;   // DEFECT_BLOCKED: cross-TF contamination — keep off until A/B/C measured
-input bool     InpStrat_ICHIMOKU     = true;
+input bool     InpStrat_ICHIMOKU     = false; /* MU-DIVERGENZA: base Cursor = true; false per decisione owner 2026-12-10 (strategia non validata, in conflitto d8-vs-candidato). Implementazione invariata: riabilitabile da .set. */
 input bool     InpStrat_RSI_DIV      = false;  // registry FAILED — off until a powered claim exists
-input bool     InpStrat_ORDER_BLOCK  = true;
+input bool     InpStrat_ORDER_BLOCK  = false; /* MU-DIVERGENZA: base Cursor = true; false per decisione owner 2026-12-10 (strategia non validata, in conflitto d8-vs-candidato). Implementazione invariata: riabilitabile da .set. */
 input bool     InpUseStructReact     = true;
 
 // input group "=== STRUCTURE ENGINE ==="
@@ -941,7 +941,7 @@ input bool     InpStrat_SH_BMS_RTO_V2  = false; // RESEARCH_ONLY / DEFECT_BLOCKE
 input bool     InpStrat_SMS_BMS_RTO    = true;
 input bool     InpStrat_SilverBullet   = false; // DEFECT_BLOCKED: state-machine contamination — keep off until A/B/C measured
 input bool     InpStrat_AMD_Reversal   = true;
-input bool     InpStrat_OTE_Cont       = true;
+input bool     InpStrat_OTE_Cont       = false; /* MU-DIVERGENZA: base Cursor = true; false per decisione owner 2026-12-10 (strategia non validata, in conflitto d8-vs-candidato). Implementazione invariata: riabilitabile da .set. */
 input bool     InpStrat_MalaysianSNR   = false;  // 13/08 source audit d8: legacy D1 non replica il setup HTF->H1/M15 (default OFF; MASTER-UNIFICATION-01)
 // 24/08 - vedi NXS_Strat_SwingFalseBreak in NXS_Strategies_SMC.mqh e vault
 // "NEXUS EA - Idee da Script TradingView Esterni (17-08)", addendum 24/08.

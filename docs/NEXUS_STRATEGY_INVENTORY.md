@@ -13,7 +13,7 @@
 | Con dato surrogato | 3 |
 | Mai misurate | 45 |
 | Collisioni di implementazione | 0 |
-| Conflitti fra stato dichiarato e codice | 12 |
+| Conflitti fra stato dichiarato e codice | 17 |
 
 ## Fonti
 
@@ -59,7 +59,7 @@ Legenda: **Sel** indice di isolamento · **TF** timeframe dichiarato
 | 14 | `FVG_CONT` | SMC | 8 | `InpStrat_FVG_CONT`=F | H4 | `sig_fvg_cont_core` | **MEASURED** | — |
 | 15 | `FVG_MIT` | SMC | 19 | `InpStrat_FVG_Mit`=F | H4 | `sig_fvg_mit` | UNKNOWN | — |
 | 16 | `FVG_MIT_WINDOW` | UNCLASSIFIED | 39 | `InpStrat_FVG_MIT_WINDOW`=T | H4 | `sig_fvg_mit_window` | UNKNOWN | — |
-| 17 | `ICHIMOKU` | TREND | 13 | `InpStrat_ICHIMOKU`=T | H4 | `sig_ichimoku` | UNKNOWN | — |
+| 17 | `ICHIMOKU` | TREND | 13 | `InpStrat_ICHIMOKU`=F | H4 | `sig_ichimoku` | UNKNOWN | — |
 | 18 | `ICHIMOKU_HULL_MACD` | UNCLASSIFIED | 47 | `InpStrat_IchimokuHull`=F | H4 | `—` | UNKNOWN | — |
 | 19 | `IFVG` | SMC | 18 | `InpStrat_IFVG`=F | H4 | `sig_ifvg` | UNKNOWN | — |
 | 20 | `JUDAS_SWING` | SESSION | 29 | `InpUseStrat_Judas`=T | — | `sig_judas_swing` | UNKNOWN | — |
@@ -70,21 +70,21 @@ Legenda: **Sel** indice di isolamento · **TF** timeframe dichiarato
 | 25 | `LEVEL_REACTION_M5` | UNCLASSIFIED | 53 | `InpStrat_LevelReactionM5`=F | M5 | `—` | UNKNOWN | — |
 | 26 | `LIQ_SWEEP` | LIQUIDITY | 7 | `InpStrat_LIQ_SWEEP`=F | D1 | `sig_liq_sweep_ext` | **MEASURED** | — |
 | 27 | `LIQ_VOID` | SMC | 34 | `InpUseStrat_LiqVoid`=F | H4 | `sig_fvg_cont_ext` | UNKNOWN | — |
-| 28 | `LONDON_BO` | TREND | 10 | `InpStrat_LONDON_BO`=T | H4 | `sig_london_bo` | UNKNOWN | — |
+| 28 | `LONDON_BO` | TREND | 10 | `InpStrat_LONDON_BO`=F | H4 | `sig_london_bo` | UNKNOWN | — |
 | 29 | `MACD` | MOMENTUM | 3 | `InpStrat_MACD`=F | H4 | `sig_macd` | **MEASURED** | — |
 | 30 | `MACD_SMA200` | UNCLASSIFIED | 45 | `InpStrat_MacdSma200`=F | H4 | `—` | UNKNOWN | — |
 | 31 | `MALAYSIAN_SNR` | LIQUIDITY | 26 | `InpStrat_MalaysianSNR`=F | M30 | `sig_malaysian_snr` | UNKNOWN | — |
 | 32 | `NY_REVERSAL` | SESSION | 31 | `InpUseStrat_NYReversal`=T | — | `sig_ny_reversal` | UNKNOWN | — |
 | 33 | `OB_MIT` | SMC | 20 | `InpStrat_OB_Mit`=F | D1 | `sig_ob_mit` | UNKNOWN | — |
-| 34 | `ORDER_BLOCK` | SMC | 15 | `InpStrat_ORDER_BLOCK`=T | D1 | `sig_order_block` | UNKNOWN | — |
-| 35 | `OTE_CONT` | SMC | 25 | `InpStrat_OTE_Cont`=T | D1 | `sig_ote_cont` | UNKNOWN | — |
+| 34 | `ORDER_BLOCK` | SMC | 15 | `InpStrat_ORDER_BLOCK`=F | D1 | `sig_order_block` | UNKNOWN | — |
+| 35 | `OTE_CONT` | SMC | 25 | `InpStrat_OTE_Cont`=F | D1 | `sig_ote_cont` | UNKNOWN | — |
 | 36 | `PIVOT_WICK` | UNCLASSIFIED | 49 | `InpStrat_PivotWick`=F | M15 | `—` | UNKNOWN | — |
 | 37 | `PMAX` | UNCLASSIFIED | 44 | `InpStrat_PMax`=F | H1 | `—` | UNKNOWN | — |
 | 38 | `PO3` | AMD | 33 | `InpUseStrat_PO3`=T | — | `sig_po3` | UNKNOWN | — |
 | 39 | `RANGE_FADE` | VOLATILITY | 37 | `InpUseStrat_RangeFade`=F | D1 | `sig_range_fade` | UNKNOWN | — |
 | 40 | `RSI_DIV` | MOMENTUM | 14 | `InpStrat_RSI_DIV`=F | H1 | `sig_rsi_div` | UNKNOWN | — |
 | 41 | `RSI_DIV_PINE` | UNCLASSIFIED | 46 | `InpStrat_RsiDivPine`=F | H1 | `—` | UNKNOWN | — |
-| 42 | `SAR` | MOMENTUM | 4 | `InpStrat_SAR`=T | H4 | `sig_sar` | ⚠️ SURROGATE | — |
+| 42 | `SAR` | MOMENTUM | 4 | `InpStrat_SAR`=F | H4 | `sig_sar` | ⚠️ SURROGATE | — |
 | 43 | `SH_BMS_RTO` | LIQUIDITY | 21 | `InpStrat_SH_BMS_RTO`=F | D1 | `sig_sh_bms_rto` | UNKNOWN | — |
 | 44 | `SH_BMS_RTO_V2` | UNCLASSIFIED | 40 | `InpStrat_SH_BMS_RTO_V2`=F | H1 | `sig_sh_bms_rto_v2` | UNKNOWN | — |
 | 45 | `SILVER_BULLET` | SESSION | 23 | `InpStrat_SilverBullet`=F | M15 | `sig_silver_bullet` | UNKNOWN | — |
@@ -119,10 +119,15 @@ risolti: la riconciliazione e' una decisione del proprietario.
 | `EMA_PULLBACK` | DISABLED | ACTIVE | ALLOWED |
 | `FVG_CONT` | DISABLED | ACTIVE | ALLOWED |
 | `FVG_MIT_WINDOW` | ENABLED | EXPERIMENTAL | BLOCKED |
+| `ICHIMOKU` | DISABLED | ACTIVE | ALLOWED |
 | `LIQ_SWEEP` | DISABLED | ACTIVE | ALLOWED |
+| `LONDON_BO` | DISABLED | ACTIVE | ALLOWED |
 | `MACD` | DISABLED | ACTIVE | ALLOWED |
 | `MALAYSIAN_SNR` | DISABLED | ACTIVE | ALLOWED |
+| `ORDER_BLOCK` | DISABLED | ACTIVE | ALLOWED |
+| `OTE_CONT` | DISABLED | ACTIVE | ALLOWED |
 | `RSI_DIV` | DISABLED | ACTIVE | ALLOWED |
+| `SAR` | DISABLED | ACTIVE | ALLOWED |
 | `SH_BMS_RTO` | DISABLED | ACTIVE | ALLOWED |
 | `SILVER_BULLET` | DISABLED | ACTIVE | ALLOWED |
 | `TSI` | DISABLED | ACTIVE | ALLOWED |

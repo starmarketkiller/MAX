@@ -280,9 +280,11 @@ def test_code_defaults_come_from_the_mql_inputs(live):
 def test_only_two_declaration_conflicts_exist(reg):
     conflicting = sorted(r["strategy_id"] for r in reg["strategies"]
                          if r["declaration_conflict"])
-    # MASTER-UNIFICATION-01: nel candidato i conflitti dichiarazione (default del codice vs stato nel knowledge) sono 12, tutti
+    # MASTER-UNIFICATION-01: nel candidato i conflitti dichiarazione (default del codice vs stato nel knowledge) sono 17 (12 + 5 divergenze volute), tutti
     # PENDING_OWNER_DECISION; nessuno e' risolto automaticamente. L'insieme e' fissato per rilevare derive.
-    assert conflicting == ["BB_SQUEEZE", "ELLIOTT", "EMA_PULLBACK", "FVG_CONT", "FVG_MIT_WINDOW", "LIQ_SWEEP", "MACD", "MALAYSIAN_SNR", "RSI_DIV", "SH_BMS_RTO", "SILVER_BULLET", "TSI"]
+    # +5 (2026-12-10): ICHIMOKU, LONDON_BO, ORDER_BLOCK, OTE_CONT, SAR. Divergenza VOLUTA dalla base Cursor: default del codice portato a false per decisione
+    # dell'owner; lo stato dichiarato nel knowledge resta ACTIVE finche' l'owner non decide se portarlo a DISABLED.
+    assert conflicting == ['BB_SQUEEZE', 'ELLIOTT', 'EMA_PULLBACK', 'FVG_CONT', 'FVG_MIT_WINDOW', 'ICHIMOKU', 'LIQ_SWEEP', 'LONDON_BO', 'MACD', 'MALAYSIAN_SNR', 'ORDER_BLOCK', 'OTE_CONT', 'RSI_DIV', 'SAR', 'SH_BMS_RTO', 'SILVER_BULLET', 'TSI']
     # DISP_REBAL risolto (default OFF autorizzato). FVG_CONT, LIQ_SWEEP, MALAYSIAN_SNR: input OFF per default d8 vs stato ACTIVE nel knowledge.
     assert all(r["declaration_conflict"]["resolution"] == "PENDING_OWNER_DECISION" for r in reg["strategies"] if r["declaration_conflict"])
 

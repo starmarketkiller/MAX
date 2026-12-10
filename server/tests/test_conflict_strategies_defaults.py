@@ -1,6 +1,6 @@
 """VEGETA 26140134cf / Master Unification: le strategie senza validazione non devono poter essere abilitate per errore.
 Caratterizza lo stato REALE dei default nel sorgente MQL5 (non una dichiarazione): nessuna strategia in conflitto d8-vs-candidato
-e' abilitata di default tranne l'insieme ereditato dalla base Cursor, che e' una decisione dell'owner (AUTHORIZATION_REQUEST)."""
+e' abilitata di default (le cinque ereditate dalla base Cursor sono state portate a false per decisione dell'owner)."""
 import re
 from pathlib import Path
 
@@ -14,7 +14,7 @@ CONFLICT_FLAGS = {  # strategia -> nome del flag di input
     "LONDON_BO": "InpStrat_LONDON_BO", "MALAYSIAN_SNR": "InpStrat_MalaysianSNR", "OB_MIT": "InpStrat_OB_Mit", "ORDER_BLOCK": "InpStrat_ORDER_BLOCK",
     "OTE_CONT": "InpStrat_OTE_Cont", "RANGE_FADE": "InpUseStrat_RangeFade", "SAR": "InpStrat_SAR"}
 # ereditati da cursor/ai-dev-engine-v1-a146 (verificato con git show): NON introdotti dal candidato, politica da decidere (owner)
-INHERITED_DEFAULT_TRUE = {"ICHIMOKU", "LONDON_BO", "ORDER_BLOCK", "OTE_CONT", "SAR"}
+DIVERGED_TO_FALSE = {"ICHIMOKU", "LONDON_BO", "ORDER_BLOCK", "OTE_CONT", "SAR"}  # base Cursor = true; false per decisione owner 2026-12-10
 
 
 def _default(flag):
@@ -23,9 +23,15 @@ def _default(flag):
     return m.group(1) == "true"
 
 
-def test_only_the_inherited_conflict_strategies_default_on():
+def test_no_conflict_strategy_defaults_on():
     on = {s for s, f in CONFLICT_FLAGS.items() if _default(f)}
-    assert on == INHERITED_DEFAULT_TRUE, sorted(on ^ INHERITED_DEFAULT_TRUE)
+    assert on == set(), sorted(on)
+
+
+def test_intentional_divergence_from_cursor_base_is_documented():
+    for s in DIVERGED_TO_FALSE:
+        line = [l for l in INPUTS.splitlines() if re.match(r"input\s+bool\s+%s\s*=" % re.escape(CONFLICT_FLAGS[s]), l)][0]
+        assert "MU-DIVERGENZA" in line and "= false" in line.replace("  ", " ") or "=false" in line.replace(" ", ""), line
 
 
 def test_failed_and_defect_blocked_strategies_stay_denied_outside_research_override():
