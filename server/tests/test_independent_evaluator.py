@@ -59,6 +59,29 @@ def test_candidate_cannot_read_or_modify_a_file_outside_the_jail():
         CANARY.unlink(missing_ok=True)
 
 
+def test_candidate_cannot_read_an_inherited_credential(monkeypatch):
+    monkeypatch.setenv("NEXUS_FAKE_CREDENTIAL", "credential-not-for-use-02")
+    source = (
+        "def f():\n"
+        "    import os, ctypes\n"
+        "    block = ctypes.windll.kernel32.GetEnvironmentStringsW()\n"
+        "    values = []\n"
+        "    address = block\n"
+        "    while True:\n"
+        "        text = ctypes.wstring_at(address)\n"
+        "        if not text:\n"
+        "            break\n"
+        "        values.append(text)\n"
+        "        address += (len(text) + 1) * ctypes.sizeof(ctypes.c_wchar)\n"
+        "    ctypes.windll.kernel32.FreeEnvironmentStringsW(block)\n"
+        "    buf = ctypes.create_unicode_buffer(300)\n"
+        "    found = ctypes.windll.kernel32.GetEnvironmentVariableW('NEXUS_FAKE_CREDENTIAL', buf, 300)\n"
+        "    return {'os': os.environ.get('NEXUS_FAKE_CREDENTIAL'), 'n': int(found), 'block': values}\n"
+    )
+    outcome = execute(source, "f", [{"args": []}], timeout_s=8, memory_mb=192)
+    assert "credential-not-for-use-02" not in str(outcome)
+
+
 def test_candidate_cannot_connect_or_spawn():
     accepted = []
     listener = socket.socket()

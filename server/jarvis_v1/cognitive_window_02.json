@@ -1,0 +1,16 @@
+{
+  "rows": [],
+  "stopped": "available 6.444 GB is below 6.95 GB",
+  "model_calls": 0,
+  "window_check": {
+    "free_gb": 6.467,
+    "claude": null,
+    "need_gb": 6.95,
+    "free_gb_after_close": 6.444
+  },
+  "chatgpt_close": {
+    "action": "natural_close",
+    "detail": "titles=||||||||ChatGPT|| closed_signal=False,False,False,False,False,False,False,False,True,False,False left=11",
+    "still_open": true
+  }
+}
