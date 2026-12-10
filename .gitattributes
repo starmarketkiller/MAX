@@ -9,3 +9,6 @@ server/docker-entrypoint.sh text eol=lf
 server/chart_authority_ctl.py text eol=lf
 server/research_security_bootstrap.py text eol=lf
 tools/docker_runtime_verify.sh text eol=lf
+# RECOVERY (phase5d/phase5e): i test fissano SHA-256 dei file del pacchetto: mai riscrivere le fine-riga.
+server/research_scripts/phase5d_shadow_engine_v1/** -text
+server/research_scripts/phase5e_causal_replay_v1/** -text
