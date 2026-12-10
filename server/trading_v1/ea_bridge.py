@@ -10,6 +10,31 @@ ahead of time, or infer an order that was never reported.
 from __future__ import annotations
 
 
+def ingest_positions_detailed(supervisor, payload):
+    """Come ingest_positions, ma riporta cio' che e' stato davvero scritto: {"recorded": [...], "skipped": n,
+    "failed": [{"ticket", "error"}]}. Un errore su una posizione non impedisce le altre e non e' mai silenzioso (F10)."""
+    report = {"recorded": [], "skipped": 0, "failed": []}
+    positions = payload.get("positions")
+    if not isinstance(positions, list):
+        return report
+    for pos in positions:
+        if not isinstance(pos, dict) or not pos.get("ticket"):
+            report["skipped"] += 1
+            continue
+        ticket = pos.get("ticket")
+        try:
+            report["recorded"].append(supervisor.ingest({
+                "kind": "POSITION",
+                "client_id": f"ticket:{ticket}",
+                "strategy_id": pos.get("strategy"),
+                "ticket": ticket,
+                "position_id": ticket,
+            }))
+        except Exception as exc:  # noqa: BLE001 - riportato, non nascosto
+            report["failed"].append({"ticket": ticket, "error": type(exc).__name__})
+    return report
+
+
 def ingest_positions(supervisor, payload):
     """Record each open EA position as CONFIRMED. Returns the records written.
 

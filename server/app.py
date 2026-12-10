@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import os
 import json
+import logging
 import re
 import subprocess
 import sys
@@ -54,6 +55,7 @@ import market_read_model
 import execution_read_model
 from trading_v1.supervisor import TradingSupervisor, read_state as read_trading_state
 from trading_v1.ea_bridge import ingest_positions as _ingest_ea_positions
+from trading_v1.ea_bridge import ingest_positions_detailed as _ingest_ea_positions_detailed
 import ea_account_mode
 import trading_open_telemetry
 import library_read_model
@@ -2916,13 +2918,21 @@ async def ea_push(request: Request, x_nexus_token: Optional[str] = Header(None))
     # Trading supervision (read-only): registra le posizioni reali che l'EA
     # ha gia' riportato. Mai inviare nulla - best-effort, non deve poter
     # rompere l'ack all'EA se la supervisione non e' configurata o fallisce.
+    # F10 (VEGETA 24fbb850e7): l'ACK dice "ricevuto e persistito in ea_status"; lo stato della PROIEZIONE Trading e' un
+    # campo separato (NOT_CONFIGURED / APPLIED / PARTIAL / FAILED), mai dedotto dall'ACK. Nessun dettaglio interno in chiaro.
     trading_state_path = os.environ.get("NEXUS_TRADING_STATE", "")
+    projection = {"state": "NOT_CONFIGURED"}
     if trading_state_path:
         try:
-            _ingest_ea_positions(TradingSupervisor(trading_state_path), data)
-        except Exception:
-            pass
-    return {"ok": True}
+            rep = _ingest_ea_positions_detailed(TradingSupervisor(trading_state_path), data)
+            failed = len(rep["failed"])
+            projection = {"state": "PARTIAL" if failed and rep["recorded"] else ("FAILED" if failed else "APPLIED"),
+                          "positions_recorded": len(rep["recorded"]), "positions_failed": failed}
+        except Exception as exc:  # noqa: BLE001
+            projection = {"state": "FAILED", "error": type(exc).__name__}
+        if projection["state"] in ("PARTIAL", "FAILED"):
+            logging.getLogger("nexus.ea_status").warning("trading projection %s", projection)
+    return {"ok": True, "persisted": {"ea_status": True}, "trading_projection": projection}
 
 
 def _expire_ea_commands(c: sqlite3.Connection) -> None:
