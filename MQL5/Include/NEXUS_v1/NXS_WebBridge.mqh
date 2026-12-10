@@ -135,8 +135,8 @@ string _StrategiesJSON(){
 
 string _EdgeBookJSON(){
    string mode = (InpBookMode == NXS_BOOK_EDGE_SHORTLIST) ? "EDGE_SHORTLIST" : "FULL";
-   return StringFormat("{\"mode\":\"%s\",\"research\":%s}",
-                       mode, (InpResearchMode ? "true" : "false"));
+   return StringFormat("{\"mode\":\"%s\",\"research\":%s,\"researchRequested\":%s}",
+                       mode, (NXS_ResearchModeEffective() ? "true" : "false"), (InpResearchMode ? "true" : "false"));
 }
 
 void NXS_WebPush(SNXSHTF &htf, SNXSVel &vel, SNXSAMD &amd, SNXSSweep &sw){

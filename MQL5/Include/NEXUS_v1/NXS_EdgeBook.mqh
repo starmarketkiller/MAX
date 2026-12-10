@@ -53,12 +53,36 @@ string NXS_EdgeBook_DenyReason(const string name){
 // with InpResearchDemoAuthorized; LIVE, CONTEST and UNKNOWN never (fail-closed).
 // Uses inputs directly so this header can load before NXS_Globals.mqh.
 // Identity is stratName, never the STRAT_* enum.
-bool NXS_EdgeBook_ResearchOverrideAllowed(){
-   if(!InpResearchMode) return false;
+// F01 (VEGETA 24fbb850e7): l'ambiente non protegge solo l'override delle strategie negate ma l'INTERA
+// modalita'. NXS_ResearchEnvAllowed e NXS_ResearchModeEffective sono l'UNICO punto che decide:
+// NXS_IsResearchMode() (protezioni, rischio, RiskShield, lotto, uscite), il preflight di OnInit,
+// l'override dell'EdgeBook e la telemetria passano da qui, mai dal flag grezzo InpResearchMode.
+// Il controllo e' rifatto a ogni chiamata: se il conto o l'ambiente cambiano la modalita' decade da sola
+// (tornano le protezioni complete) e il cambio viene registrato una volta.
+bool NXS_ResearchEnvAllowed(){
    string mode = NXS_AccountModeName();
    if(mode == "TESTER") return true;
    if(mode == "DEMO")   return InpResearchDemoAuthorized;
-   return false;   // LIVE, CONTEST, UNKNOWN
+   return false;   // LIVE, CONTEST, UNKNOWN: sempre negato
+}
+
+bool NXS_ResearchModeEffective(){
+   if(!InpResearchMode) return false;
+   bool ok = NXS_ResearchEnvAllowed();
+   static int  s_lastState = -1;
+   static long s_lastLogin = -1;
+   long login = (long)AccountInfoInteger(ACCOUNT_LOGIN);
+   int  state = ok ? 1 : 0;
+   if(state != s_lastState || login != s_lastLogin){
+      s_lastState = state; s_lastLogin = login;
+      PrintFormat("[RESEARCH][ENV] ambiente=%s ResearchMode richiesto=true effettivo=%s",
+                  NXS_AccountModeName(), ok ? "true" : "false");
+   }
+   return ok;
+}
+
+bool NXS_EdgeBook_ResearchOverrideAllowed(){
+   return NXS_ResearchModeEffective();
 }
 
 bool NXS_EdgeBook_Allows(const string name){

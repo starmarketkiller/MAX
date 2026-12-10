@@ -38,6 +38,14 @@ double NXS_ResearchLot(){
 // correggerle in silenzio. Non blocca mai il default LIVE (InpResearchMode
 // falso ritorna sempre true senza controllare nulla).
 bool NXS_ResearchPreflight(){
+   // F01: rifiuto all'inizializzazione se ResearchMode e' richiesto in un ambiente non autorizzato
+   // (LIVE, CONTEST, UNKNOWN; DEMO senza InpResearchDemoAuthorized). Non e' un downgrade silenzioso.
+   if(InpResearchMode && !NXS_ResearchEnvAllowed()){
+      PrintFormat("[RESEARCH][FATAL] InpResearchMode rifiutato: ambiente %s non autorizzato "
+                  "(Tester sempre; DEMO solo con InpResearchDemoAuthorized; LIVE/CONTEST/UNKNOWN mai)",
+                  NXS_AccountModeName());
+      return false;
+   }
    if(!NXS_IsResearchMode()) return true;
 
    if(InpStrategySelector <= 0){

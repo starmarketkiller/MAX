@@ -1160,6 +1160,7 @@ void OnTimer(){
 }
 
 void OnTick(){
+   NXS_ResearchModeEffective();   // F01: ricontrollo ambiente/conto a ogni tick (registra il cambio di stato)
    NXS_Trace_TouchPeriod();   // 12/09 - Test Validity Certificate v2: period_start/period_end
    // v2.0.9 Sprint 1 — skid protection: drop stale ticks (>InpMaxTickAgeMs)
    if(!NXS_IsFreshTick()) return;

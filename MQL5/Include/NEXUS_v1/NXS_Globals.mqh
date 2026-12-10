@@ -20,7 +20,7 @@ bool NXS_SelectorAllows(int idx){
 // prima che quel file sia raggiunto nella catena di include. Il resto del
 // modulo (preflight/lotto fisso/log) resta in NXS_ResearchMode.mqh, incluso
 // dopo NXS_Strategies.mqh perche' usa NXS_StrategySourceTF.
-bool NXS_IsResearchMode(){ return InpResearchMode; }
+bool NXS_IsResearchMode(){ return NXS_ResearchModeEffective(); }   // F01: mai il flag grezzo
 
 // ----- Trade state (replaces CTrade) -----
 long                       g_tradeMagic   = 0;
