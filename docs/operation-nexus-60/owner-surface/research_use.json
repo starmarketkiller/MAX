@@ -1,0 +1,30 @@
+{
+  "source": "C:\\Users\\User\\ClaudeWork\\NEXUS-RESEARCH\\NEXUS_REAL_LIFE_RESEARCH_CUMULATIVE_2026-12-10.md",
+  "source_sha256": "da4a5bfe87e308a2015ec22aca50cbee06d2d60b013c8acc36ef4055837277cf",
+  "prior_receipt": "C:\\Users\\User\\ClaudeWork\\NEXUS_JARVIS_OPERATIONAL_01\\max\\docs\\operation-nexus-60\\owner-presentation\\research_use.json",
+  "prior_receipt_sha256": "ef35e2fe1e100a3fe6072bd1367c786fd67b69d9e97bc6ab9d731ca3036ddeff",
+  "version_consulted": "V1.17-C",
+  "version_headings_present": [
+    "V1.17 \u2014 Research 02\u201306 reconciliation and causal intelligence, 2026-12-10",
+    "V1.17-A \u2014 AO05 evidence and continuous research/application proposal, 2026-12-10",
+    "V1.17-B \u2014 AO06 internal proactive delivery, 2026-12-10",
+    "V1.17-C \u2014 AO07 multimission projection and first research-use receipt, 2026-12-10"
+  ],
+  "protocols_are_certified": false,
+  "knowledge_applied": [
+    "V1.17-C: the previous projection was not a real window.",
+    "P17: another identity does not see the three results.",
+    "P23: the window lists the missions and does not turn a generic question into one choice.",
+    "P02 and P14: closing and reopening does not add a receipt.",
+    "F-RL-21: poll() and release_next stay as they are; the finding remains open."
+  ],
+  "decision": "Open the missing Jarvis window on the existing projection. Do not click the read confirmation.",
+  "not_used": [
+    "ResearchMemory",
+    "Vault",
+    "Control Center",
+    "Telegram",
+    "poll",
+    "release_next"
+  ]
+}

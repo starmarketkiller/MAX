@@ -1,0 +1,92 @@
+{
+  "workspace": "C:\\Users\\User\\ClaudeWork\\NEXUS_JARVIS_OPERATIONAL_01\\runtime\\operation-nexus-60-surface",
+  "attempt": "JARVIS-SURFACE-01",
+  "measured_at": "2026-12-10 23:49:48 Europe/Rome",
+  "base_oid": "eda4e29e7a6c5aa1fd009255ea09e8501c262fef",
+  "free_gb": 8.32,
+  "opened": {
+    "texts": [
+      "Jarvis",
+      "Conversazione jarvis-local",
+      "Identit\u00e0 owner",
+      "TASK_2EDE6C987F14",
+      "Risposta verificata: order_id=42",
+      "TASK_6BF8ED62F0AC",
+      "Risposta verificata: answer=323",
+      "TASK_7D5CB6E78AC6",
+      "Risposta verificata: answer=48",
+      "Conferma dell'Owner: non registrata"
+    ],
+    "capture": {
+      "hwnd": 2689036,
+      "pid": 27504,
+      "bbox": [
+        35,
+        69,
+        720,
+        620
+      ],
+      "png": "C:\\Users\\User\\ClaudeWork\\NEXUS_JARVIS_OPERATIONAL_01\\runtime\\operation-nexus-60-surface\\window-open.png",
+      "size": [
+        720,
+        620
+      ],
+      "clicked": false
+    },
+    "clicked": false
+  },
+  "reopened_same": true,
+  "counts_before": {
+    "NOTIFICATION_SENT": 3,
+    "RESULT_DELIVERED": 3,
+    "OWNER_READ_CONFIRMED": 0
+  },
+  "counts_after": {
+    "NOTIFICATION_SENT": 3,
+    "RESULT_DELIVERED": 3,
+    "OWNER_READ_CONFIRMED": 0
+  },
+  "question_status": "AMBIGUOUS",
+  "question_summary": "In questa conversazione ci sono 3 missioni. Non ne scelgo una.",
+  "owner_acknowledged": false,
+  "visualized": true,
+  "permanent_service": false,
+  "exactly_once": false,
+  "model_calls": 0,
+  "premium_calls": 0,
+  "research": {
+    "source": "C:\\Users\\User\\ClaudeWork\\NEXUS-RESEARCH\\NEXUS_REAL_LIFE_RESEARCH_CUMULATIVE_2026-12-10.md",
+    "source_sha256": "da4a5bfe87e308a2015ec22aca50cbee06d2d60b013c8acc36ef4055837277cf",
+    "prior_receipt": "C:\\Users\\User\\ClaudeWork\\NEXUS_JARVIS_OPERATIONAL_01\\max\\docs\\operation-nexus-60\\owner-presentation\\research_use.json",
+    "prior_receipt_sha256": "ef35e2fe1e100a3fe6072bd1367c786fd67b69d9e97bc6ab9d731ca3036ddeff",
+    "version_consulted": "V1.17-C",
+    "version_headings_present": [
+      "V1.17 \u2014 Research 02\u201306 reconciliation and causal intelligence, 2026-12-10",
+      "V1.17-A \u2014 AO05 evidence and continuous research/application proposal, 2026-12-10",
+      "V1.17-B \u2014 AO06 internal proactive delivery, 2026-12-10",
+      "V1.17-C \u2014 AO07 multimission projection and first research-use receipt, 2026-12-10"
+    ],
+    "protocols_are_certified": false,
+    "knowledge_applied": [
+      "V1.17-C: the previous projection was not a real window.",
+      "P17: another identity does not see the three results.",
+      "P23: the window lists the missions and does not turn a generic question into one choice.",
+      "P02 and P14: closing and reopening does not add a receipt.",
+      "F-RL-21: poll() and release_next stay as they are; the finding remains open."
+    ],
+    "decision": "Open the missing Jarvis window on the existing projection. Do not click the read confirmation.",
+    "not_used": [
+      "ResearchMemory",
+      "Vault",
+      "Control Center",
+      "Telegram",
+      "poll",
+      "release_next"
+    ]
+  },
+  "preserved": {
+    "remaining_after_stop": [],
+    "resumed_steps": 0,
+    "ram_violation_min_free_gb": 3.965
+  }
+}
