@@ -243,7 +243,10 @@ def run_missing() -> dict:
             "unloaded": unloaded["unloaded"],
             "resident_after": unloaded["resident_after"],
             "posthog_installed": result.get("posthog_installed"),
+            "response": text,
             "response_excerpt": text[:800],
+            "response_stored_chars": len(text),
+            "response_complete": True,
         }
         rows.append(row)
         _write(rows, stopped)
