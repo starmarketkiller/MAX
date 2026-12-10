@@ -27,6 +27,7 @@ from __future__ import annotations
 import hashlib
 import os
 import re
+import stat
 from pathlib import Path
 from typing import List, Optional
 
@@ -107,6 +108,24 @@ _EPI_RX = re.compile(r"^epistemic:\s*(\S+)", re.M)
 _VER_RX = re.compile(r"^version:\s*(\S+)", re.M)
 
 
+def _admit_identity(path: Path):
+    """Identita' della risorsa ammessa: (dispositivo, inode/file-index, dimensione) oppure None se non ammissibile.
+    Round M F03: la sola ammissione per PERCORSO non lega la risorsa che verra' aperta (sostituzione del file tra controllo e
+    apertura). `_read_admissible` confronta questa identita' con quella del descrittore effettivamente aperto."""
+    if not _admissible(path):
+        return None
+    try:
+        st = path.stat()
+    except OSError:
+        return None
+    return (st.st_dev, st.st_ino, st.st_size) if stat.S_ISREG(st.st_mode) else None
+
+
+def _open_binary(path: Path):
+    """Punto unico di apertura in lettura (separato per poter provare la sostituzione tra ammissione e apertura)."""
+    return path.open("rb")
+
+
 def _admissible(path: Path) -> bool:
     for base in (vault_root(), ROOT):
         try:
@@ -126,16 +145,25 @@ def _admissible(path: Path) -> bool:
 
 def _read_admissible(path: Path):
     """(testo, sha256 dei byte letti) oppure None se la fonte non e' ammissibile. Una sola lettura: hash e testo coincidono."""
-    if not _admissible(path):
+    admitted = _admit_identity(path)
+    if admitted is None:
         return None
     # F03 (VEGETA 24fbb850e7): il limite deve valere sulla LETTURA, non solo sul controllo di dimensione: un file cresciuto
     # tra stat e lettura non viene letto oltre MAX_NOTE_BYTES+1 byte (e, se supera il limite, e' rifiutato per intero).
+    # Round M: la risorsa AMMESSA deve coincidere con la risorsa APERTA (dispositivo e inode del descrittore), e il percorso non
+    # deve essere stato sostituito durante la lettura; altrimenti nessun byte viene restituito.
     try:
-        with path.open("rb") as fh:
+        with _open_binary(path) as fh:
+            opened = os.fstat(fh.fileno())
+            if (opened.st_dev, opened.st_ino) != admitted[:2] or not stat.S_ISREG(opened.st_mode):
+                return None
             data = fh.read(MAX_NOTE_BYTES + 1)
     except OSError:
         return None
     if len(data) > MAX_NOTE_BYTES:
+        return None
+    after = _admit_identity(path)
+    if after is None or after[:2] != admitted[:2]:
         return None
     return data.decode("utf-8", errors="ignore"), hashlib.sha256(data).hexdigest()
 

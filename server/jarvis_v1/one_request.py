@@ -100,13 +100,16 @@ class OneRequest:
             test_name: str, test_body: str, mission_id: str, next_task_id: str,
             runner=None, integrate_to: Path | None = None) -> dict:
         started = time.perf_counter()
-        workspace.mkdir(parents=True, exist_ok=True)
-        repo.mkdir(parents=True, exist_ok=True)
-        knowledge = _knowledge(str(ROOT / "knowledge" / "knowledge_index.md"), objective)
+        # Round M F03: l'AMMISSIONE precede qualunque I/O della missione. Una richiesta rifiutata non legge Knowledge/Vault e non
+        # crea directory (prima: mkdir x2 e lettura della conoscenza avvenivano comunque, poi veniva rifiutata). `state()` legge
+        # solo l'ambiente, nessun file.
         groq_state = GroqReviewAdapter.from_environment().state()
         if not _allowed(objective):
             return {"status": "REFUSED", "agent_calls": 0, "groq_state": groq_state,
                     "model_calls": 0, "extra_cost_eur": 0, "f2_closed": False}
+        workspace.mkdir(parents=True, exist_ok=True)
+        repo.mkdir(parents=True, exist_ok=True)
+        knowledge = _knowledge(str(ROOT / "knowledge" / "knowledge_index.md"), objective)
         package = seal({
             "objective": objective, "files_allowed": ["build_packet.py"],
             "files_forbidden": [".env", "holdout", "vault/"], "premium_allowed": False,
