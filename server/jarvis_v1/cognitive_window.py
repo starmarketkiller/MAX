@@ -8,6 +8,7 @@ from __future__ import annotations
 import ast
 import importlib.util
 import json
+from collections import Counter
 import os
 import re
 import shutil
@@ -382,6 +383,11 @@ def main() -> int:
         print(json.dumps({"stopped": why}))
         return 75
     os.environ["NEXUS_HEAVY_LEASE_PID"] = str(os.getpid())
+    if report.get("stopped"):
+        previous = report.setdefault("previous_stops", [])
+        if report["stopped"] not in previous:
+            previous.append(report["stopped"])
+        report["stopped"] = None
     try:
         frozen = json.loads(FROZEN.read_text(encoding="utf-8"))["cases"]
         stopped = run_rows(report, frozen, list(CONDITIONS))
@@ -398,7 +404,15 @@ def main() -> int:
             print(json.dumps({"stopped": stopped, "rows": len(report["rows"])}))
             return 75
         report["harness"] = run_harness(report)
+        report["cumulative"] = cumulative_view(report)
         save_checkpoint(report)
+        if not report["harness"].get("complete"):
+            report["stopped"] = "harness incomplete"
+            print(json.dumps({
+                "stopped": report["stopped"], "rows": len(report["rows"]),
+                "harness": report["harness"].get("slots"),
+            }))
+            return 75
     finally:
         report["released_models"] = heavy.release_resident_models()
         heavy.release()
@@ -409,75 +423,207 @@ def main() -> int:
     return 0
 
 
-def run_harness(report: dict) -> dict:
-    """One broken function, then the existing Aider commands at two map budgets."""
-    if report.get("harness", {}).get("complete"):
-        return report["harness"]
+HARNESS_ROOT = Path(r"C:\Users\User\ClaudeWork\NEXUS_JARVIS_OPERATIONAL_01\runtime\cognitive-repo")
+HARNESS_SLOTS = (("nexus-aider", "0"), ("nexus-aider", "512"), ("opencode", None))
+BROKEN_CLAMP = "def clamp(value, low, high):\n    return value\n"
+CLAMP_MESSAGE = (
+    "Change clamp so a value below low returns low, a value above high returns high, "
+    "and any other value is returned unchanged."
+)
+TERMINAL_HARNESS = {"PASS", "FAIL"}
+
+
+def harness_row_status(row: dict) -> str:
+    """Exit code 0 is not success. A row with executed false is never complete."""
+    if not row.get("executed"):
+        return "BLOCKED" if row.get("reason") else "NOT_EXECUTED"
+    if row.get("exit") == 0 and row.get("source_changed") is True and row.get("functional") == "PASS":
+        return "PASS"
+    return "FAIL"
+
+
+def _slot_key(row: dict):
+    if row.get("harness") == "nexus-aider":
+        return ("nexus-aider", str(row.get("map_tokens")))
+    if row.get("harness") == "opencode":
+        return ("opencode", None)
+    return None
+
+
+def harness_progress(runs: list) -> dict:
+    """Latest row wins. PASS and FAIL are terminal. BLOCKED and NOT_EXECUTED stay pending."""
+    latest = {}
+    for row in runs:
+        key = _slot_key(row)
+        if key is not None:
+            latest[key] = row
+    slots = {}
+    pending = []
+    for key in HARNESS_SLOTS:
+        row = latest.get(key)
+        status = "NOT_EXECUTED" if row is None else harness_row_status(row)
+        label = key[0] if key[1] is None else f"{key[0]}:{key[1]}"
+        slots[label] = status
+        if status not in TERMINAL_HARNESS:
+            pending.append(key)
+    return {"complete": not pending, "slots": slots, "pending": pending}
+
+
+def _launch(command: list, cwd: Path):
+    return subprocess.run(command, cwd=cwd, capture_output=True, text=True, timeout=300)
+
+
+def _prepare_repo(root: Path) -> Path:
+    """A locked leftover repo must not turn an unexecuted slot into a permanent block."""
+    last = None
+    for candidate in (root, root.with_name(root.name + "-run")):
+        for _attempt in range(3):
+            try:
+                if candidate.exists():
+                    shutil.rmtree(candidate)
+                candidate.mkdir(parents=True)
+                (candidate / "clamp.py").write_text(BROKEN_CLAMP, encoding="utf-8")
+                subprocess.run(["git", "init"], cwd=candidate, check=True, capture_output=True)
+                subprocess.run(["git", "add", "clamp.py"], cwd=candidate, check=True, capture_output=True)
+                subprocess.run(["git", "-c", "user.email=nexus@local", "-c", "user.name=NEXUS",
+                                "commit", "-m", "broken clamp"], cwd=candidate, check=True, capture_output=True)
+                return candidate
+            except OSError as exc:
+                last = exc
+                time.sleep(0.4)
+    raise last
+
+
+def _resource_block(heavy_now, free) -> str | None:
+    if heavy_now:
+        return heavy_now
+    if free is None or free < NEED_GB:
+        return f"available {free} GB is below {NEED_GB} GB"
+    return None
+
+
+def _append_launch(runs: list, row: dict, completed, broken: str, source: str, functional: str, started: float) -> None:
+    output = ((getattr(completed, "stdout", None) or "") + "\n" + (getattr(completed, "stderr", None) or ""))[-800:]
+    row.update({
+        "exit": completed.returncode,
+        "output_tail": output,
+        "functional": functional,
+        "wall_seconds": round(time.time() - started, 2),
+        "source_changed": source != broken,
+        "executed": True,
+    })
+    row["status"] = harness_row_status(row)
+    runs.append(row)
+
+
+def run_harness(report: dict, *, root: Path | None = None, launch=None, free_gb=None, heavy=None, save=None) -> dict:
+    """Retry only slots that are not already PASS or FAIL. The stored complete flag is ignored."""
     from jarvis_v1.local_harness import OPENCODE, aider_command
-    root = Path(r"C:\Users\User\ClaudeWork\NEXUS_JARVIS_OPERATIONAL_01\runtime\cognitive-repo")
-    if root.exists():
-        shutil.rmtree(root)
-    root.mkdir()
-    broken = "def clamp(value, low, high):\n    return value\n"
-    (root / "clamp.py").write_text(broken, encoding="utf-8")
-    subprocess.run(["git", "init"], cwd=root, check=True, capture_output=True)
-    subprocess.run(["git", "add", "clamp.py"], cwd=root, check=True, capture_output=True)
-    subprocess.run(["git", "-c", "user.email=nexus@local", "-c", "user.name=NEXUS",
-                    "commit", "-m", "broken clamp"], cwd=root, check=True, capture_output=True)
-    message = "Change clamp so a value below low returns low, a value above high returns high, and any other value is returned unchanged."
     from jarvis_v1.isolated_candidate import run_function
     runs = list(report.get("harness", {}).get("runs") or [])
+    progress = harness_progress(runs)
+    if progress["complete"]:
+        return {"complete": True, "runs": runs, "slots": progress["slots"]}
+    root = Path(root) if root is not None else HARNESS_ROOT
+    launch = launch or _launch
+    free_gb = free_gb or available_gb
+    heavy = heavy or claude_heavy
+    save = save or save_checkpoint
+    try:
+        root = _prepare_repo(root)
+    except OSError as exc:
+        key = progress["pending"][0]
+        runs.append({
+            "harness": key[0], "map_tokens": key[1], "executed": False,
+            "reason": f"repo reset failed: {exc.__class__.__name__}", "status": "BLOCKED",
+        })
+        again = harness_progress(runs)
+        return {"complete": False, "runs": runs, "slots": again["slots"]}
     report["harness"] = {"complete": False, "runs": runs}
-    done_budgets = {row.get("map_tokens") for row in runs if row.get("harness") == "nexus-aider" and row.get("executed")}
+
+    def blocked(slot_row: dict) -> bool:
+        reason = _resource_block(heavy(), free_gb())
+        if not reason:
+            return False
+        slot_row.update({"executed": False, "reason": reason, "status": "BLOCKED"})
+        runs.append(slot_row)
+        save(report)
+        return True
+
     for budget in ("0", "512"):
-        if budget in done_budgets:
+        if ("nexus-aider", budget) not in harness_progress(runs)["pending"]:
             continue
-        heavy_now = claude_heavy()
-        free = available_gb()
-        if heavy_now or free is None or free < NEED_GB:
-            runs.append({"harness": "nexus-aider", "map_tokens": budget, "executed": False,
-                         "reason": heavy_now or f"available {free} GB is below {NEED_GB} GB"})
-            save_checkpoint(report)
+        if blocked({"harness": "nexus-aider", "map_tokens": budget}):
             break
-        (root / "clamp.py").write_text(broken, encoding="utf-8")
-        command = aider_command(message, map_tokens=budget)
+        (root / "clamp.py").write_text(BROKEN_CLAMP, encoding="utf-8")
+        command = aider_command(CLAMP_MESSAGE, map_tokens=budget)
         started = time.time()
         try:
-            completed = subprocess.run(command, cwd=root, capture_output=True, text=True, timeout=300)
-            code, error = completed.returncode, (completed.stderr or "")[-500:]
+            completed = launch(command, root)
         except subprocess.TimeoutExpired:
-            code, error = None, "TIMEOUT"
+            completed = subprocess.CompletedProcess(command, None, stdout="", stderr="TIMEOUT")
         source = (root / "clamp.py").read_text(encoding="utf-8")
         functional = run_function(source, [((0, 1, 10), 1), ((5, 1, 10), 5), ((20, 1, 10), 10)], timeout_s=3)
-        runs.append({"harness": "nexus-aider", "map_tokens": budget, "exit": code, "error": error,
-                     "functional": functional, "wall_seconds": round(time.time() - started, 2),
-                     "source_changed": source != broken, "executed": True})
-        save_checkpoint(report)
-    opencode_done = any(row.get("harness") == "opencode" and row.get("executed") for row in runs)
-    if opencode_done:
-        pass
-    elif OPENCODE.exists() and not claude_heavy() and (available_gb() or 0) >= NEED_GB:
-        (root / "clamp.py").write_text(broken, encoding="utf-8")
-        started = time.time()
-        command = [str(OPENCODE), "run", "--pure", "--model", "ollama/ministral-3:3b",
-                   "--dir", str(root), message]
-        try:
-            completed = subprocess.run(command, cwd=root, capture_output=True, text=True, timeout=300)
-            code, error = completed.returncode, (completed.stderr or completed.stdout or "")[-500:]
-        except subprocess.TimeoutExpired:
-            code, error = None, "TIMEOUT"
-        source = (root / "clamp.py").read_text(encoding="utf-8")
-        functional = run_function(source, [((0, 1, 10), 1), ((5, 1, 10), 5), ((20, 1, 10), 10)], timeout_s=3)
-        runs.append({"harness": "opencode", "model": "ollama/ministral-3:3b", "exit": code,
-                     "error": error, "functional": functional, "executed": True,
-                     "wall_seconds": round(time.time() - started, 2), "source_changed": source != broken})
-    else:
-        runs.append({"harness": "opencode", "present": OPENCODE.exists(), "executed": False})
+        _append_launch(runs, {"harness": "nexus-aider", "map_tokens": budget}, completed, BROKEN_CLAMP, source, functional, started)
+        save(report)
+    if ("opencode", None) in harness_progress(runs)["pending"]:
+        if not blocked({"harness": "opencode", "present": OPENCODE.exists()}):
+            if not OPENCODE.exists():
+                runs.append({"harness": "opencode", "present": False, "executed": False,
+                             "reason": "opencode binary absent", "status": "BLOCKED"})
+            else:
+                (root / "clamp.py").write_text(BROKEN_CLAMP, encoding="utf-8")
+                command = [str(OPENCODE), "run", "--pure", "--model", "ollama/ministral-3:3b",
+                           "--dir", str(root), CLAMP_MESSAGE]
+                started = time.time()
+                try:
+                    completed = launch(command, root)
+                except subprocess.TimeoutExpired:
+                    completed = subprocess.CompletedProcess(command, None, stdout="", stderr="TIMEOUT")
+                source = (root / "clamp.py").read_text(encoding="utf-8")
+                functional = run_function(source, [((0, 1, 10), 1), ((5, 1, 10), 5), ((20, 1, 10), 10)], timeout_s=3)
+                _append_launch(
+                    runs,
+                    {"harness": "opencode", "model": "ollama/ministral-3:3b", "present": True},
+                    completed, BROKEN_CLAMP, source, functional, started,
+                )
+            save(report)
     shutil.rmtree(root, ignore_errors=True)
-    complete = all(any(row.get("harness") == "nexus-aider" and row.get("map_tokens") == budget and row.get("executed")
-                       for row in runs) for budget in ("0", "512"))
-    complete = complete and any(row.get("harness") == "opencode" and "executed" in row for row in runs)
-    return {"complete": complete, "runs": runs}
+    again = harness_progress(runs)
+    return {"complete": again["complete"], "runs": runs, "slots": again["slots"]}
+
+
+def cumulative_view(report: dict) -> dict:
+    """Facts already in the checkpoint. B is the best frozen score, not a general result."""
+    rows = report.get("rows") or []
+
+    def pack(group: list) -> dict:
+        mins = [row["min_available_gb"] for row in group if isinstance(row.get("min_available_gb"), (int, float))]
+        return {
+            "n": len(group),
+            "verdicts": dict(Counter(row.get("verdict") for row in group)),
+            "min_available_gb": min(mins) if mins else None,
+            "prompt_eval_count": sum(row.get("prompt_eval_count") or 0 for row in group),
+            "eval_count": sum(row.get("eval_count") or 0 for row in group),
+            "wall_seconds": round(sum(row.get("wall_seconds") or 0 for row in group), 2),
+        }
+
+    frozen = [row for row in rows if str(row.get("case_id", "")).startswith("T-NEW")]
+    transfer = [row for row in rows if str(row.get("case_id", "")).startswith("X-")]
+    scores = report.get("frozen_pass_counts") or {}
+    winner = report.get("winner")
+    transfer_pass = [row["case_id"] for row in transfer if row.get("condition") == winner and row.get("verdict") == "PASS"]
+    return {
+        "frozen": pack(frozen),
+        "transfer": pack(transfer),
+        "frozen_pass_counts": scores,
+        "winner_on_frozen_cases": winner,
+        "generalizes": False,
+        "transfer_pass_on_winner": transfer_pass,
+        "harness": harness_progress(report.get("harness", {}).get("runs") or []),
+        "premium_calls": 0,
+        "model": MODEL,
+    }
 
 
 if __name__ == "__main__":

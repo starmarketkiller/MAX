@@ -513,10 +513,10 @@
       "selection": null
     }
   ],
-  "stopped": "available 6.444 GB is below 6.95 GB",
+  "stopped": null,
   "model_calls": 32,
   "window_check": {
-    "free_gb": 8.513,
+    "free_gb": 8.918,
     "claude": null,
     "need_gb": 6.95
   },
@@ -576,8 +576,115 @@
         "harness": "opencode",
         "present": true,
         "executed": false
+      },
+      {
+        "harness": "opencode",
+        "map_tokens": null,
+        "executed": false,
+        "reason": "repo reset failed: PermissionError",
+        "status": "BLOCKED"
+      },
+      {
+        "harness": "opencode",
+        "model": "ollama/ministral-3:3b",
+        "present": true,
+        "exit": 1,
+        "output_tail": "\n\u001b[91m\u001b[1mError: \u001b[0m{\n  \"name\": \"UnknownError\",\n  \"data\": {\n    \"message\": \"Unexpected server error. Check server logs for details.\",\n    \"ref\": \"err_1a03fa9e\"\n  }\n}\n",
+        "functional": "PARTIAL",
+        "wall_seconds": 12.23,
+        "source_changed": false,
+        "executed": true,
+        "status": "FAIL"
       }
-    ]
+    ],
+    "slots": {
+      "nexus-aider:0": "FAIL",
+      "nexus-aider:512": "FAIL",
+      "opencode": "FAIL"
+    }
   },
-  "released_models": []
+  "released_models": [],
+  "previous_stops": [
+    "available 6.444 GB is below 6.95 GB",
+    "harness incomplete"
+  ],
+  "cumulative": {
+    "frozen": {
+      "n": 24,
+      "verdicts": {
+        "PASS": 12,
+        "FAIL": 8,
+        "FUNCTIONAL_FAIL": 2,
+        "PARTIAL": 2
+      },
+      "min_available_gb": 5.262,
+      "prompt_eval_count": 14676,
+      "eval_count": 1842,
+      "wall_seconds": 1462.42
+    },
+    "transfer": {
+      "n": 8,
+      "verdicts": {
+        "PASS": 2,
+        "FAIL": 6
+      },
+      "min_available_gb": 5.475,
+      "prompt_eval_count": 5308,
+      "eval_count": 754,
+      "wall_seconds": 573.98
+    },
+    "frozen_pass_counts": {
+      "A": 2,
+      "B": 4,
+      "C": 3,
+      "D": 0,
+      "E": 2,
+      "F": 1
+    },
+    "winner_on_frozen_cases": "B",
+    "generalizes": false,
+    "transfer_pass_on_winner": [
+      "X-01"
+    ],
+    "harness": {
+      "complete": true,
+      "slots": {
+        "nexus-aider:0": "FAIL",
+        "nexus-aider:512": "FAIL",
+        "opencode": "FAIL"
+      },
+      "pending": []
+    },
+    "premium_calls": 0,
+    "model": "ministral-3:3b",
+    "aider": {
+      "status": "FAIL",
+      "exit": 0,
+      "source_changed": false,
+      "functional": "PARTIAL",
+      "map_tokens": [
+        "0",
+        "512"
+      ],
+      "wall_seconds": [
+        92.08,
+        142.68
+      ],
+      "operational_success": false,
+      "cause": "Exit 0 left clamp.py unchanged. aider_command does not pass a file. RADAR_07 passed --file."
+    },
+    "opencode": {
+      "status": "FAIL",
+      "executed": true,
+      "exit": 1,
+      "source_changed": false,
+      "functional": "PARTIAL",
+      "wall_seconds": 12.23,
+      "tokens": 0,
+      "error": "ProviderModelNotFoundError: Model not found: ollama/ministral-3:3b",
+      "second_run_ref": "err_610ae857",
+      "catalog": "12 models, all opencode/*, no local ollama provider",
+      "cloud_not_called": true
+    }
+  }
 }
