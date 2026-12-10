@@ -15,6 +15,8 @@ Non sostituisce i gate specifici dei modelli (resource_plan: floor + dimensione 
 from __future__ import annotations
 
 import ctypes
+import hashlib
+import hmac
 import json
 import os
 import tempfile
@@ -22,6 +24,7 @@ import time
 from pathlib import Path
 
 HOLDER_ENV = "NEXUS_HEAVY_LEASE_PID"
+TOKEN_ENV = "NEXUS_HEAVY_LEASE_TOKEN"   # F07: il titolare presenta anche il token (nel lock c'e' solo il suo SHA-256)
 MAX_LEASE_AGE_SECONDS = 12 * 3600   # un pid riusato non blocca per sempre; oltre e' STALE
 
 
@@ -47,6 +50,50 @@ def _pid_alive(pid: int) -> bool:
     return bool(ok) and code.value == 259
 
 
+def _pid_ctime(pid: int):
+    """Istante di creazione del processo (identita' stabile insieme al PID: un PID riusato ha un'altra creazione).
+    None se non leggibile. Windows: FILETIME 64 bit; Linux: starttime da /proc."""
+    if pid <= 0:
+        return None
+    if os.name == "nt":
+        from ctypes import wintypes
+        k = ctypes.WinDLL("kernel32", use_last_error=True)
+        k.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+        k.OpenProcess.restype = wintypes.HANDLE
+        k.GetProcessTimes.argtypes = [wintypes.HANDLE] + [ctypes.POINTER(wintypes.FILETIME)] * 4
+        k.GetProcessTimes.restype = wintypes.BOOL
+        k.CloseHandle.argtypes = [wintypes.HANDLE]
+        handle = k.OpenProcess(0x1000, False, pid)
+        if not handle:
+            return None
+        created, exited, kernel, user = (wintypes.FILETIME() for _ in range(4))
+        ok = k.GetProcessTimes(handle, ctypes.byref(created), ctypes.byref(exited), ctypes.byref(kernel), ctypes.byref(user))
+        k.CloseHandle(handle)
+        return ((created.dwHighDateTime << 32) | created.dwLowDateTime) if ok else None
+    try:
+        with open("/proc/%d/stat" % pid, encoding="utf-8") as fh:
+            return int(fh.read().rsplit(")", 1)[1].split()[19])
+    except (OSError, ValueError, IndexError):
+        return None
+
+
+def _is_int(value) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
+def _owner_alive(held: dict):
+    """(vivo, motivo). Il titolare e' vivo solo se il PID esiste E, quando registrata, la creazione coincide."""
+    pid = int(held.get("pid", 0))
+    if not _pid_alive(pid):
+        return False, None
+    recorded = held.get("pid_ctime")
+    if _is_int(recorded):
+        actual = _pid_ctime(pid)
+        if actual is not None and actual != recorded:
+            return False, "PID_REUSED_CREATION_TIME_MISMATCH"
+    return True, None
+
+
 def lease_state(path: Path | None = None, now: float | None = None) -> dict:
     p = Path(path) if path else lease_path()
     if not p.exists():
@@ -54,13 +101,19 @@ def lease_state(path: Path | None = None, now: float | None = None) -> dict:
     try:
         held = json.loads(p.read_text(encoding="utf-8"))
         pid = int(held.get("pid", 0))
-    except (OSError, ValueError, TypeError):
+        t = now if now is not None else time.time()
+        # F07: la scadenza parte dall'istante di avvio REGISTRATO nel lock, non dall'mtime (alterabile da chiunque tocchi il file).
+        # Per i lock legacy senza started_epoch si ricade sull'mtime.
+        started = held.get("started_epoch")
+        age = t - started if _is_int(started) else t - p.stat().st_mtime
+    except (OSError, ValueError, TypeError, AttributeError):
         return {"state": "UNREADABLE"}
-    age = (now if now is not None else time.time()) - p.stat().st_mtime
-    info = {"pid": pid, "owner": held.get("owner"), "started": held.get("started"), "age_seconds": int(age)}
-    if _pid_alive(pid) and age <= MAX_LEASE_AGE_SECONDS:
+    info = {"pid": pid, "owner": held.get("owner"), "started": held.get("started"), "age_seconds": int(age),
+            "token_sha256": held.get("token_sha256")}
+    alive, reason = _owner_alive(held)
+    if alive and age <= MAX_LEASE_AGE_SECONDS:
         return {"state": "ACTIVE", **info}
-    return {"state": "STALE", **info}
+    return {"state": "STALE", **info, **({"reason": reason} if reason else {})}
 
 
 def model_load_allowed(path: Path | None = None) -> tuple[bool, str]:
@@ -76,5 +129,10 @@ def model_load_allowed(path: Path | None = None) -> tuple[bool, str]:
     if state["state"] == "UNREADABLE":
         return False, "LEASE_UNREADABLE_FAIL_CLOSED"
     if os.environ.get(HOLDER_ENV, "") == str(state["pid"]):
-        return True, "LEASE_HOLDER"
+        expected = state.get("token_sha256")
+        if not expected:
+            return True, "LEASE_HOLDER"           # lock legacy senza token: solo PID (compatibilita')
+        presented = os.environ.get(TOKEN_ENV, "")
+        if presented and hmac.compare_digest(hashlib.sha256(presented.encode("utf-8")).hexdigest(), str(expected)):
+            return True, "LEASE_HOLDER"
     return False, "RESOURCE_LEASED_BY_HEAVY_MISSION_PID_%s" % state["pid"]

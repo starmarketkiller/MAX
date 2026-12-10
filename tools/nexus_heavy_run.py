@@ -16,8 +16,10 @@ Exit codes: 0 ok / child code, 75 busy or memory insufficient (retry later), 78 
 from __future__ import annotations
 
 import ctypes
+import hashlib
 import json
 import os
+import secrets
 import subprocess
 import sys
 import tempfile
@@ -27,6 +29,7 @@ from pathlib import Path
 MIN_AVAILABLE_MIB = 1500
 MAX_COMMIT_PERCENT = 92.0
 LOCK_PATH = Path(os.environ.get("NEXUS_HEAVY_LOCK", Path(tempfile.gettempdir()) / "nexus_heavy_run.lock"))
+LEASE_TOKEN = None   # F07: token del lease di QUESTO processo (nel lock si scrive solo lo SHA-256); passato al figlio via env
 
 
 class _MemStatus(ctypes.Structure):
@@ -74,20 +77,99 @@ def _pid_alive(pid: int) -> bool:
     return bool(ok) and code.value == 259  # STILL_ACTIVE
 
 
-def acquire(owner: str) -> tuple[bool, str]:
-    """Atomic create. An existing lock with a live owner blocks; a dead owner is reported and NOT taken over automatically."""
+def _pid_ctime(pid: int):
+    """Istante di creazione del processo (identita' stabile insieme al PID: un PID riusato ha un'altra creazione).
+    None se non leggibile. Windows: FILETIME 64 bit; Linux: starttime da /proc."""
+    if pid <= 0:
+        return None
+    if os.name == "nt":
+        from ctypes import wintypes
+        k = ctypes.WinDLL("kernel32", use_last_error=True)
+        k.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+        k.OpenProcess.restype = wintypes.HANDLE
+        k.GetProcessTimes.argtypes = [wintypes.HANDLE] + [ctypes.POINTER(wintypes.FILETIME)] * 4
+        k.GetProcessTimes.restype = wintypes.BOOL
+        k.CloseHandle.argtypes = [wintypes.HANDLE]
+        handle = k.OpenProcess(0x1000, False, pid)
+        if not handle:
+            return None
+        created, exited, kernel, user = (wintypes.FILETIME() for _ in range(4))
+        ok = k.GetProcessTimes(handle, ctypes.byref(created), ctypes.byref(exited), ctypes.byref(kernel), ctypes.byref(user))
+        k.CloseHandle(handle)
+        return ((created.dwHighDateTime << 32) | created.dwLowDateTime) if ok else None
     try:
-        fd = os.open(LOCK_PATH, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
-    except FileExistsError:
+        with open("/proc/%d/stat" % pid, encoding="utf-8") as fh:
+            return int(fh.read().rsplit(")", 1)[1].split()[19])
+    except (OSError, ValueError, IndexError):
+        return None
+
+
+def _is_int(value) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
+def _owner_alive(held: dict):
+    """(vivo, motivo). Il titolare e' vivo solo se il PID esiste E, quando registrata, la creazione coincide."""
+    pid = int(held.get("pid", 0))
+    if not _pid_alive(pid):
+        return False, None
+    recorded = held.get("pid_ctime")
+    if _is_int(recorded):
+        actual = _pid_ctime(pid)
+        if actual is not None and actual != recorded:
+            return False, "PID_REUSED_CREATION_TIME_MISMATCH"
+    return True, None
+
+
+def _held_status(held: dict) -> str:
+    alive, reason = _owner_alive(held)
+    if alive:
+        return "BUSY_OWNER_%s_PID_%s" % (held.get("owner"), held.get("pid"))
+    return "STALE_LOCK_OWNER_GONE_PID_%s%s_REMOVE_MANUALLY_AFTER_CHECKING" % (held.get("pid"), "_" + reason if reason else "")
+
+
+def _busy_reason():
+    """None se nessun lock; altrimenti il motivo per cui il lease non e' libero (vivo, orfano o illeggibile)."""
+    if not LOCK_PATH.exists():
+        return None
+    try:
+        held = json.loads(LOCK_PATH.read_text(encoding="utf-8"))
+        return _held_status(held)
+    except (OSError, ValueError, TypeError, AttributeError):
+        return "LOCK_UNREADABLE"
+
+
+def acquire(owner: str) -> tuple[bool, str]:
+    """Creazione ATOMICA con contenuto completo: il lock e' scritto in un file temporaneo e pubblicato con un hard link
+    (fallisce se esiste gia'), quindi nessun lettore vede mai un lock vuoto o parziale, e una morte a meta' acquisizione non
+    lascia un lock illeggibile. Un lock con titolare vivo blocca; un titolare morto e' riportato e NON rilevato in automatico."""
+    global LEASE_TOKEN
+    token = secrets.token_hex(16)
+    body = {"version": 2, "pid": os.getpid(), "pid_ctime": _pid_ctime(os.getpid()), "owner": owner,
+            "started": time.strftime("%Y-%m-%dT%H:%M:%S"), "started_epoch": int(time.time()),
+            "token_sha256": hashlib.sha256(token.encode("utf-8")).hexdigest()}
+    tmp = LOCK_PATH.with_name("%s.%d.%s.tmp" % (LOCK_PATH.name, os.getpid(), secrets.token_hex(4)))
+    try:
+        with open(tmp, "w", encoding="utf-8") as handle:
+            json.dump(body, handle)
+            handle.flush()
+            os.fsync(handle.fileno())
         try:
-            held = json.loads(LOCK_PATH.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            return False, "LOCK_UNREADABLE"
-        if _pid_alive(int(held.get("pid", 0))):
-            return False, "BUSY_OWNER_%s_PID_%s" % (held.get("owner"), held.get("pid"))
-        return False, "STALE_LOCK_OWNER_GONE_PID_%s_REMOVE_MANUALLY_AFTER_CHECKING" % held.get("pid")
-    with os.fdopen(fd, "w", encoding="utf-8") as handle:
-        json.dump({"pid": os.getpid(), "owner": owner, "started": time.strftime("%Y-%m-%dT%H:%M:%S")}, handle)
+            os.link(tmp, LOCK_PATH)
+        except FileExistsError:
+            try:
+                held = json.loads(LOCK_PATH.read_text(encoding="utf-8"))
+                return False, _held_status(held)
+            except (OSError, ValueError, TypeError, AttributeError):
+                return False, "LOCK_UNREADABLE"
+        except OSError as exc:      # filesystem senza hard link: fail-closed, non si degrada a una creazione non atomica
+            return False, "LOCK_ATOMIC_CREATE_UNAVAILABLE_%s" % type(exc).__name__
+    finally:
+        try:
+            tmp.unlink()
+        except OSError:
+            pass
+    LEASE_TOKEN = token
     return True, "ACQUIRED"
 
 
@@ -115,9 +197,23 @@ def release_resident_models() -> list[dict]:
 def release() -> None:
     try:
         held = json.loads(LOCK_PATH.read_text(encoding="utf-8"))
-        if int(held.get("pid", -1)) == os.getpid():
-            LOCK_PATH.unlink()
-    except (OSError, ValueError):
+        if int(held.get("pid", -1)) != os.getpid():
+            return
+        recorded = held.get("pid_ctime")
+        if _is_int(recorded) and _pid_ctime(os.getpid()) not in (None, recorded):
+            return                                   # stesso PID ma un altro processo: non e' il nostro lock
+        digest = held.get("token_sha256")
+        if digest is not None and not (LEASE_TOKEN and hashlib.sha256(LEASE_TOKEN.encode("utf-8")).hexdigest() == digest):
+            return                                   # lock di un altro titolare (token diverso)
+        for _ in range(40):                          # Windows: un lettore concorrente puo' tenere il file aperto per un attimo
+            try:
+                LOCK_PATH.unlink()
+                break
+            except FileNotFoundError:
+                break
+            except PermissionError:
+                time.sleep(0.05)
+    except (OSError, ValueError, TypeError, AttributeError):
         pass
 
 
@@ -138,26 +234,40 @@ def main(argv: list[str]) -> int:
             print("usage: nexus_heavy_run.py [--wait S] [--check] -- command...", file=sys.stderr)
             return 2
     command = args[1:] if args and args[0] == "--" else []
+    if not command and not check:
+        print("usage: nexus_heavy_run.py [--wait S] [--check] -- command...", file=sys.stderr)
+        return 2
     deadline = time.time() + wait
     while True:
         snapshot = measure()
         ok, why = admission(snapshot)
         if ok and check:
-            print(json.dumps({"admitted": True, "snapshot": snapshot}))
-            return 0
-        if ok:
+            busy = _busy_reason()          # F07: "admitted" solo se il lease e' davvero libero
+            if busy is None:
+                print(json.dumps({"admitted": True, "snapshot": snapshot}))
+                return 0
+            why = busy
+        elif ok:
             got, lock_why = acquire(" ".join(command)[:80])
             if got:
-                break
-            why = lock_why
+                # F07: la memoria puo' essere cambiata tra la misura e l'acquisizione: rimisurare con il lease in mano.
+                snapshot = measure()
+                ok2, why2 = admission(snapshot)
+                if ok2:
+                    break
+                release()
+                why = "RECHECK_AFTER_ACQUIRE_" + why2
+            else:
+                why = lock_why
         if time.time() >= deadline:
             print(json.dumps({"admitted": False, "reason": why, "snapshot": snapshot}))
-            return 78 if why == "UNKNOWN_MEASUREMENT" else 75
+            return 78 if "UNKNOWN_MEASUREMENT" in why else 75
         time.sleep(10)
     try:
         if release_models:
             print(json.dumps({"released_models": release_resident_models()}))
-        return subprocess.run(command, env={**os.environ, "NEXUS_HEAVY_LEASE_PID": str(os.getpid())}).returncode
+        return subprocess.run(command, env={**os.environ, "NEXUS_HEAVY_LEASE_PID": str(os.getpid()),
+                                            "NEXUS_HEAVY_LEASE_TOKEN": LEASE_TOKEN or ""}).returncode
     finally:
         release()
 
