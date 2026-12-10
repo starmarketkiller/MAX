@@ -1,0 +1,172 @@
+{
+  "workspace": "C:\\Users\\User\\ClaudeWork\\NEXUS_JARVIS_OPERATIONAL_01\\runtime\\operation-nexus-60-delivery",
+  "attempt": "JARVIS-DELIVERY-01",
+  "measured_at": "2026-12-10 23:27:28 Europe/Rome",
+  "base_oid": "23455944b667df2da0ded8cc1be531de869fd4c5",
+  "source_queue_sha256": "0c7b9c43ff60140c7fa388440e2c69cdc86e607d5346e3db1b307c54f20c9f7f",
+  "source_ledger_sha256": "55275255d6c253bf906c21ad8780d056b556aaff5be6aebabca4f5548a69065e",
+  "single": {
+    "task_ids": [
+      "TASK_6BF8ED62F0AC"
+    ],
+    "first": {
+      "notices": [
+        {
+          "task_id": "TASK_6BF8ED62F0AC",
+          "eligible": true,
+          "conversation_id": "jarvis-local",
+          "user_id": "owner",
+          "summary": "Risposta verificata: answer=323",
+          "state": "COMPLETED",
+          "verifier_passed": true,
+          "task_completed_on_ledger": true,
+          "owner_acknowledged": false,
+          "persisted": true,
+          "generated": true,
+          "notification_sent": 1,
+          "reason": "DELIVERED",
+          "delivered": true,
+          "result_delivered": 1
+        }
+      ],
+      "owner_acknowledged": false,
+      "exactly_once": false,
+      "model_calls": 0
+    },
+    "notice": {
+      "status": "DELIVERED",
+      "reason": "DELIVERED",
+      "summary": "Risposta verificata: answer=323",
+      "task_id": "TASK_6BF8ED62F0AC",
+      "owner_acknowledged": false,
+      "model_calls": 0
+    },
+    "restarted": {
+      "status": "DELIVERED",
+      "reason": "DELIVERED",
+      "summary": "Risposta verificata: answer=323",
+      "task_id": "TASK_6BF8ED62F0AC",
+      "owner_acknowledged": false,
+      "model_calls": 0
+    },
+    "counts_before_replay": {
+      "NOTIFICATION_SENT": 1,
+      "RESULT_DELIVERED": 1
+    },
+    "counts_after_replay": {
+      "NOTIFICATION_SENT": 1,
+      "RESULT_DELIVERED": 1
+    },
+    "outsider": {
+      "status": "RESULT_UNAVAILABLE",
+      "reason": "IDENTITY",
+      "owner_acknowledged": false,
+      "model_calls": 0
+    },
+    "last_result": "Risposta verificata: answer=323"
+  },
+  "ambiguous": {
+    "task_ids": [
+      "TASK_2EDE6C987F14",
+      "TASK_6BF8ED62F0AC",
+      "TASK_7D5CB6E78AC6"
+    ],
+    "first": {
+      "notices": [
+        {
+          "task_id": "TASK_7D5CB6E78AC6",
+          "eligible": true,
+          "conversation_id": "jarvis-local",
+          "user_id": "owner",
+          "summary": "Risposta verificata: answer=48",
+          "state": "COMPLETED",
+          "verifier_passed": true,
+          "task_completed_on_ledger": true,
+          "owner_acknowledged": false,
+          "persisted": true,
+          "generated": true,
+          "notification_sent": 1,
+          "reason": "AMBIGUOUS",
+          "delivered": false
+        },
+        {
+          "task_id": "TASK_6BF8ED62F0AC",
+          "eligible": true,
+          "conversation_id": "jarvis-local",
+          "user_id": "owner",
+          "summary": "Risposta verificata: answer=323",
+          "state": "COMPLETED",
+          "verifier_passed": true,
+          "task_completed_on_ledger": true,
+          "owner_acknowledged": false,
+          "persisted": true,
+          "generated": true,
+          "notification_sent": 1,
+          "reason": "AMBIGUOUS",
+          "delivered": false
+        },
+        {
+          "task_id": "TASK_2EDE6C987F14",
+          "eligible": true,
+          "conversation_id": "jarvis-local",
+          "user_id": "owner",
+          "summary": "Risposta verificata: order_id=42",
+          "state": "COMPLETED",
+          "verifier_passed": true,
+          "task_completed_on_ledger": true,
+          "owner_acknowledged": false,
+          "persisted": true,
+          "generated": true,
+          "notification_sent": 1,
+          "reason": "AMBIGUOUS",
+          "delivered": false
+        }
+      ],
+      "owner_acknowledged": false,
+      "exactly_once": false,
+      "model_calls": 0
+    },
+    "notice": {
+      "status": "AMBIGUOUS",
+      "reason": "AMBIGUOUS",
+      "mission_count": 3,
+      "summary": "In questa conversazione ci sono 3 missioni verificate. Non ne consegno una.",
+      "owner_acknowledged": false,
+      "model_calls": 0
+    },
+    "restarted": {
+      "status": "AMBIGUOUS",
+      "reason": "AMBIGUOUS",
+      "mission_count": 3,
+      "summary": "In questa conversazione ci sono 3 missioni verificate. Non ne consegno una.",
+      "owner_acknowledged": false,
+      "model_calls": 0
+    },
+    "counts_before_replay": {
+      "NOTIFICATION_SENT": 3,
+      "RESULT_DELIVERED": 0
+    },
+    "counts_after_replay": {
+      "NOTIFICATION_SENT": 3,
+      "RESULT_DELIVERED": 0
+    },
+    "outsider": {
+      "status": "RESULT_UNAVAILABLE",
+      "reason": "IDENTITY",
+      "owner_acknowledged": false,
+      "model_calls": 0
+    },
+    "last_result": null
+  },
+  "preserved": {
+    "frl19_remaining_after_stop": [],
+    "frl19_resumed_steps": 0,
+    "ram_violation_min_free_gb": 3.965
+  },
+  "model_calls": 0,
+  "premium_calls": 0,
+  "telegram_called": false,
+  "permanent_service": false,
+  "exactly_once": false,
+  "owner_acknowledged": false
+}

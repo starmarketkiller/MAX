@@ -12,8 +12,13 @@ class NotificationEngine:
     def notify(self, level, chat_id, response):
         if level not in LEVELS: raise ValueError("invalid notification level")
         if LEVELS[level] < LEVELS[self.minimum_telegram]:
+            payload = {"channel": "LEDGER", "priority": level, "chat_id": str(chat_id)}
+            if response.get("conversation_id"):
+                payload["conversation_id"] = str(response["conversation_id"])
+            if response.get("summary"):
+                payload["summary"] = response["summary"]
             self.service.ledger.append("NOTIFICATION_SENT", response.get("task_id"),
-                                       {"channel": "LEDGER", "priority": level}, actor="notification_engine")
+                                       payload, actor="notification_engine")
             return {"sent": True, "channel": "LEDGER", "aggregated": True}
         delivered = self.telegram.send(chat_id, {**response, "priority": level})
         return {**delivered, "channel": "TELEGRAM", "aggregated": False}

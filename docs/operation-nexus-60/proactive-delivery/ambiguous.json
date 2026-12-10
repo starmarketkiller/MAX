@@ -1,0 +1,93 @@
+{
+  "task_ids": [
+    "TASK_2EDE6C987F14",
+    "TASK_6BF8ED62F0AC",
+    "TASK_7D5CB6E78AC6"
+  ],
+  "first": {
+    "notices": [
+      {
+        "task_id": "TASK_7D5CB6E78AC6",
+        "eligible": true,
+        "conversation_id": "jarvis-local",
+        "user_id": "owner",
+        "summary": "Risposta verificata: answer=48",
+        "state": "COMPLETED",
+        "verifier_passed": true,
+        "task_completed_on_ledger": true,
+        "owner_acknowledged": false,
+        "persisted": true,
+        "generated": true,
+        "notification_sent": 1,
+        "reason": "AMBIGUOUS",
+        "delivered": false
+      },
+      {
+        "task_id": "TASK_6BF8ED62F0AC",
+        "eligible": true,
+        "conversation_id": "jarvis-local",
+        "user_id": "owner",
+        "summary": "Risposta verificata: answer=323",
+        "state": "COMPLETED",
+        "verifier_passed": true,
+        "task_completed_on_ledger": true,
+        "owner_acknowledged": false,
+        "persisted": true,
+        "generated": true,
+        "notification_sent": 1,
+        "reason": "AMBIGUOUS",
+        "delivered": false
+      },
+      {
+        "task_id": "TASK_2EDE6C987F14",
+        "eligible": true,
+        "conversation_id": "jarvis-local",
+        "user_id": "owner",
+        "summary": "Risposta verificata: order_id=42",
+        "state": "COMPLETED",
+        "verifier_passed": true,
+        "task_completed_on_ledger": true,
+        "owner_acknowledged": false,
+        "persisted": true,
+        "generated": true,
+        "notification_sent": 1,
+        "reason": "AMBIGUOUS",
+        "delivered": false
+      }
+    ],
+    "owner_acknowledged": false,
+    "exactly_once": false,
+    "model_calls": 0
+  },
+  "notice": {
+    "status": "AMBIGUOUS",
+    "reason": "AMBIGUOUS",
+    "mission_count": 3,
+    "summary": "In questa conversazione ci sono 3 missioni verificate. Non ne consegno una.",
+    "owner_acknowledged": false,
+    "model_calls": 0
+  },
+  "restarted": {
+    "status": "AMBIGUOUS",
+    "reason": "AMBIGUOUS",
+    "mission_count": 3,
+    "summary": "In questa conversazione ci sono 3 missioni verificate. Non ne consegno una.",
+    "owner_acknowledged": false,
+    "model_calls": 0
+  },
+  "counts_before_replay": {
+    "NOTIFICATION_SENT": 3,
+    "RESULT_DELIVERED": 0
+  },
+  "counts_after_replay": {
+    "NOTIFICATION_SENT": 3,
+    "RESULT_DELIVERED": 0
+  },
+  "outsider": {
+    "status": "RESULT_UNAVAILABLE",
+    "reason": "IDENTITY",
+    "owner_acknowledged": false,
+    "model_calls": 0
+  },
+  "last_result": null
+}
