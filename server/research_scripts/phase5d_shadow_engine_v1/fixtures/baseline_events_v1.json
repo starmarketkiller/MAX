@@ -1,0 +1,156 @@
+{
+  "schema_version": 1,
+  "provenance": "LOCAL_FIXTURE_OFFLINE_ONLY",
+  "note": "Synthetic, hand-written input snapshots for the Phase 5D offline shadow engine. Not MT5 history, not a broker feed, not a backtest output. strategy_id values ADX_RSI (ACTIVE) and CISD_TRUE (RESEARCH_ONLY) are real entries read from contracts/strategy-registry.json at the time this fixture was written; every other field is invented for the test. This file's SHA-256 is pinned in test_phase5d_shadow_engine_v1.py as a baseline-immutability check.",
+  "fixtures": [
+    {
+      "_meta": {"case": "single_side_buy_executable_evidenced"},
+      "causal_timestamp": "2026-01-05T09:30:00Z",
+      "symbol": "EURUSD",
+      "timeframe": "M15",
+      "market_state": {"session": "LONDON", "trend_bias": "UP"},
+      "observed_conditions": ["price_above_vwap", "rsi_above_50"],
+      "alternative_scenarios": ["breakout_continuation", "breakout_failure_retrace"],
+      "invalidations": ["close_back_inside_range_within_3_bars"],
+      "available_evidence": ["EC-ADX_RSI-E2-BORDERLINE"],
+      "calibration_status": "E2",
+      "data_quality": "VALID",
+      "candidate_actions": [
+        {
+          "strategy_id": "ADX_RSI",
+          "proposed_side": "BUY",
+          "available_evidence": ["EC-ADX_RSI-E2-BORDERLINE"],
+          "calibration_status": "E2"
+        }
+      ]
+    },
+    {
+      "_meta": {"case": "single_side_sell_executable_evidenced"},
+      "causal_timestamp": "2026-01-05T14:00:00Z",
+      "symbol": "XAUUSD",
+      "timeframe": "H1",
+      "market_state": {"session": "NEWYORK", "trend_bias": "DOWN"},
+      "observed_conditions": ["liquidity_sweep_high", "reclaim_confirmed"],
+      "alternative_scenarios": ["reversal_continuation", "sweep_was_stop_hunt_only"],
+      "invalidations": ["new_high_above_sweep_level"],
+      "available_evidence": ["EC-LIQUIDITY_SWEEP_RECLAIM"],
+      "calibration_status": "E2",
+      "data_quality": "VALID",
+      "candidate_actions": [
+        {
+          "strategy_id": "ADX_RSI",
+          "proposed_side": "SELL",
+          "available_evidence": ["EC-LIQUIDITY_SWEEP_RECLAIM"],
+          "calibration_status": "E2"
+        }
+      ]
+    },
+    {
+      "_meta": {"case": "buy_sell_conflict_forces_wait"},
+      "causal_timestamp": "2026-01-06T10:00:00Z",
+      "symbol": "EURUSD",
+      "timeframe": "M15",
+      "market_state": {"session": "LONDON", "trend_bias": "MIXED"},
+      "observed_conditions": ["conflicting_momentum_readings"],
+      "alternative_scenarios": ["resolves_up", "resolves_down"],
+      "invalidations": [],
+      "available_evidence": ["EC-ADX_RSI-E2-BORDERLINE"],
+      "calibration_status": "E2",
+      "data_quality": "VALID",
+      "candidate_actions": [
+        {
+          "strategy_id": "ADX_RSI",
+          "proposed_side": "BUY",
+          "available_evidence": ["EC-ADX_RSI-E2-BORDERLINE"]
+        },
+        {
+          "strategy_id": "ADX_RSI",
+          "proposed_side": "SELL",
+          "available_evidence": ["EC-ADX_RSI-E2-BORDERLINE-ALT-READ"]
+        }
+      ]
+    },
+    {
+      "_meta": {"case": "insufficient_evidence_waits"},
+      "causal_timestamp": "2026-01-06T11:00:00Z",
+      "symbol": "EURUSD",
+      "timeframe": "M15",
+      "market_state": {"session": "LONDON", "trend_bias": "UP"},
+      "observed_conditions": ["weak_signal_no_confirmation"],
+      "alternative_scenarios": ["confirmation_may_arrive_next_bar"],
+      "invalidations": [],
+      "available_evidence": [],
+      "calibration_status": "UNKNOWN",
+      "data_quality": "VALID",
+      "candidate_actions": [
+        {
+          "strategy_id": "ADX_RSI",
+          "proposed_side": "BUY",
+          "available_evidence": [],
+          "calibration_status": "UNKNOWN"
+        }
+      ]
+    },
+    {
+      "_meta": {"case": "research_only_strategy_cannot_flip_decision"},
+      "causal_timestamp": "2026-01-06T12:00:00Z",
+      "symbol": "EURUSD",
+      "timeframe": "M15",
+      "market_state": {"session": "LONDON", "trend_bias": "UP"},
+      "observed_conditions": ["cisd_pattern_detected"],
+      "alternative_scenarios": ["pattern_confirmed", "pattern_invalidated"],
+      "invalidations": ["price_closes_through_cisd_level"],
+      "available_evidence": ["EC-CISD_TRUE-RESEARCH-ONLY"],
+      "calibration_status": "E1",
+      "data_quality": "VALID",
+      "candidate_actions": [
+        {
+          "strategy_id": "CISD_TRUE",
+          "proposed_side": "BUY",
+          "available_evidence": ["EC-CISD_TRUE-RESEARCH-ONLY"],
+          "calibration_status": "E1"
+        }
+      ]
+    },
+    {
+      "_meta": {"case": "orphan_strategy_only"},
+      "causal_timestamp": "2026-01-06T13:00:00Z",
+      "symbol": "EURUSD",
+      "timeframe": "M15",
+      "market_state": {"session": "LONDON", "trend_bias": "UP"},
+      "observed_conditions": ["signal_from_unregistered_experiment"],
+      "alternative_scenarios": ["none_catalogued"],
+      "invalidations": [],
+      "available_evidence": ["EC-UNCATALOGUED"],
+      "calibration_status": "UNKNOWN",
+      "data_quality": "VALID",
+      "candidate_actions": [
+        {
+          "strategy_id": "ZZZ_NOT_IN_REGISTRY_PHASE5D_TEST",
+          "proposed_side": "BUY",
+          "available_evidence": ["EC-UNCATALOGUED"]
+        }
+      ]
+    },
+    {
+      "_meta": {"case": "invalid_data_blocks_regardless_of_side"},
+      "causal_timestamp": "2026-01-06T14:00:00Z",
+      "symbol": "EURUSD",
+      "timeframe": "M15",
+      "market_state": {"session": "LONDON", "trend_bias": "UP"},
+      "observed_conditions": ["feed_gap_detected"],
+      "alternative_scenarios": [],
+      "invalidations": [],
+      "available_evidence": ["EC-ADX_RSI-E2-BORDERLINE"],
+      "calibration_status": "E2",
+      "data_quality": "INVALID",
+      "candidate_actions": [
+        {
+          "strategy_id": "ADX_RSI",
+          "proposed_side": "BUY",
+          "available_evidence": ["EC-ADX_RSI-E2-BORDERLINE"]
+        }
+      ]
+    }
+  ]
+}
