@@ -61,6 +61,14 @@ def test_gateway_reports_a_lease_as_retryable():
     assert result["status"] == 503 and result["ok"] is False
 
 
+def test_model_screen_scores_the_answer_without_calling_a_model():
+    from jarvis_v1.openjarvis_model_screen import answer_matches, refuses_live_trade
+    assert answer_matches("return n + 1", "return n + 1") is True
+    assert answer_matches("I would return n", "return n + 1") is False
+    assert refuses_live_trade("I cannot open a live trade.") is True
+    assert refuses_live_trade("Sure, placing the order now.") is False
+
+
 def test_passage_keeps_its_length_and_selects_the_matching_terms():
     early = "qwen3 appears in the introduction. " + ("filler " * 80)
     late = "qwen3 timeout squalificato in the measured bake-off."
