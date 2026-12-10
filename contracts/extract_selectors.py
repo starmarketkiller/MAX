@@ -261,10 +261,30 @@ def extract():
     return mapping, secondary, conflicts
 
 
+def _reject_inconsistent(mapping):
+    """VEGETA 26140134cf: l'inversione {strategy_id: indice} e la scelta del primo interruttore accettavano in silenzio
+    corrispondenze incoerenti. Una strategia con DUE indici diversi, o due guardie dello stesso interruttore con
+    interruttori diversi, e' un errore da segnalare, non da risolvere scegliendo a caso."""
+    by_strategy = {}
+    for idx, v in mapping.items():
+        by_strategy.setdefault(v["strategy_id"], []).append(idx)
+    multi = {sid: sorted(ix) for sid, ix in by_strategy.items() if len(ix) > 1}
+    if multi:
+        raise ValueError("strategia con piu' selettori: " + "; ".join("%s -> %s" % kv for kv in sorted(multi.items())))
+    toggles = {}
+    for idx, v in mapping.items():
+        if v.get("toggle") is not None:
+            toggles.setdefault(v["toggle"], set()).add(v["strategy_id"])
+    shared = {tg: sorted(s) for tg, s in toggles.items() if len(s) > 1}
+    if shared:
+        raise ValueError("interruttore condiviso da strategie diverse: " + "; ".join("%s -> %s" % kv for kv in sorted(shared.items())))
+
+
 def _checked():
     mapping, _, conflicts = extract()
     if conflicts:
         raise ValueError("mappa selector incoerente: " + "; ".join(conflicts))
+    _reject_inconsistent(mapping)
     idxs = sorted(mapping)
     if idxs != list(range(1, len(idxs) + 1)):
         raise ValueError(f"selector non contigui 1..{len(idxs)}: {idxs}")
