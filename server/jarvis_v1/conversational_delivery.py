@@ -83,6 +83,26 @@ def persist_notice(service, engine, assessment):
             "reason": "REPLAY" if existing else "PERSISTED"}
 
 
+def write_receipt(service, assessment):
+    """Record RESULT_DELIVERED for this task. It does not choose a conversation slot."""
+    if not assessment.get("persisted") or assessment.get("reason") == "CONFLICT":
+        return {**assessment, "delivered": False}
+    existing = _events(service, assessment["task_id"], "RESULT_DELIVERED")
+    previous = _summary_of(existing)
+    if previous and previous != assessment["summary"]:
+        return {**assessment, "delivered": False, "reason": "CONFLICT",
+                "result_delivered": len(existing), "owner_acknowledged": False}
+    if not existing:
+        service.ledger.append("RESULT_DELIVERED", assessment["task_id"], {
+            "conversation_id": assessment["conversation_id"], "channel": "LEDGER",
+            "summary": assessment["summary"],
+        }, actor="jarvis_service")
+    return {**assessment, "delivered": True,
+            "reason": "DELIVERED" if not existing else "REPLAY",
+            "result_delivered": len(_events(service, assessment["task_id"], "RESULT_DELIVERED")),
+            "owner_acknowledged": False}
+
+
 def deliver_notice(service, assessment):
     """Write the one unambiguous result into the conversation, then record it."""
     if not assessment.get("persisted") or assessment.get("reason") == "CONFLICT":
@@ -97,18 +117,7 @@ def deliver_notice(service, assessment):
         service.conversation_store.update(
             conversation_id, last_result=summary, last_task_id=task_id,
             last_view="RESULT", user_id=assessment["user_id"])
-    existing = _events(service, task_id, "RESULT_DELIVERED")
-    previous = _summary_of(existing)
-    if previous and previous != summary:
-        return {**assessment, "delivered": True, "reason": "CONFLICT",
-                "result_delivered": len(existing)}
-    if not existing:
-        service.ledger.append("RESULT_DELIVERED", task_id, {
-            "conversation_id": conversation_id, "channel": "LEDGER", "summary": summary,
-        }, actor="jarvis_service")
-    return {**assessment, "delivered": True, "reason": "DELIVERED" if not existing else "REPLAY",
-            "result_delivered": len(_events(service, task_id, "RESULT_DELIVERED")),
-            "owner_acknowledged": False}
+    return write_receipt(service, assessment)
 
 
 def deliver_verified_notices(service, engine):
@@ -125,10 +134,15 @@ def deliver_verified_notices(service, engine):
     notices = list(refused)
     for items in grouped.values():
         persisted = [persist_notice(service, engine, assessment) for _record, assessment in items]
-        if len(persisted) != 1:
-            notices.extend({**item, "delivered": False, "reason": "AMBIGUOUS"} for item in persisted)
-            continue
-        notices.append(deliver_notice(service, persisted[0]))
+        ready = [item for item in persisted if item.get("persisted") and item.get("reason") != "CONFLICT"]
+        for item in persisted:
+            if item not in ready:
+                notices.append({**item, "delivered": False})
+                continue
+            if len(ready) == 1:
+                notices.append(deliver_notice(service, item))
+            else:
+                notices.append(write_receipt(service, item))
     return {"notices": notices, "owner_acknowledged": False, "exactly_once": False, "model_calls": 0}
 
 
@@ -159,3 +173,64 @@ def read_delivered_notice(service, message):
                 "owner_acknowledged": False, "model_calls": 0}
     return {"status": "DELIVERED", "reason": "DELIVERED", "summary": current.get("last_result"),
             "task_id": eligible[0]["task_id"], "owner_acknowledged": False, "model_calls": 0}
+
+
+def present_conversation(service, message):
+    """List every verified result of this conversation. It does not pick one.
+
+    This is the conversational projection, not a rendered desktop or Control
+    Center screen. owner_acknowledged stays false: nothing here attests that
+    the Owner looked at it.
+    """
+    conversation_id = message["conversation_id"]
+    user_id = str(message["user_id"])
+    if service.conversation_store.freshness(conversation_id) != "active":
+        return {"consumer": "conversational_projection", "visualized": False,
+                "status": "RESULT_UNAVAILABLE", "reason": "STALE_OR_MISSING",
+                "items": [], "owner_acknowledged": False, "model_calls": 0}
+    stored = str(service.conversation_store.get(conversation_id).get("user_id") or "")
+    if stored != user_id:
+        return {"consumer": "conversational_projection", "visualized": False,
+                "status": "RESULT_UNAVAILABLE", "reason": "IDENTITY",
+                "items": [], "owner_acknowledged": False, "model_calls": 0}
+    items = []
+    records = sorted(service.queue.list_all(), key=lambda record: record.get("task_id") or "")
+    for record in records:
+        assessment = assess_notice(service, record)
+        if not assessment["eligible"] or assessment["conversation_id"] != conversation_id:
+            continue
+        receipts = _events(service, assessment["task_id"], "RESULT_DELIVERED")
+        shown = _summary_of(receipts) == assessment["summary"]
+        if not shown:
+            continue
+        items.append({
+            "task_id": assessment["task_id"], "summary": assessment["summary"],
+            "persisted": True, "presented": True, "technical_receipt": "RESULT_DELIVERED",
+            "owner_acknowledged": False,
+        })
+    return {"consumer": "conversational_projection", "visualized": False,
+            "status": "PRESENTED", "reason": "PRESENTED", "items": items,
+            "owner_acknowledged": False, "model_calls": 0}
+
+
+def commit_presented(service, watcher) -> int:
+    """Move the delivery cursor only through work whose receipt is already stored.
+
+    A verified TASK_COMPLETED without RESULT_DELIVERED stops the prefix, so the
+    next read still sees it. poll() is not used here.
+    """
+    verified = set()
+    for record in service.queue.list_all():
+        assessment = assess_notice(service, record)
+        if assessment["eligible"]:
+            verified.add(assessment["task_id"])
+    ready = []
+    for event in watcher.read_pending():
+        event_id = event.get("event_id")
+        if not event_id:
+            break
+        if event.get("event_type") == "TASK_COMPLETED" and event.get("task_id") in verified:
+            if not _events(service, event["task_id"], "RESULT_DELIVERED"):
+                break
+        ready.append(event_id)
+    return watcher.commit_through(set(ready))

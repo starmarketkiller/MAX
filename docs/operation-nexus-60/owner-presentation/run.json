@@ -1,0 +1,222 @@
+{
+  "workspace": "C:\\Users\\User\\ClaudeWork\\NEXUS_JARVIS_OPERATIONAL_01\\runtime\\operation-nexus-60-owner",
+  "attempt": "JARVIS-OWNER-01",
+  "measured_at": "2026-12-10 23:36:37 Europe/Rome",
+  "base_oid": "7b401dbbc922229ace54f68ad234f21057f98115",
+  "multiple": {
+    "task_ids": [
+      "TASK_2EDE6C987F14",
+      "TASK_6BF8ED62F0AC",
+      "TASK_7D5CB6E78AC6"
+    ],
+    "held_before_receipt": [
+      "evt_dd72969d8852466e",
+      "evt_bb5fa48b591644a9",
+      "evt_88e21b3829d94147"
+    ],
+    "pending_after_receipt": [],
+    "question_status": "AMBIGUOUS",
+    "question_summary": "In questa conversazione ci sono 3 missioni. Non ne scelgo una.",
+    "presented": {
+      "consumer": "conversational_projection",
+      "visualized": false,
+      "status": "PRESENTED",
+      "reason": "PRESENTED",
+      "items": [
+        {
+          "task_id": "TASK_2EDE6C987F14",
+          "summary": "Risposta verificata: order_id=42",
+          "persisted": true,
+          "presented": true,
+          "technical_receipt": "RESULT_DELIVERED",
+          "owner_acknowledged": false
+        },
+        {
+          "task_id": "TASK_6BF8ED62F0AC",
+          "summary": "Risposta verificata: answer=323",
+          "persisted": true,
+          "presented": true,
+          "technical_receipt": "RESULT_DELIVERED",
+          "owner_acknowledged": false
+        },
+        {
+          "task_id": "TASK_7D5CB6E78AC6",
+          "summary": "Risposta verificata: answer=48",
+          "persisted": true,
+          "presented": true,
+          "technical_receipt": "RESULT_DELIVERED",
+          "owner_acknowledged": false
+        }
+      ],
+      "owner_acknowledged": false,
+      "model_calls": 0
+    },
+    "restarted": {
+      "consumer": "conversational_projection",
+      "visualized": false,
+      "status": "PRESENTED",
+      "reason": "PRESENTED",
+      "items": [
+        {
+          "task_id": "TASK_2EDE6C987F14",
+          "summary": "Risposta verificata: order_id=42",
+          "persisted": true,
+          "presented": true,
+          "technical_receipt": "RESULT_DELIVERED",
+          "owner_acknowledged": false
+        },
+        {
+          "task_id": "TASK_6BF8ED62F0AC",
+          "summary": "Risposta verificata: answer=323",
+          "persisted": true,
+          "presented": true,
+          "technical_receipt": "RESULT_DELIVERED",
+          "owner_acknowledged": false
+        },
+        {
+          "task_id": "TASK_7D5CB6E78AC6",
+          "summary": "Risposta verificata: answer=48",
+          "persisted": true,
+          "presented": true,
+          "technical_receipt": "RESULT_DELIVERED",
+          "owner_acknowledged": false
+        }
+      ],
+      "owner_acknowledged": false,
+      "model_calls": 0
+    },
+    "outsider": {
+      "consumer": "conversational_projection",
+      "visualized": false,
+      "status": "RESULT_UNAVAILABLE",
+      "reason": "IDENTITY",
+      "items": [],
+      "owner_acknowledged": false,
+      "model_calls": 0
+    },
+    "counts_before_replay": {
+      "NOTIFICATION_SENT": 3,
+      "RESULT_DELIVERED": 3
+    },
+    "counts_after_replay": {
+      "NOTIFICATION_SENT": 3,
+      "RESULT_DELIVERED": 3
+    },
+    "last_result": null,
+    "visualized": false,
+    "owner_acknowledged": false
+  },
+  "single": {
+    "task_ids": [
+      "TASK_6BF8ED62F0AC"
+    ],
+    "held_before_receipt": [
+      "evt_dd72969d8852466e"
+    ],
+    "pending_after_receipt": [],
+    "question_status": "COMPLETED",
+    "question_summary": "Risposta verificata: answer=323",
+    "presented": {
+      "consumer": "conversational_projection",
+      "visualized": false,
+      "status": "PRESENTED",
+      "reason": "PRESENTED",
+      "items": [
+        {
+          "task_id": "TASK_6BF8ED62F0AC",
+          "summary": "Risposta verificata: answer=323",
+          "persisted": true,
+          "presented": true,
+          "technical_receipt": "RESULT_DELIVERED",
+          "owner_acknowledged": false
+        }
+      ],
+      "owner_acknowledged": false,
+      "model_calls": 0
+    },
+    "restarted": {
+      "consumer": "conversational_projection",
+      "visualized": false,
+      "status": "PRESENTED",
+      "reason": "PRESENTED",
+      "items": [
+        {
+          "task_id": "TASK_6BF8ED62F0AC",
+          "summary": "Risposta verificata: answer=323",
+          "persisted": true,
+          "presented": true,
+          "technical_receipt": "RESULT_DELIVERED",
+          "owner_acknowledged": false
+        }
+      ],
+      "owner_acknowledged": false,
+      "model_calls": 0
+    },
+    "outsider": {
+      "consumer": "conversational_projection",
+      "visualized": false,
+      "status": "RESULT_UNAVAILABLE",
+      "reason": "IDENTITY",
+      "items": [],
+      "owner_acknowledged": false,
+      "model_calls": 0
+    },
+    "counts_before_replay": {
+      "NOTIFICATION_SENT": 1,
+      "RESULT_DELIVERED": 1
+    },
+    "counts_after_replay": {
+      "NOTIFICATION_SENT": 1,
+      "RESULT_DELIVERED": 1
+    },
+    "last_result": "Risposta verificata: answer=323",
+    "visualized": false,
+    "owner_acknowledged": false
+  },
+  "research": {
+    "source": "C:\\Users\\User\\ClaudeWork\\NEXUS-RESEARCH\\NEXUS_REAL_LIFE_RESEARCH_CUMULATIVE_2026-12-10.md",
+    "source_sha256": "761a7aa615d8ac5bb23602c75d9477c265b0f14bb3a5ddafad40eb8e1f2e0c08",
+    "version_consulted": "V1.17-B",
+    "version_headings_present": [
+      "V1.17 \u2014 Research 02\u201306 reconciliation and causal intelligence, 2026-12-10",
+      "V1.17-A \u2014 AO05 evidence and continuous research/application proposal, 2026-12-10",
+      "V1.17-B \u2014 AO06 internal proactive delivery, 2026-12-10"
+    ],
+    "protocols_are_certified": false,
+    "knowledge_recovered": [
+      "P01: do not lose the logical completion between state and the ledger.",
+      "P02: the same payload is replayed once; a different payload is a conflict.",
+      "P14: a crash before the durable receipt must be recoverable without a second effect.",
+      "P17: another identity does not read this conversation.",
+      "P23: do not collapse several results into one interruption or an implicit approval.",
+      "P26: one logical notice per verified completion, on the ledger, without Telegram.",
+      "F-RL-21: a cursor that moves before the receipt can hide a delivery."
+    ],
+    "decision": "Each verified mission receives its own RESULT_DELIVERED and a list item. A generic question stays AMBIGUOUS. The delivery cursor moves only after that receipt.",
+    "not_used": [
+      "ResearchMemory",
+      "Vault knowledge search",
+      "Control Center",
+      "local_chat_cli"
+    ],
+    "limits": [
+      "The protocols were not executed as their full fixtures.",
+      "poll() still checkpoints before its caller acts.",
+      "release_next still records consumed before a later enqueue.",
+      "No rendered Owner screen and no attested Owner confirmation.",
+      "One process only; the ledger has no uniqueness constraint."
+    ]
+  },
+  "preserved": {
+    "frl19_remaining_after_stop": [],
+    "frl19_resumed_steps": 0,
+    "ram_violation_min_free_gb": 3.965
+  },
+  "model_calls": 0,
+  "premium_calls": 0,
+  "telegram_called": false,
+  "permanent_service": false,
+  "visualized": false,
+  "owner_acknowledged": false,
+  "exactly_once": false
+}

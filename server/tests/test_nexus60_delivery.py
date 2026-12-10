@@ -3,7 +3,9 @@ import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
 
-from jarvis_v1.conversational_delivery import deliver_verified_notices, read_delivered_notice
+from jarvis_v1.conversational_delivery import (
+    commit_presented, deliver_verified_notices, present_conversation, read_delivered_notice)
+from jarvis_v1.delivery_watcher import DeliveryWatcher
 from jarvis_v1.local_cognitive import CASES
 from jarvis_v1.ministral_task_compiler import encode_bounded_output
 from jarvis_v1.notifications import NotificationEngine
@@ -111,14 +113,23 @@ def test_negative_delivery_controls(monkeypatch):
     _complete(mixed, left["task_id"], "Risposta verificata: answer=111")
     _complete(mixed, right["task_id"], "Risposta verificata: answer=222")
     mixed_result = deliver_verified_notices(mixed, _engine(mixed))
-    assert all(item["reason"] == "AMBIGUOUS" for item in mixed_result["notices"])
+    assert all(item["delivered"] is True for item in mixed_result["notices"])
     assert mixed.conversation_store.get("conv-mix").get("last_result") in (None, "")
     ambiguous = read_delivered_notice(mixed, _message("leggi", "conv-mix"))
+    question = mixed.handle(_message("Qual è il risultato?", "conv-mix"))
     assert ambiguous["status"] == "AMBIGUOUS"
-    assert "111" not in ambiguous["summary"] and "222" not in ambiguous["summary"]
-    assert _counts(mixed)["sent"] == 2
+    assert question["status"] == "AMBIGUOUS"
+    assert "111" not in question["summary"] and "222" not in question["summary"]
+    presented = present_conversation(mixed, _message("leggi", "conv-mix"))
+    assert presented["visualized"] is False
+    assert presented["owner_acknowledged"] is False
+    assert [(item["task_id"], item["summary"]) for item in presented["items"]] == sorted([
+        (left["task_id"], "Risposta verificata: answer=111"),
+        (right["task_id"], "Risposta verificata: answer=222"),
+    ])
+    assert _counts(mixed) == {"sent": 2, "delivered": 2, "tasks": 2}
     deliver_verified_notices(mixed, _engine(mixed))
-    assert _counts(mixed)["sent"] == 2
+    assert _counts(mixed) == {"sent": 2, "delivered": 2, "tasks": 2}
 
     running = _service(Path(tempfile.mkdtemp(dir=WORK)))
     running.handle(_message(CASES["product_17_19"]["phrase"], "conv-run"))
@@ -216,3 +227,40 @@ def test_interruptions_do_not_become_an_owner_receipt(monkeypatch):
     deliver_verified_notices(receipt, _engine(receipt))
     assert _counts(receipt) == {"sent": 1, "delivered": 1, "tasks": 1}
     assert read_delivered_notice(receipt, _message("leggi"))["owner_acknowledged"] is False
+
+
+def test_the_delivery_cursor_waits_until_the_receipt_exists():
+    WORK.mkdir(parents=True, exist_ok=True)
+    root = Path(tempfile.mkdtemp(dir=WORK))
+    ledger = root / "ledger.jsonl"
+    ledger.write_text(
+        '{"event_id":"e1","event_type":"TASK_COMPLETED","task_id":"TASK_A"}\n'
+        '{"event_id":"e2","event_type":"NOTE"}\n',
+        encoding="utf-8")
+    watcher = DeliveryWatcher(ledger, root / "watcher.json")
+    assert [item["event_id"] for item in watcher.read_pending()] == ["e1", "e2"]
+    assert watcher.commit_through({"e2"}) == 0
+    restarted = DeliveryWatcher(ledger, root / "watcher.json")
+    assert [item["event_id"] for item in restarted.read_pending()] == ["e1", "e2"]
+    assert restarted.commit_through({"e1"}) == 1
+    assert [item["event_id"] for item in DeliveryWatcher(ledger, root / "watcher.json").read_pending()] == ["e2"]
+    legacy = DeliveryWatcher(ledger, root / "legacy.json")
+    assert [item["event_id"] for item in legacy.poll()] == ["e1", "e2"]
+    assert legacy.poll() == []
+
+    service = _service(Path(tempfile.mkdtemp(dir=WORK)))
+    created = service.handle(_message(CASES["product_17_19"]["phrase"]))
+    _complete(service, created["task_id"], "Risposta verificata: answer=323")
+    held = DeliveryWatcher(service.ledger.path, service.ledger.path.with_name("watcher.json"))
+    commit_presented(service, held)
+    assert any(item.get("event_type") == "TASK_COMPLETED" for item in held.read_pending())
+    deliver_verified_notices(service, _engine(service))
+    assert commit_presented(service, held) > 0
+    assert not any(item.get("event_type") == "TASK_COMPLETED"
+                   for item in DeliveryWatcher(service.ledger.path, held.checkpoint_path).read_pending())
+    deliver_verified_notices(service, _engine(service))
+    assert _counts(service)["delivered"] == 1
+    shown = present_conversation(service, _message("leggi"))
+    assert shown["items"][0]["summary"] == "Risposta verificata: answer=323"
+    assert shown["items"][0]["owner_acknowledged"] is False
+    assert shown["visualized"] is False

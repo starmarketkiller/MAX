@@ -1,0 +1,34 @@
+{
+  "source": "C:\\Users\\User\\ClaudeWork\\NEXUS-RESEARCH\\NEXUS_REAL_LIFE_RESEARCH_CUMULATIVE_2026-12-10.md",
+  "source_sha256": "761a7aa615d8ac5bb23602c75d9477c265b0f14bb3a5ddafad40eb8e1f2e0c08",
+  "version_consulted": "V1.17-B",
+  "version_headings_present": [
+    "V1.17 \u2014 Research 02\u201306 reconciliation and causal intelligence, 2026-12-10",
+    "V1.17-A \u2014 AO05 evidence and continuous research/application proposal, 2026-12-10",
+    "V1.17-B \u2014 AO06 internal proactive delivery, 2026-12-10"
+  ],
+  "protocols_are_certified": false,
+  "knowledge_recovered": [
+    "P01: do not lose the logical completion between state and the ledger.",
+    "P02: the same payload is replayed once; a different payload is a conflict.",
+    "P14: a crash before the durable receipt must be recoverable without a second effect.",
+    "P17: another identity does not read this conversation.",
+    "P23: do not collapse several results into one interruption or an implicit approval.",
+    "P26: one logical notice per verified completion, on the ledger, without Telegram.",
+    "F-RL-21: a cursor that moves before the receipt can hide a delivery."
+  ],
+  "decision": "Each verified mission receives its own RESULT_DELIVERED and a list item. A generic question stays AMBIGUOUS. The delivery cursor moves only after that receipt.",
+  "not_used": [
+    "ResearchMemory",
+    "Vault knowledge search",
+    "Control Center",
+    "local_chat_cli"
+  ],
+  "limits": [
+    "The protocols were not executed as their full fixtures.",
+    "poll() still checkpoints before its caller acts.",
+    "release_next still records consumed before a later enqueue.",
+    "No rendered Owner screen and no attested Owner confirmation.",
+    "One process only; the ledger has no uniqueness constraint."
+  ]
+}
