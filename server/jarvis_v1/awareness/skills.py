@@ -302,6 +302,10 @@ def _deadlined(func):
             return reader(path, min(float(timeout_s), remaining))
 
         result = func(*args, reader=bounded, **kwargs)
+        # F05 (VEGETA 24fbb850e7): la scadenza e' ricontrollata PRIMA della risposta. Una lettura che parte entro il tetto
+        # ma lo supera (ultima operazione) non deve produrre un risultato presentato come completo.
+        if time.monotonic() > limit:
+            expired.append(True)
         if expired and isinstance(result, dict):
             result["state"] = "UNAVAILABLE"
             result["limits"] = list(dict.fromkeys([*(result.get("limits") or []), "DEADLINE"]))
@@ -742,6 +746,9 @@ def get_nexus_status(grant: ReadGrant, root: Path, *, reader=default_reader, tim
                       "verification": "verified", "read_at": _iso(current), **health})
         if not health.get("reachable"):
             limits.append("GATEWAY_UNAVAILABLE")
+    # F05: ricontrollo finale della scadenza assoluta (stessa convenzione di _budget: si propaga come DEADLINE).
+    if time.monotonic() > deadline:
+        raise TimeoutError("DEADLINE")
     state = "UNAVAILABLE" if not facts else "AVAILABLE"
     if "HASH_CONFLICT" in limits:
         state = "CONFLICT"
