@@ -7524,15 +7524,17 @@ async def agents_backtest_analysis(request: Request, user: str = Depends(require
     if report is None or (isinstance(report, str) and not report.strip()):
         raise HTTPException(status_code=400, detail="Nessun report da analizzare")
     req_tokens = backtest_analyst.clamp_max_tokens(body.get("max_tokens", backtest_analyst.MAX_TOKENS_DEFAULT))
-    grant, why = analyst_grants.verify(subject=user, report=report, destination=backtest_analyst.DESTINATION, requested_max_tokens=req_tokens)
+    question = body.get("question")
+    grant, why = analyst_grants.verify(subject=user, report=report, destination=backtest_analyst.DESTINATION, requested_max_tokens=req_tokens, question=question)
     if grant is None:
         raise HTTPException(status_code=403, detail="Autorizzazione non concessa dal server (%s)" % why)
-    if not analyst_grants.consume(grant, subject=user, report=report):
+    if not analyst_grants.consume(grant, subject=user, report=report, question=question):
         raise HTTPException(status_code=403, detail="Autorizzazione non concessa dal server (%s)" % analyst_grants.SPEND_CALLS)
     # authorize_* nel body sono IGNORATI: la verifica e' quella del server, appena fatta.
     result, err = backtest_analyst.analyze(
-        report, question=body.get("question"), max_tokens=req_tokens,
-        authorize_transmission=True, authorize_spend=True)
+        report, question=question, max_tokens=req_tokens,
+        authorize_transmission=True, authorize_spend=True,
+        approved_payload_sha256=analyst_grants.payload_digest(report, question))
     if err:
         # Errore controllato: 403 se disabilitato/non autorizzato, 503 se manca la configurazione,
         # 502 per errori upstream, 400 per input.

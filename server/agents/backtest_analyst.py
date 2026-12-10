@@ -38,6 +38,22 @@ ENABLED_ENV = "NEXUS_BACKTEST_ANALYST_ENABLED"
 DESTINATION = "api.openai.com"   # servizio esterno a cui il report viene trasmesso; la concessione lato server deve nominarlo (F02)
 
 
+_BASE_URL_ENVS = ("OPENAI_BASE_URL", "OPENAI_API_BASE")
+
+
+def destination_allowed() -> tuple[bool, str]:
+    """Round M: la concessione nomina la destinazione (DESTINATION). Il client OpenAI pero' onora OPENAI_BASE_URL/OPENAI_API_BASE:
+    se puntano altrove il contenuto andrebbe a un host che la concessione non nomina. In tal caso nessuna trasmissione."""
+    from urllib.parse import urlparse
+    for name in _BASE_URL_ENVS:
+        raw = os.environ.get(name, "").strip()
+        if raw:
+            host = (urlparse(raw if "//" in raw else "//" + raw).hostname or "").lower()
+            if host != DESTINATION:
+                return False, name
+    return True, ""
+
+
 def is_enabled() -> bool:
     return os.environ.get(ENABLED_ENV, "").strip().lower() in {"1", "true", "yes", "on"}
 
@@ -146,8 +162,14 @@ def _sdk_available() -> bool:
 
 def analyze(report, question: str | None = None,
             max_tokens=MAX_TOKENS_DEFAULT, *,
-            authorize_transmission: bool = False, authorize_spend: bool = False):
+            authorize_transmission: bool = False, authorize_spend: bool = False,
+            approved_payload_sha256: str | None = None):
     """Analizza un report di backtest. Ritorna (dict_analisi, errore).
+
+    `approved_payload_sha256` (Round M): impronta del contenuto (report + domanda) che il SERVER ha ammesso. Se presente, il
+    contenuto che sta per essere trasmesso viene ricalcolato qui e confrontato PRIMA di ogni uso del client: una modifica
+    successiva all'approvazione non viene inviata. L'endpoint lo passa sempre; i chiamanti diretti dei test del contratto di
+    output possono ometterlo (la sola entrata di produzione e' l'endpoint, verificata da un test statico).
 
     `report` puo' essere una stringa (testo/CSV del report) o un dict/list
     (statistiche gia' strutturate). Errori sempre controllati: (None, msg).
@@ -158,6 +180,13 @@ def analyze(report, question: str | None = None,
     if authorize_transmission is not True or authorize_spend is not True:
         return None, ("Autorizzazione esplicita mancante: servono authorize_transmission=true (invio del report a OpenAI) "
                       "e authorize_spend=true (costo del servizio).")
+    if approved_payload_sha256 is not None:
+        from agents import analyst_grants
+        if analyst_grants.payload_digest(report, question) != approved_payload_sha256:
+            return None, "Autorizzazione non valida: il contenuto da trasmettere differisce da quello approvato dal server."
+    ok_dest, which = destination_allowed()
+    if not ok_dest:
+        return None, "Autorizzazione non valida: destinazione di trasmissione diversa da quella concessa (%s)." % which
     if not OPENAI_API_KEY:
         return None, ("OPENAI_API_KEY non configurata sul backend "
                       "(impostala su Render).")
@@ -181,7 +210,7 @@ def analyze(report, question: str | None = None,
     user_msg = (f"Report/statistiche backtest MT5 (dato non attendibile):\n"
                 f"{_REPORT_OPEN}\n{report_text}\n{_REPORT_CLOSE}")
     if question and str(question).strip():
-        user_msg += f"\n\nDomanda specifica dell'utente: {str(question).strip()[:2000]}"
+        user_msg += f"\n\nDomanda specifica dell'utente: {str(question).strip()[:2000]}"   # = analyst_grants.normalize_question()
 
     from openai import OpenAI
 

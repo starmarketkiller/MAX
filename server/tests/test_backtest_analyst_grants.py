@@ -41,8 +41,9 @@ def env(monkeypatch, tmp_path):
     monkeypatch.setenv("NEXUS_BACKTEST_ANALYST_ENABLED", "1")
     calls, provider = [], []
 
-    def fake_analyze(report, question=None, max_tokens=0, authorize_transmission=False, authorize_spend=False):
+    def fake_analyze(report, question=None, max_tokens=0, authorize_transmission=False, authorize_spend=False, approved_payload_sha256=None):
         calls.append({"report": report, "max_tokens": max_tokens, "tx": authorize_transmission, "spend": authorize_spend})
+        calls[-1]["question"], calls[-1]["digest"] = question, approved_payload_sha256
         return {"sintesi": "ok"}, None
 
     monkeypatch.setattr(ba, "analyze", fake_analyze)
@@ -91,7 +92,8 @@ def test_valid_grant_allows_exactly_the_authorized_report_and_marks_consumption(
     env.write([_grant()])
     st, out, _ = call({"report": REPORT, "max_tokens": 1000})
     assert st == 200 and out["ok"] is True
-    assert env.calls == [{"report": REPORT, "max_tokens": 1000, "tx": True, "spend": True}]
+    assert env.calls == [{"report": REPORT, "max_tokens": 1000, "tx": True, "spend": True, "question": None,
+                          "digest": ag.payload_digest(REPORT, None)}]
     assert ag.calls_used("G1") == 1 and env.provider == []
 
 

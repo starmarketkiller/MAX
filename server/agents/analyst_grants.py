@@ -4,7 +4,9 @@ I consensi dichiarati nel body (`authorize_*`) non sono una prova: chiunque abbi
 trasmissione del report a un servizio esterno a pagamento richiede una CONCESSIONE (grant) scritta dall'operatore in un
 file sul server (NEXUS_BACKTEST_ANALYST_GRANTS), fuori dal body e fuori dal repo. Una concessione lega:
   * soggetto   - l'identita' autenticata (username) che puo' usarla;
-  * report     - lo SHA-256 del report autorizzato (nessun altro contenuto);
+  * report     - lo SHA-256 del report autorizzato;
+  * domanda    - (Round M) la `question` e' parte del contenuto TRASMESSO: senza `question_sha256` nella concessione nessuna
+                 domanda puo' essere inoltrata; con `question_sha256` solo quella domanda esatta (dopo normalizzazione);
   * destinazione - il servizio esterno (es. "api.openai.com");
   * limite di spesa - max_calls, max_output_tokens, max_input_bytes (limite deterministico, non un prezzo);
   * validita'  - not_before / expires_at (epoch, secondi).
@@ -31,6 +33,8 @@ NOT_YET = "GRANT_NOT_YET_VALID"
 SPEND_TOKENS = "SPEND_LIMIT_OUTPUT_TOKENS"
 SPEND_INPUT = "SPEND_LIMIT_INPUT_BYTES"
 SPEND_CALLS = "SPEND_LIMIT_CALLS_EXHAUSTED"
+QUESTION_DENIED = "QUESTION_NOT_AUTHORIZED"
+QUESTION_MAX_CHARS = 2000   # lo stesso troncamento applicato dall'Analyst prima dell'invio
 
 
 def report_digest(report: Any) -> str:
@@ -40,6 +44,23 @@ def report_digest(report: Any) -> str:
     else:
         data = json.dumps(report, sort_keys=True, separators=(",", ":"), ensure_ascii=True).encode("utf-8")
     return hashlib.sha256(data).hexdigest()
+
+
+def normalize_question(question: Any) -> str:
+    """La domanda ESATTAMENTE come verrebbe trasmessa (stessa normalizzazione di analyze()): vuota se assente o solo spazi."""
+    if question is None or not str(question).strip():
+        return ""
+    return str(question).strip()[:QUESTION_MAX_CHARS]
+
+
+def question_digest(question: Any) -> str:
+    return hashlib.sha256(normalize_question(question).encode("utf-8")).hexdigest()
+
+
+def payload_digest(report: Any, question: Any = None) -> str:
+    """Impronta dell'INTERO contenuto trasmesso (report + domanda normalizzata). Legata al registro e riverificata da analyze()."""
+    blob = json.dumps({"report_sha256": report_digest(report), "question_sha256": question_digest(question)}, sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(blob.encode("utf-8")).hexdigest()
 
 
 def input_size(report: Any) -> int:
@@ -75,7 +96,8 @@ def _is_int(x) -> bool:
 def _well_typed(g: dict) -> bool:
     return (all(isinstance(g[k], str) and g[k] for k in ("grant_id", "subject", "report_sha256", "destination"))
             and all(_is_int(g[k]) and g[k] > 0 for k in ("max_calls", "max_output_tokens", "max_input_bytes"))
-            and all(_is_int(g[k]) for k in ("not_before", "expires_at")) and g["expires_at"] > g["not_before"])
+            and all(_is_int(g[k]) for k in ("not_before", "expires_at")) and g["expires_at"] > g["not_before"]
+            and ("question_sha256" not in g or (isinstance(g["question_sha256"], str) and len(g["question_sha256"]) == 64)))
 
 
 def _ledger_path() -> str | None:
@@ -104,7 +126,7 @@ def has_candidate(subject: str, destination: str, now: float | None = None) -> b
     return any(g["subject"] == subject and g["destination"] == destination and g["not_before"] <= t < g["expires_at"] for g in load_grants())
 
 
-def verify(*, subject: str, report: Any, destination: str, requested_max_tokens: int, now: float | None = None) -> tuple[dict | None, str]:
+def verify(*, subject: str, report: Any, destination: str, requested_max_tokens: int, question: Any = None, now: float | None = None) -> tuple[dict | None, str]:
     """Ritorna (concessione, codice). Nessun valore sensibile nel codice."""
     if not _path():
         return None, NO_STORE
@@ -114,7 +136,13 @@ def verify(*, subject: str, report: Any, destination: str, requested_max_tokens:
     if not cands:
         return None, NO_GRANT
     reason = NO_GRANT
+    qd, q_empty = question_digest(question), not normalize_question(question)
     for g in cands:
+        if "question_sha256" in g:
+            if g["question_sha256"] != qd:
+                reason = QUESTION_DENIED; continue
+        elif not q_empty:
+            reason = QUESTION_DENIED; continue
         if t < g["not_before"]:
             reason = NOT_YET; continue
         if t >= g["expires_at"]:
@@ -159,7 +187,7 @@ class _Lock:
             pass
 
 
-def consume(grant: dict, *, subject: str, report: Any, now: float | None = None) -> bool:
+def consume(grant: dict, *, subject: str, report: Any, question: Any = None, now: float | None = None) -> bool:
     """Riserva UNA chiamata in modo atomico (ri-verifica sotto lock). False se il limite e' gia' stato raggiunto."""
     lp = _ledger_path()
     if not lp:
@@ -168,7 +196,7 @@ def consume(grant: dict, *, subject: str, report: Any, now: float | None = None)
         if calls_used(grant["grant_id"]) >= grant["max_calls"]:
             return False
         rec = {"grant_id": grant["grant_id"], "subject": subject, "report_sha256": report_digest(report),
-               "at": int(time.time() if now is None else now)}
+               "payload_sha256": payload_digest(report, question), "at": int(time.time() if now is None else now)}
         fd = os.open(lp, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o600)
         try:
             os.write(fd, (json.dumps(rec, sort_keys=True) + "\n").encode("utf-8"))
