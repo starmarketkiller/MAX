@@ -264,3 +264,50 @@ def test_background_runner_isolates_failure_without_sensitive_details(tmp_path):
     assert errors == [{"type": "REVENUE_AUTOMATION_DEGRADED",
                        "event_type": "REVENUE_RUNNER_ERROR",
                        "failure_class": "RuntimeError"}]
+
+
+# --- VEGETA 26140134cf: errore != ACK ---------------------------------------------------------------------------
+def _delivery_with_one_task(tmp_path, monkeypatch, sink, telemetry=None):
+    import sys
+    store, coordinator, orchestrator = build(tmp_path)
+    response = {"decision": "FIT", "fit_score": 70, "evidence": ["E1"], "reason": "Grounded", "missing_info": []}
+    module = sys.modules[Orchestrator.__module__]
+    monkeypatch.setattr(module.ollama_worker, "call_local_model",
+                        lambda *a, **k: {"success": True, "response_text": json.dumps(response),
+                                         "model": "ministral-3:3b", "wall_seconds": 0.1})
+    task_id = coordinator.submit("LEAD_QUALIFICATION", context={"prospect_facts": ["Fact"]}, references={"lead_id": "L1"})
+    orchestrator.process_task(task_id)
+    return task_id, RevenueResultDelivery(tmp_path / "delivery.json", orchestrator.queue, sink,
+                                          ledger=orchestrator.ledger, telemetry=telemetry)
+
+
+def test_sink_failure_is_not_an_ack_and_the_task_is_retried(tmp_path, monkeypatch):
+    calls = {"n": 0}
+
+    def flaky(_):
+        calls["n"] += 1
+        if calls["n"] == 1:
+            raise RuntimeError("sink down")
+    task_id, delivery = _delivery_with_one_task(tmp_path, monkeypatch, flaky)
+    try:
+        delivery.poll()
+    except RuntimeError:
+        pass
+    assert json.loads((tmp_path / "delivery.json").read_text(encoding="utf-8"))["delivered"] == []
+    assert delivery.poll() == [task_id] and calls["n"] == 2
+
+
+def test_telemetry_failure_after_delivery_does_not_undo_the_ack(tmp_path, monkeypatch):
+    sent = []
+
+    class BrokenTelemetry:
+        def record_task(self, *a, **k):
+            raise OSError("disk full")
+
+        def record_jarvis_event(self, *a, **k):
+            raise OSError("disk full")
+    task_id, delivery = _delivery_with_one_task(tmp_path, monkeypatch, sent.append, telemetry=BrokenTelemetry())
+    assert delivery.poll() == [task_id]
+    assert delivery.poll() == [] and len(sent) == 1, "la notifica e' stata rinviata dopo un errore di sola telemetria"
+    assert delivery.last_telemetry_error == "OSError"
+    assert json.loads((tmp_path / "delivery.json").read_text(encoding="utf-8"))["delivered"] == [task_id]

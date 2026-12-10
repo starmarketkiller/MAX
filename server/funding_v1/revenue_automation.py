@@ -3,9 +3,11 @@ from __future__ import annotations
 
 import hashlib
 import csv
+import contextlib
 import json
 import os
 import threading
+import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from urllib.parse import urlparse
@@ -146,12 +148,42 @@ class RevenueTelemetry:
         return value
 
     def _save(self, value):
-        temp = self.path.with_suffix(".tmp")
+        # VEGETA 26140134cf: temporaneo UNICO per processo/thread (due scrittori non si calpestano il .tmp condiviso).
+        temp = self.path.with_name("%s.%d.%d.tmp" % (self.path.name, os.getpid(), threading.get_ident()))
         temp.write_text(json.dumps(value, indent=2), encoding="utf-8")
         os.replace(temp, self.path)
 
+    @contextlib.contextmanager
+    def _exclusive(self, timeout_s=10.0):
+        """Sezione critica TRA processi/istanze (il solo RLock proteggeva un'istanza): lockfile con creazione atomica.
+        Se non si ottiene entro il timeout si solleva TimeoutError: l'aggiornamento NON viene perso in silenzio."""
+        lock_path = self.path.with_name(self.path.name + ".lock")
+        deadline = time.monotonic() + timeout_s
+        fd = None
+        while fd is None:
+            try:
+                fd = os.open(lock_path, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+            except (FileExistsError, PermissionError):   # Windows: PermissionError mentre il file e' in cancellazione
+                try:   # un lock abbandonato da un processo morto non blocca per sempre
+                    if time.time() - lock_path.stat().st_mtime > 30:
+                        lock_path.unlink()
+                        continue
+                except OSError:
+                    pass
+                if time.monotonic() > deadline:
+                    raise TimeoutError("telemetry lock busy: %s" % lock_path.name)
+                time.sleep(0.005)
+        try:
+            yield
+        finally:
+            os.close(fd)
+            try:
+                lock_path.unlink()
+            except OSError:
+                pass
+
     def record_task(self, record, ledger_events):
-        with self._lock:
+        with self._lock, self._exclusive():
             state = self._load()
             task_id = record["task_id"]
             if task_id in state["recorded_task_ids"]:
@@ -175,7 +207,7 @@ class RevenueTelemetry:
             return self.snapshot()
 
     def record_jarvis_event(self, event_id, *, human_decision=False):
-        with self._lock:
+        with self._lock, self._exclusive():
             state = self._load()
             if event_id in state["recorded_event_ids"]:
                 return self.snapshot()
@@ -336,21 +368,33 @@ class RevenueResultDelivery:
                     response["summary"] = self._summary(event_type, record, output)
                     response["details"]["human_decision_required"] = event_type in {
                         "REPLY_REQUIRES_REVIEW", "WORKER_ESCALATED"}
+                # VEGETA 26140134cf: un errore del sink = NESSUN ACK (resta da consegnare); un errore della telemetria
+                # DOPO la consegna NON annulla l'ACK (altrimenti la stessa notifica verrebbe rinviata). L'ACK e' persistito
+                # subito, task per task, cosi' un'interruzione a meta' ciclo non duplica le consegne gia' fatte.
                 self.notification_sink(response)
-                if self.telemetry:
-                    self.telemetry.record_task(
-                        record, self.ledger.read_all() if self.ledger else [])
-                    if event_type:
-                        self.telemetry.record_jarvis_event(
-                            f"{task_id}:{event_type}",
-                            human_decision=response["details"].get(
-                                "human_decision_required", False))
                 delivered.add(task_id)
                 sent.append(task_id)
-        temp = self.path.with_suffix(".tmp")
+                self._persist(delivered)
+                if self.telemetry:
+                    try:
+                        self.telemetry.record_task(
+                            record, self.ledger.read_all() if self.ledger else [])
+                        if event_type:
+                            self.telemetry.record_jarvis_event(
+                                f"{task_id}:{event_type}",
+                                human_decision=response["details"].get(
+                                    "human_decision_required", False))
+                    except Exception as exc:  # noqa: BLE001 - la consegna e' avvenuta; si registra solo la classe dell'errore
+                        self.last_telemetry_error = type(exc).__name__
+        self._persist(delivered)
+        return sent
+
+    last_telemetry_error = None
+
+    def _persist(self, delivered):
+        temp = self.path.with_name("%s.%d.%d.tmp" % (self.path.name, os.getpid(), threading.get_ident()))
         temp.write_text(json.dumps({"delivered": sorted(delivered)}, indent=2), encoding="utf-8")
         os.replace(temp, self.path)
-        return sent
 
     @staticmethod
     def _event_type(task_type, state, output):
