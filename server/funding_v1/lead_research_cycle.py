@@ -16,7 +16,8 @@ PRICE_EUR = 25
 
 
 def _provenance(source_url):
-    return {"source": source_url, "confidence": "VERIFIED", "reference": source_url}
+    # VEGETA 26140134cf: l'URL e' digitato dall'owner e il sistema non lo apre (nessun browsing): e' DICHIARATO, non verificato.
+    return {"source": source_url, "confidence": "DECLARED", "reference": source_url}
 
 
 def _slug(value):
@@ -111,18 +112,18 @@ def book_observed_payment(store, *, lead_id, external_reference, cost=0):
         "payment_id": payment_id, "offer_id": OFFER_ID, "lead_id": lead_id,
         "amount": PRICE_EUR, "currency": "EUR", "method": "REVOLUT", "status": "PAID",
         "external_reference": reference, "money_movement_capability": False,
-        "provenance": {"source": "revolut", "confidence": "VERIFIED", "reference": reference},
+        "provenance": {"source": "revolut", "confidence": "DECLARED", "reference": reference},   # riferimento digitato dall'owner: il sistema non interroga Revolut
     }, idempotency_key=f"pay:{reference}")
     store.transition_lead(lead_id, "WON", idempotency_key=f"won:{reference}")
     return store.record_revenue(
         payment_id=payment_id, cost=cost, time_spent="observed",
         acquisition_source="manual outreach",
-        provenance={"source": "revolut", "confidence": "VERIFIED", "reference": reference},
+        provenance={"source": "revolut", "confidence": "DECLARED", "reference": reference},
         idempotency_key=f"rev:{reference}")
 
 
 def public_status(store):
-    ensure_catalog(store)
+    # VEGETA 26140134cf: chiamata da un GET -> nessun effetto di scrittura (il catalogo si crea alla prima apertura di un prospect).
     state = store.snapshot()
     return {
         "offer_id": OFFER_ID,

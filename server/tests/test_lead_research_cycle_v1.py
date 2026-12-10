@@ -58,3 +58,28 @@ def test_delivery_and_payment_stay_closed_until_the_facts_exist(tmp_path):
                                     external_reference="revolut-observed-1001", cost=0)
     assert revenue["amount"] == 25 and revenue["gross_margin"] == 25
     assert book.snapshot()["leads"][0]["status"] == "WON"
+
+
+# --- VEGETA 26140134cf: GET senza effetti di scrittura; provenance dichiarata, non "verificata" -----------------
+def test_public_status_is_read_only_on_an_empty_store(tmp_path):
+    import json
+    book = store(tmp_path)
+    before = json.dumps(book.snapshot(), sort_keys=True)
+    status = public_status(book)
+    assert json.dumps(book.snapshot(), sort_keys=True) == before, "il GET di stato ha scritto nello store"
+    assert status["leads"] == [] and status["moves_money"] is False
+    ledger = tmp_path / "ledger.jsonl"
+    assert not ledger.exists() or ledger.read_text(encoding="utf-8").strip() == ""
+
+
+def test_owner_typed_facts_are_declared_not_verified(tmp_path):
+    book = store(tmp_path)
+    opened = open_prospect(book, display_name="Ada", company="Ada Web", source_url="https://ada.example")
+    interested(book, opened["lead_id"])
+    attach_delivery(book, opened["lead_id"], items())
+    book_observed_payment(book, lead_id=opened["lead_id"], external_reference="revolut-observed-1001", cost=0)
+    state = book.snapshot()
+    confidences = {(state["leads"][0].get("provenance") or {}).get("confidence")}
+    confidences |= {(x.get("provenance") or {}).get("confidence") for x in state["payments"]}
+    confidences |= {(x.get("provenance") or {}).get("confidence") for x in state.get("revenue", state.get("revenues", []))}
+    assert "VERIFIED" not in confidences, "dati digitati dall'owner marcati come verificati dal sistema: %s" % sorted(map(str, confidences))
