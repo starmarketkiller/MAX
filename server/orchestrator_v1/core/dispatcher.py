@@ -28,7 +28,7 @@ def _sanitized_error(exc):
 class DurableQueueDispatcher:
     def __init__(self, orchestrator, *, poll_seconds=2.0, lease_seconds=900,
                  max_backoff_seconds=60, shutdown_timeout_seconds=25,
-                 provider_connector=None, yield_predicate=None):
+                 provider_connector=None, yield_predicate=None, admit=None):
         self.orchestrator = orchestrator
         self.queue = orchestrator.queue
         self.ledger = orchestrator.ledger
@@ -40,6 +40,9 @@ class DurableQueueDispatcher:
         # P0 JARVIS_INTERACTIVE: when this returns True no new background
         # work is claimed this tick (running work is never interrupted).
         self.yield_predicate = yield_predicate
+        # Admit sees only the task id. It runs before process_task, so a refusal
+        # does not read action parameters or source files.
+        self.admit = admit
         self.owner_id = f"dispatcher:{os.getpid()}:{uuid.uuid4().hex[:12]}"
         self._stop = threading.Event()
         self._thread = None
@@ -104,6 +107,13 @@ class DurableQueueDispatcher:
             {"owner_id": self.owner_id, "attempt": record.get("dispatch_attempts", 1)},
             actor="durable_queue_dispatcher_v1")
         try:
+            if self.admit is not None and not self.admit(task_id):
+                self.queue.transition(task_id, "BLOCKED",
+                    dispatch_last_error="AUTHORIZATION_PERIMETER")
+                self.ledger.append("TASK_BLOCKED", task_id,
+                    {"reason": "authorization perimeter refused the task before execution"},
+                    actor="durable_queue_dispatcher_v1")
+                return True
             self.ledger.append("TASK_EXECUTION_STARTED", task_id,
                 {"owner_id": self.owner_id}, actor="durable_queue_dispatcher_v1")
             self.orchestrator.process_task(task_id, claim_token=token)

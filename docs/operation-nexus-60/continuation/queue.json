@@ -1,0 +1,592 @@
+{
+  "TASK_BACKLOG_TRADING_LIVE": {
+    "task_id": "TASK_BACKLOG_TRADING_LIVE",
+    "manifest": {
+      "task_id": "TASK_BACKLOG_TRADING_LIVE",
+      "title": "TASK_BACKLOG_TRADING_LIVE",
+      "objective": "TASK_BACKLOG_TRADING_LIVE",
+      "task_type": "MAINTENANCE",
+      "priority": "NORMAL",
+      "risk_level": "A0",
+      "scientific_risk": "NONE",
+      "code_risk": "NONE",
+      "financial_risk": "NONE",
+      "required_capabilities": [
+        "isolated_local_hash"
+      ],
+      "deterministic_tools_available": true,
+      "repo_scope": "isolated",
+      "files_allowed": [
+        "server/jarvis_v1/nexus60_window.py"
+      ],
+      "files_forbidden": [
+        ".env",
+        "holdout",
+        "vault/"
+      ],
+      "dependencies": [],
+      "blockers": [],
+      "expected_artifacts": [
+        "sha256"
+      ],
+      "success_criteria": [
+        "hash matches"
+      ],
+      "verifier": "independent-rehash",
+      "estimated_complexity": "TRIVIAL",
+      "estimated_runtime": "1m",
+      "premium_allowed": false,
+      "preferred_executor": "TIER0_DETERMINISTIC",
+      "fallback_executors": [],
+      "approval_required": "AUTO",
+      "created_by": "operational-cycle",
+      "created_at": "2026-12-08T19:00:00Z",
+      "tenant_id": "tenant-1",
+      "account_scope_id": null
+    },
+    "state": "BLOCKED",
+    "priority": "NORMAL",
+    "dependencies": [],
+    "action": "check_files_exist",
+    "action_params": {
+      "paths": [
+        "contracts/task-manifest.schema.json"
+      ]
+    },
+    "executor": null,
+    "retry_count": 0,
+    "created_at": "2026-12-10T20:38:26.710673+00:00",
+    "updated_at": "2026-12-10T20:38:26.791030+00:00",
+    "started_at": null,
+    "completed_at": null,
+    "result_packet": null,
+    "provenance": {
+      "source": "orchestrator_v1_core",
+      "created_by": "operational-cycle"
+    },
+    "escalation": null,
+    "dispatch_claim": null,
+    "dispatch_attempts": 1,
+    "dispatch_next_attempt_at": null,
+    "dispatch_last_error": "AUTHORIZATION_PERIMETER",
+    "idempotency": {
+      "scope": "nexus-60-window",
+      "key": "TASK_BACKLOG_TRADING_LIVE",
+      "request_fingerprint": "b6c2dd47e3e59ca35448d4a9be368cddb2eb876a655f3b1d2e42c5ca8ae4d81b"
+    }
+  },
+  "TASK_BACKLOG_GOKU_BUNDLE": {
+    "task_id": "TASK_BACKLOG_GOKU_BUNDLE",
+    "manifest": {
+      "task_id": "TASK_BACKLOG_GOKU_BUNDLE",
+      "title": "TASK_BACKLOG_GOKU_BUNDLE",
+      "objective": "TASK_BACKLOG_GOKU_BUNDLE",
+      "task_type": "MAINTENANCE",
+      "priority": "NORMAL",
+      "risk_level": "A0",
+      "scientific_risk": "NONE",
+      "code_risk": "NONE",
+      "financial_risk": "NONE",
+      "required_capabilities": [
+        "isolated_local_hash"
+      ],
+      "deterministic_tools_available": true,
+      "repo_scope": "isolated",
+      "files_allowed": [
+        "server/jarvis_v1/nexus60_window.py"
+      ],
+      "files_forbidden": [
+        ".env",
+        "holdout",
+        "vault/"
+      ],
+      "dependencies": [],
+      "blockers": [],
+      "expected_artifacts": [
+        "sha256"
+      ],
+      "success_criteria": [
+        "hash matches"
+      ],
+      "verifier": "independent-rehash",
+      "estimated_complexity": "TRIVIAL",
+      "estimated_runtime": "1m",
+      "premium_allowed": false,
+      "preferred_executor": "TIER0_DETERMINISTIC",
+      "fallback_executors": [],
+      "approval_required": "AUTO",
+      "created_by": "operational-cycle",
+      "created_at": "2026-12-08T19:00:00Z",
+      "tenant_id": "tenant-1",
+      "account_scope_id": null
+    },
+    "state": "BLOCKED",
+    "priority": "NORMAL",
+    "dependencies": [],
+    "action": "check_files_exist",
+    "action_params": {
+      "paths": [
+        "contracts/task-manifest.schema.json"
+      ]
+    },
+    "executor": null,
+    "retry_count": 0,
+    "created_at": "2026-12-10T20:38:26.721759+00:00",
+    "updated_at": "2026-12-10T20:38:26.820107+00:00",
+    "started_at": null,
+    "completed_at": null,
+    "result_packet": null,
+    "provenance": {
+      "source": "orchestrator_v1_core",
+      "created_by": "operational-cycle"
+    },
+    "escalation": null,
+    "dispatch_claim": null,
+    "dispatch_attempts": 1,
+    "dispatch_next_attempt_at": null,
+    "dispatch_last_error": "AUTHORIZATION_PERIMETER",
+    "idempotency": {
+      "scope": "nexus-60-window",
+      "key": "TASK_BACKLOG_GOKU_BUNDLE",
+      "request_fingerprint": "90e3353adb2463c9e78e33f95fea717ea7ceb320a03cd685f2ff916339e136e9"
+    }
+  },
+  "TASK_BACKLOG_AIDER_FILE_PARAMETER": {
+    "task_id": "TASK_BACKLOG_AIDER_FILE_PARAMETER",
+    "manifest": {
+      "task_id": "TASK_BACKLOG_AIDER_FILE_PARAMETER",
+      "title": "TASK_BACKLOG_AIDER_FILE_PARAMETER",
+      "objective": "TASK_BACKLOG_AIDER_FILE_PARAMETER",
+      "task_type": "MAINTENANCE",
+      "priority": "NORMAL",
+      "risk_level": "A0",
+      "scientific_risk": "NONE",
+      "code_risk": "NONE",
+      "financial_risk": "NONE",
+      "required_capabilities": [
+        "isolated_local_hash"
+      ],
+      "deterministic_tools_available": true,
+      "repo_scope": "isolated",
+      "files_allowed": [
+        "server/jarvis_v1/nexus60_window.py"
+      ],
+      "files_forbidden": [
+        ".env",
+        "holdout",
+        "vault/"
+      ],
+      "dependencies": [],
+      "blockers": [],
+      "expected_artifacts": [
+        "sha256"
+      ],
+      "success_criteria": [
+        "hash matches"
+      ],
+      "verifier": "independent-rehash",
+      "estimated_complexity": "TRIVIAL",
+      "estimated_runtime": "1m",
+      "premium_allowed": false,
+      "preferred_executor": "TIER0_DETERMINISTIC",
+      "fallback_executors": [],
+      "approval_required": "AUTO",
+      "created_by": "operational-cycle",
+      "created_at": "2026-12-08T19:00:00Z",
+      "tenant_id": "tenant-1",
+      "account_scope_id": null
+    },
+    "state": "COMPLETED",
+    "priority": "NORMAL",
+    "dependencies": [],
+    "action": "verify_aider_file_parameter",
+    "action_params": {
+      "evidence": "C:\\Users\\User\\ClaudeWork\\NEXUS_JARVIS_OPERATIONAL_01\\runtime\\operation-nexus-60-window\\TASK_BACKLOG_AIDER_FILE_PARAMETER.evidence.json"
+    },
+    "executor": "deterministic_worker",
+    "retry_count": 0,
+    "created_at": "2026-12-10T20:38:26.731759+00:00",
+    "updated_at": "2026-12-10T20:38:26.880187+00:00",
+    "started_at": "2026-12-10T20:38:26.846635+00:00",
+    "completed_at": "2026-12-10T20:38:26.872182+00:00",
+    "result_packet": {
+      "task_id": "TASK_BACKLOG_AIDER_FILE_PARAMETER",
+      "executor": "deterministic_worker",
+      "start_time": "2026-12-10T20:38:26.857646+00:00",
+      "end_time": "2026-12-10T20:38:26.871182+00:00",
+      "files_read": [],
+      "files_changed": [
+        "C:\\Users\\User\\ClaudeWork\\NEXUS_JARVIS_OPERATIONAL_01\\runtime\\operation-nexus-60-window\\TASK_BACKLOG_AIDER_FILE_PARAMETER.evidence.json"
+      ],
+      "tools_or_commands": [
+        "verify_aider_file_parameter"
+      ],
+      "artifacts_created": [],
+      "tests": {
+        "ran": false,
+        "passed": 0,
+        "failed": 0
+      },
+      "verifier": {
+        "ran": true,
+        "passed": true,
+        "errors": []
+      },
+      "commit": null,
+      "push_status": "NOT_APPLICABLE",
+      "decision": "COMPLETED",
+      "confidence": "HIGH",
+      "limitations": [],
+      "unresolved_issues": [],
+      "suggested_next_tasks": [],
+      "escalation_needed": {
+        "needed": false,
+        "reason": null,
+        "target_tier": null
+      }
+    },
+    "provenance": {
+      "source": "orchestrator_v1_core",
+      "created_by": "operational-cycle"
+    },
+    "escalation": null,
+    "dispatch_claim": null,
+    "dispatch_attempts": 1,
+    "dispatch_next_attempt_at": null,
+    "dispatch_last_error": null,
+    "idempotency": {
+      "scope": "nexus-60-window",
+      "key": "TASK_BACKLOG_AIDER_FILE_PARAMETER",
+      "request_fingerprint": "3fb97854d5c28dd0ac5bdbaf3664245eaa7f9a3ca560152106a9d7aa8602c70c"
+    }
+  },
+  "TASK_BACKLOG_OPENCODE_LOCAL_PROVIDER": {
+    "task_id": "TASK_BACKLOG_OPENCODE_LOCAL_PROVIDER",
+    "manifest": {
+      "task_id": "TASK_BACKLOG_OPENCODE_LOCAL_PROVIDER",
+      "title": "TASK_BACKLOG_OPENCODE_LOCAL_PROVIDER",
+      "objective": "TASK_BACKLOG_OPENCODE_LOCAL_PROVIDER",
+      "task_type": "MAINTENANCE",
+      "priority": "NORMAL",
+      "risk_level": "A0",
+      "scientific_risk": "NONE",
+      "code_risk": "NONE",
+      "financial_risk": "NONE",
+      "required_capabilities": [
+        "isolated_local_hash"
+      ],
+      "deterministic_tools_available": true,
+      "repo_scope": "isolated",
+      "files_allowed": [
+        "server/jarvis_v1/nexus60_window.py"
+      ],
+      "files_forbidden": [
+        ".env",
+        "holdout",
+        "vault/"
+      ],
+      "dependencies": [],
+      "blockers": [],
+      "expected_artifacts": [
+        "sha256"
+      ],
+      "success_criteria": [
+        "hash matches"
+      ],
+      "verifier": "independent-rehash",
+      "estimated_complexity": "TRIVIAL",
+      "estimated_runtime": "1m",
+      "premium_allowed": false,
+      "preferred_executor": "TIER0_DETERMINISTIC",
+      "fallback_executors": [],
+      "approval_required": "AUTO",
+      "created_by": "operational-cycle",
+      "created_at": "2026-12-08T19:00:00Z",
+      "tenant_id": "tenant-1",
+      "account_scope_id": null
+    },
+    "state": "COMPLETED",
+    "priority": "NORMAL",
+    "dependencies": [],
+    "action": "inspect_opencode_provider",
+    "action_params": {
+      "evidence": "C:\\Users\\User\\ClaudeWork\\NEXUS_JARVIS_OPERATIONAL_01\\runtime\\operation-nexus-60-window\\TASK_BACKLOG_OPENCODE_LOCAL_PROVIDER.evidence.json"
+    },
+    "executor": "deterministic_worker",
+    "retry_count": 0,
+    "created_at": "2026-12-10T20:38:26.741202+00:00",
+    "updated_at": "2026-12-10T20:38:28.062778+00:00",
+    "started_at": "2026-12-10T20:38:26.905943+00:00",
+    "completed_at": "2026-12-10T20:38:28.055780+00:00",
+    "result_packet": {
+      "task_id": "TASK_BACKLOG_OPENCODE_LOCAL_PROVIDER",
+      "executor": "deterministic_worker",
+      "start_time": "2026-12-10T20:38:26.914944+00:00",
+      "end_time": "2026-12-10T20:38:28.054776+00:00",
+      "files_read": [],
+      "files_changed": [
+        "C:\\Users\\User\\ClaudeWork\\NEXUS_JARVIS_OPERATIONAL_01\\runtime\\operation-nexus-60-window\\TASK_BACKLOG_OPENCODE_LOCAL_PROVIDER.evidence.json"
+      ],
+      "tools_or_commands": [
+        "inspect_opencode_provider"
+      ],
+      "artifacts_created": [],
+      "tests": {
+        "ran": false,
+        "passed": 0,
+        "failed": 0
+      },
+      "verifier": {
+        "ran": true,
+        "passed": true,
+        "errors": []
+      },
+      "commit": null,
+      "push_status": "NOT_APPLICABLE",
+      "decision": "COMPLETED",
+      "confidence": "HIGH",
+      "limitations": [],
+      "unresolved_issues": [],
+      "suggested_next_tasks": [],
+      "escalation_needed": {
+        "needed": false,
+        "reason": null,
+        "target_tier": null
+      }
+    },
+    "provenance": {
+      "source": "orchestrator_v1_core",
+      "created_by": "operational-cycle"
+    },
+    "escalation": null,
+    "dispatch_claim": null,
+    "dispatch_attempts": 1,
+    "dispatch_next_attempt_at": null,
+    "dispatch_last_error": null,
+    "idempotency": {
+      "scope": "nexus-60-window",
+      "key": "TASK_BACKLOG_OPENCODE_LOCAL_PROVIDER",
+      "request_fingerprint": "22ecc8fbc8fb363fab1fe3323dac70f4dabfb00749f20379e42a5132aba05a05"
+    }
+  },
+  "TASK_EXECUTOR_AVAILABILITY": {
+    "task_id": "TASK_EXECUTOR_AVAILABILITY",
+    "manifest": {
+      "task_id": "TASK_EXECUTOR_AVAILABILITY",
+      "title": "TASK_EXECUTOR_AVAILABILITY",
+      "objective": "TASK_EXECUTOR_AVAILABILITY",
+      "task_type": "MAINTENANCE",
+      "priority": "NORMAL",
+      "risk_level": "A0",
+      "scientific_risk": "NONE",
+      "code_risk": "NONE",
+      "financial_risk": "NONE",
+      "required_capabilities": [
+        "isolated_local_hash"
+      ],
+      "deterministic_tools_available": true,
+      "repo_scope": "isolated",
+      "files_allowed": [
+        "server/jarvis_v1/nexus60_window.py"
+      ],
+      "files_forbidden": [
+        ".env",
+        "holdout",
+        "vault/"
+      ],
+      "dependencies": [],
+      "blockers": [],
+      "expected_artifacts": [
+        "sha256"
+      ],
+      "success_criteria": [
+        "hash matches"
+      ],
+      "verifier": "independent-rehash",
+      "estimated_complexity": "TRIVIAL",
+      "estimated_runtime": "1m",
+      "premium_allowed": false,
+      "preferred_executor": "TIER0_DETERMINISTIC",
+      "fallback_executors": [],
+      "approval_required": "AUTO",
+      "created_by": "operational-cycle",
+      "created_at": "2026-12-08T19:00:00Z",
+      "tenant_id": "tenant-1",
+      "account_scope_id": null
+    },
+    "state": "COMPLETED",
+    "priority": "NORMAL",
+    "dependencies": [],
+    "action": "probe_executor_availability",
+    "action_params": {
+      "evidence": "C:\\Users\\User\\ClaudeWork\\NEXUS_JARVIS_OPERATIONAL_01\\runtime\\operation-nexus-60-window\\TASK_EXECUTOR_AVAILABILITY.evidence.json"
+    },
+    "executor": "deterministic_worker",
+    "retry_count": 0,
+    "created_at": "2026-12-10T20:38:26.752259+00:00",
+    "updated_at": "2026-12-10T20:38:28.702922+00:00",
+    "started_at": "2026-12-10T20:38:28.087828+00:00",
+    "completed_at": "2026-12-10T20:38:28.696405+00:00",
+    "result_packet": {
+      "task_id": "TASK_EXECUTOR_AVAILABILITY",
+      "executor": "deterministic_worker",
+      "start_time": "2026-12-10T20:38:28.095489+00:00",
+      "end_time": "2026-12-10T20:38:28.696405+00:00",
+      "files_read": [],
+      "files_changed": [
+        "C:\\Users\\User\\ClaudeWork\\NEXUS_JARVIS_OPERATIONAL_01\\runtime\\operation-nexus-60-window\\TASK_EXECUTOR_AVAILABILITY.evidence.json"
+      ],
+      "tools_or_commands": [
+        "probe_executor_availability"
+      ],
+      "artifacts_created": [],
+      "tests": {
+        "ran": false,
+        "passed": 0,
+        "failed": 0
+      },
+      "verifier": {
+        "ran": true,
+        "passed": true,
+        "errors": []
+      },
+      "commit": null,
+      "push_status": "NOT_APPLICABLE",
+      "decision": "COMPLETED",
+      "confidence": "HIGH",
+      "limitations": [],
+      "unresolved_issues": [],
+      "suggested_next_tasks": [],
+      "escalation_needed": {
+        "needed": false,
+        "reason": null,
+        "target_tier": null
+      }
+    },
+    "provenance": {
+      "source": "orchestrator_v1_core",
+      "created_by": "operational-cycle"
+    },
+    "escalation": null,
+    "dispatch_claim": null,
+    "dispatch_attempts": 1,
+    "dispatch_next_attempt_at": null,
+    "dispatch_last_error": null,
+    "idempotency": {
+      "scope": "nexus-60-window",
+      "key": "TASK_EXECUTOR_AVAILABILITY",
+      "request_fingerprint": "7d6798f0295ab37057492f7ca8171faa41728a2bd221239bb2163941f94078c1"
+    }
+  },
+  "TASK_QUEUE_LEDGER_RECOVERY": {
+    "task_id": "TASK_QUEUE_LEDGER_RECOVERY",
+    "manifest": {
+      "task_id": "TASK_QUEUE_LEDGER_RECOVERY",
+      "title": "TASK_QUEUE_LEDGER_RECOVERY",
+      "objective": "TASK_QUEUE_LEDGER_RECOVERY",
+      "task_type": "MAINTENANCE",
+      "priority": "NORMAL",
+      "risk_level": "A0",
+      "scientific_risk": "NONE",
+      "code_risk": "NONE",
+      "financial_risk": "NONE",
+      "required_capabilities": [
+        "isolated_local_hash"
+      ],
+      "deterministic_tools_available": true,
+      "repo_scope": "isolated",
+      "files_allowed": [
+        "server/jarvis_v1/nexus60_window.py"
+      ],
+      "files_forbidden": [
+        ".env",
+        "holdout",
+        "vault/"
+      ],
+      "dependencies": [],
+      "blockers": [],
+      "expected_artifacts": [
+        "sha256"
+      ],
+      "success_criteria": [
+        "hash matches"
+      ],
+      "verifier": "independent-rehash",
+      "estimated_complexity": "TRIVIAL",
+      "estimated_runtime": "1m",
+      "premium_allowed": false,
+      "preferred_executor": "TIER0_DETERMINISTIC",
+      "fallback_executors": [],
+      "approval_required": "AUTO",
+      "created_by": "operational-cycle",
+      "created_at": "2026-12-08T19:00:00Z",
+      "tenant_id": "tenant-1",
+      "account_scope_id": null
+    },
+    "state": "COMPLETED",
+    "priority": "NORMAL",
+    "dependencies": [],
+    "action": "reconcile_queue_ledger",
+    "action_params": {
+      "queue_path": "C:\\Users\\User\\ClaudeWork\\NEXUS_JARVIS_OPERATIONAL_01\\runtime\\operation-nexus-60-window\\queue.json",
+      "ledger_path": "C:\\Users\\User\\ClaudeWork\\NEXUS_JARVIS_OPERATIONAL_01\\runtime\\operation-nexus-60-window\\ledger.jsonl",
+      "evidence": "C:\\Users\\User\\ClaudeWork\\NEXUS_JARVIS_OPERATIONAL_01\\runtime\\operation-nexus-60-window\\TASK_QUEUE_LEDGER_RECOVERY.evidence.json"
+    },
+    "executor": "deterministic_worker",
+    "retry_count": 0,
+    "created_at": "2026-12-10T20:38:26.764267+00:00",
+    "updated_at": "2026-12-10T20:38:28.753034+00:00",
+    "started_at": "2026-12-10T20:38:28.723443+00:00",
+    "completed_at": "2026-12-10T20:38:28.744987+00:00",
+    "result_packet": {
+      "task_id": "TASK_QUEUE_LEDGER_RECOVERY",
+      "executor": "deterministic_worker",
+      "start_time": "2026-12-10T20:38:28.732458+00:00",
+      "end_time": "2026-12-10T20:38:28.743970+00:00",
+      "files_read": [],
+      "files_changed": [
+        "C:\\Users\\User\\ClaudeWork\\NEXUS_JARVIS_OPERATIONAL_01\\runtime\\operation-nexus-60-window\\TASK_QUEUE_LEDGER_RECOVERY.evidence.json"
+      ],
+      "tools_or_commands": [
+        "reconcile_queue_ledger"
+      ],
+      "artifacts_created": [],
+      "tests": {
+        "ran": false,
+        "passed": 0,
+        "failed": 0
+      },
+      "verifier": {
+        "ran": true,
+        "passed": true,
+        "errors": []
+      },
+      "commit": null,
+      "push_status": "NOT_APPLICABLE",
+      "decision": "COMPLETED",
+      "confidence": "HIGH",
+      "limitations": [],
+      "unresolved_issues": [],
+      "suggested_next_tasks": [],
+      "escalation_needed": {
+        "needed": false,
+        "reason": null,
+        "target_tier": null
+      }
+    },
+    "provenance": {
+      "source": "orchestrator_v1_core",
+      "created_by": "operational-cycle"
+    },
+    "escalation": null,
+    "dispatch_claim": null,
+    "dispatch_attempts": 1,
+    "dispatch_next_attempt_at": null,
+    "dispatch_last_error": null,
+    "idempotency": {
+      "scope": "nexus-60-window",
+      "key": "TASK_QUEUE_LEDGER_RECOVERY",
+      "request_fingerprint": "001ac346fd431e2540b075f7ddf15130ea82abac10d3e5de9bdc2fcaf51319cf"
+    }
+  }
+}

@@ -21,12 +21,12 @@ def need_gb() -> float:
     return MIN_FREE_RAM_GB + MODEL_GB
 
 
-def aider_command(message: str, map_tokens: str = "0") -> list[str]:
+def aider_command(message: str, map_tokens: str = "0", source_file: str | None = None) -> list[str]:
     if not message.strip():
         raise ValueError("message")
     if not str(map_tokens).isdigit():
         raise ValueError("map_tokens")
-    return [
+    command = [
         str(AIDER_PYTHON), "-m", "aider",
         "--model", f"ollama_chat/{MODEL}",
         "--no-analytics", "--no-auto-commits", "--no-dirty-commits",
@@ -34,6 +34,12 @@ def aider_command(message: str, map_tokens: str = "0") -> list[str]:
         "--map-tokens", str(map_tokens), "--no-stream",
         "--message", message,
     ]
+    if source_file is not None:
+        name = str(source_file).replace("\\", "/")
+        if not name or name.startswith("/") or ":" in name or any(part == ".." for part in name.split("/")):
+            raise ValueError("source_file")
+        command.extend(["--file", name])
+    return command
 
 
 def attempt(free_ram_gb: float, message: str) -> dict:

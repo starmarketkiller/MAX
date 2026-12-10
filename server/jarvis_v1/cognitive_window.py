@@ -537,7 +537,7 @@ def run_harness(report: dict, *, root: Path | None = None, launch=None, free_gb=
         if blocked({"harness": "nexus-aider", "map_tokens": budget}):
             break
         (root / "clamp.py").write_text(BROKEN_CLAMP, encoding="utf-8")
-        command = aider_command(CLAMP_MESSAGE, map_tokens=budget)
+        command = aider_command(CLAMP_MESSAGE, map_tokens=budget, source_file="clamp.py")
         started = time.time()
         try:
             completed = launch(command, root)

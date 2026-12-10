@@ -61,3 +61,5 @@ MetaTester, Desktop Commander, il servizio TeamViewer e il Python 3.12 principal
 ## Seguito NEXUS 60
 
 La correzione del giudice è in `docs/operation-nexus-60/`. Il checkpoint originale non è stato riscritto. Nessuna nuova chiamata ai modelli.
+
+La finestra successiva è in `docs/operation-nexus-60/continuation/`. Quattro attività deterministiche sono passate dal dispatcher esistente. Trading e GOKU sono stati rifiutati prima dell'esecuzione. Aider ha il parametro file nel comando e non ha dimostrato coding. OpenCode 1.19.6 non ha un provider Ollama configurato e non è stato eseguito.

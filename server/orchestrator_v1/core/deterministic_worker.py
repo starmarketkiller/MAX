@@ -402,6 +402,40 @@ def rescore_local_judge(checkpoint, evidence):
 ACTIONS["rescore_local_judge"] = rescore_local_judge
 
 
+def _window_action(name, **params):
+    r = _base_result()
+    server = os.path.join(ROOT, "server")
+    if server not in sys.path:
+        sys.path.insert(0, server)
+    from jarvis_v1 import nexus60_window
+    produced = getattr(nexus60_window, name)(**params)
+    r.update(produced)
+    return r
+
+
+def verify_aider_file_parameter(evidence):
+    return _window_action("verify_aider_file_parameter", evidence=evidence)
+
+
+def inspect_opencode_provider(evidence):
+    return _window_action("inspect_opencode_provider", evidence=evidence)
+
+
+def probe_executor_availability(evidence):
+    return _window_action("probe_executor_availability", evidence=evidence)
+
+
+def reconcile_queue_ledger(queue_path, ledger_path, evidence):
+    return _window_action("reconcile_queue_ledger", queue_path=queue_path,
+                          ledger_path=ledger_path, evidence=evidence)
+
+
+ACTIONS["verify_aider_file_parameter"] = verify_aider_file_parameter
+ACTIONS["inspect_opencode_provider"] = inspect_opencode_provider
+ACTIONS["probe_executor_availability"] = probe_executor_availability
+ACTIONS["reconcile_queue_ledger"] = reconcile_queue_ledger
+
+
 def execute(action, params):
     if action not in ACTIONS:
         r = _base_result()
