@@ -72,8 +72,20 @@ def _hdr(extra=None):
     h = dict(_login_headers()); h.update(CONFIRM if extra is None else extra); return h
 
 
-def test_analysis_senza_chiave_errore_controllato(monkeypatch):
+def _grant_for(monkeypatch, tmp_path, subject, report):
+    """F02: concessione lato server (il consenso nel body non basta). Scritta dall'operatore, qui dal test."""
+    import json as _json
+    from agents import analyst_grants as _ag, backtest_analyst as _ba
+    g = {"grant_id": "T1", "subject": subject, "report_sha256": _ag.report_digest(report), "destination": _ba.DESTINATION,
+         "max_calls": 5, "max_output_tokens": 3000, "max_input_bytes": 262144, "not_before": 0, "expires_at": 2 ** 40}
+    path = tmp_path / "grants.json"
+    path.write_text(_json.dumps({"grants": [g]}), encoding="utf-8")
+    monkeypatch.setenv(_ag.GRANTS_ENV, str(path))
+
+
+def test_analysis_senza_chiave_errore_controllato(monkeypatch, tmp_path):
     monkeypatch.setenv("NEXUS_BACKTEST_ANALYST_ENABLED", "1")
+    _grant_for(monkeypatch, tmp_path, nexus_app.ADMIN_USER, "PF 1.5, WR 40%, DD 8%, 120 trade")
     r = client.post("/api/agents/backtest-analysis",
                     headers=_hdr(),
                     json={"report": "PF 1.5, WR 40%, DD 8%, 120 trade", **AUTH})
@@ -193,16 +205,18 @@ def test_disabilitato_non_legge_il_corpo(monkeypatch):
     assert counter["n"] == 0, "il corpo e' stato letto nonostante l'analyst fosse disabilitato"
 
 
-def test_corpo_senza_content_length_viene_interrotto_al_limite(monkeypatch):
+def test_corpo_senza_content_length_viene_interrotto_al_limite(monkeypatch, tmp_path):
     monkeypatch.setenv("NEXUS_BACKTEST_ANALYST_ENABLED", "1")
+    _grant_for(monkeypatch, tmp_path, "testuser", "x")
     counter = {"n": 0}
     chunks = [b"x" * 65536] * 200     # 12,5 MiB senza Content-Length (chunked)
     assert _call(_direct_request(chunks, counter)) == 413
     assert counter["n"] <= 8, "il server ha continuato a leggere oltre il limite: %d letture" % counter["n"]
 
 
-def test_corpo_valido_entro_il_limite_viene_letto_per_intero(monkeypatch):
+def test_corpo_valido_entro_il_limite_viene_letto_per_intero(monkeypatch, tmp_path):
     monkeypatch.setenv("NEXUS_BACKTEST_ANALYST_ENABLED", "1")
+    _grant_for(monkeypatch, tmp_path, "testuser", "x")
     counter = {"n": 0}
     status = _call(_direct_request([b'{"report": "r", ', b'"question": "q"}'], counter))
     assert status in (400, 403, 503, 502)       # niente chiave/autorizzazioni: errore controllato, non 413

@@ -7444,6 +7444,7 @@ def coach_notifications_read(user: str = Depends(require_user)):
 # NEXUS_OPENAI_MODEL. Se la chiave manca gli endpoint rispondono con un
 # errore controllato senza impattare il resto del backend.
 from agents import backtest_analyst  # noqa: E402
+from agents import analyst_grants  # noqa: E402
 
 
 _ANALYST_CONFIRM_HEADER = "x-nexus-confirm"
@@ -7457,7 +7458,7 @@ async def agents_backtest_analysis(request: Request, user: str = Depends(require
     Body: {"report": <str|dict|list>, "question": <str opzionale>, "authorize_transmission": true, "authorize_spend": true}.
     DISABILITATO di default (NEXUS_BACKTEST_ANALYST_ENABLED). Protezione del POST: header personalizzato
     `X-Nexus-Confirm: backtest-analysis` (forza il preflight CORS: una pagina esterna non lo imposta senza consenso),
-    Content-Type JSON, dimensione massima del corpo. L'invio dei dati e la spesa vanno autorizzati nel corpo."""
+    Content-Type JSON, dimensione massima del corpo. L'invio dei dati e la spesa richiedono una CONCESSIONE lato server (NEXUS_BACKTEST_ANALYST_GRANTS), non consensi nel corpo."""
     if (request.headers.get(_ANALYST_CONFIRM_HEADER) or "") != _ANALYST_CONFIRM_VALUE:
         raise HTTPException(status_code=403, detail="Header di conferma mancante: X-Nexus-Confirm: backtest-analysis")
     if "application/json" not in (request.headers.get("content-type") or "").lower():
@@ -7470,6 +7471,10 @@ async def agents_backtest_analysis(request: Request, user: str = Depends(require
     if not backtest_analyst.is_enabled():
         raise HTTPException(status_code=403, detail="Backtest Analyst disabilitato: impostare NEXUS_BACKTEST_ANALYST_ENABLED=1 sul backend "
                                                     "(trasmette dati a un servizio esterno a pagamento).")
+    # F02 (VEGETA 24fbb850e7): i consensi nel body non sono una prova. Serve una concessione scritta dall'operatore
+    # sul server, legata a soggetto, report, destinazione, limite di spesa e validita'. Primo controllo PRIMA del body.
+    if not analyst_grants.has_candidate(user, backtest_analyst.DESTINATION):
+        raise HTTPException(status_code=403, detail="Autorizzazione non concessa dal server: nessuna concessione valida per questo soggetto e destinazione")
     chunks, total = [], 0
     async for chunk in request.stream():
         total += len(chunk)
@@ -7483,11 +7488,19 @@ async def agents_backtest_analysis(request: Request, user: str = Depends(require
         raise HTTPException(status_code=400, detail="JSON non valido")
     if not isinstance(body, dict):
         raise HTTPException(status_code=400, detail="Il corpo deve essere un oggetto JSON")
+    report = body.get("report")
+    if report is None or (isinstance(report, str) and not report.strip()):
+        raise HTTPException(status_code=400, detail="Nessun report da analizzare")
+    req_tokens = backtest_analyst.clamp_max_tokens(body.get("max_tokens", backtest_analyst.MAX_TOKENS_DEFAULT))
+    grant, why = analyst_grants.verify(subject=user, report=report, destination=backtest_analyst.DESTINATION, requested_max_tokens=req_tokens)
+    if grant is None:
+        raise HTTPException(status_code=403, detail="Autorizzazione non concessa dal server (%s)" % why)
+    if not analyst_grants.consume(grant, subject=user, report=report):
+        raise HTTPException(status_code=403, detail="Autorizzazione non concessa dal server (%s)" % analyst_grants.SPEND_CALLS)
+    # authorize_* nel body sono IGNORATI: la verifica e' quella del server, appena fatta.
     result, err = backtest_analyst.analyze(
-        body.get("report"), question=body.get("question"),
-        max_tokens=body.get("max_tokens", backtest_analyst.MAX_TOKENS_DEFAULT),
-        authorize_transmission=body.get("authorize_transmission") is True,
-        authorize_spend=body.get("authorize_spend") is True)
+        report, question=body.get("question"), max_tokens=req_tokens,
+        authorize_transmission=True, authorize_spend=True)
     if err:
         # Errore controllato: 403 se disabilitato/non autorizzato, 503 se manca la configurazione,
         # 502 per errori upstream, 400 per input.

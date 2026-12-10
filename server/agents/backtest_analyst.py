@@ -35,6 +35,7 @@ OPENAI_MODEL = os.environ.get("NEXUS_OPENAI_MODEL", "gpt-4o-mini")
 # - ogni richiesta deve autorizzare ESPLICITAMENTE la trasmissione dei dati e la spesa;
 # - il valore di una chiave presente NON equivale ad autorizzazione.
 ENABLED_ENV = "NEXUS_BACKTEST_ANALYST_ENABLED"
+DESTINATION = "api.openai.com"   # servizio esterno a cui il report viene trasmesso; la concessione lato server deve nominarlo (F02)
 
 
 def is_enabled() -> bool:
