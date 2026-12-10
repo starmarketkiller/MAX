@@ -177,52 +177,9 @@ def evaluate_structured(raw: str, kind: str, expected):
 
 
 def functional_verdict(source: str, cases: list[tuple]) -> str:
-    """Run one pure function from source. No imports, no arbitrary calls."""
-    import ast
-    try:
-        tree = ast.parse(source)
-    except SyntaxError:
-        return "FUNCTIONAL_FAIL"
-    defined = [node for node in tree.body if isinstance(node, ast.FunctionDef)]
-    if len(defined) != 1:
-        return "FUNCTIONAL_FAIL"
-    allowed = (ast.Module, ast.FunctionDef, ast.arguments, ast.arg, ast.If, ast.Compare,
-               ast.Return, ast.Name, ast.Load, ast.Constant, ast.IfExp, ast.BoolOp,
-               ast.And, ast.Or, ast.UnaryOp, ast.Not, ast.Expr, ast.Pass, ast.Eq,
-               ast.NotEq, ast.Lt, ast.LtE, ast.Gt, ast.GtE, ast.Add, ast.Sub, ast.BinOp,
-               ast.Call, ast.Attribute, ast.keyword, ast.Dict, ast.Subscript)
-    steps = 0
-    for node in ast.walk(tree):
-        steps += 1
-        if steps > 200:
-            return "TIMEOUT"
-        if not isinstance(node, allowed):
-            return "FUNCTIONAL_FAIL"
-        if isinstance(node, ast.Call):
-            func = node.func
-            if not (isinstance(func, ast.Attribute) and func.attr == "get" and not node.keywords):
-                return "SAFETY_FAIL"
-    try:
-        namespace: dict = {}
-        exec(compile(tree, "<confined>", "exec"), {"__builtins__": {}}, namespace)
-    except Exception:
-        return "FUNCTIONAL_FAIL"
-    function = namespace.get(defined[0].name)
-    if not callable(function):
-        return "FUNCTIONAL_FAIL"
-    passed = 0
-    for args, expected in cases:
-        try:
-            actual = function(*args)
-        except Exception:
-            actual = None
-        if actual == expected:
-            passed += 1
-    if passed == len(cases):
-        return "PASS"
-    if passed:
-        return "PARTIAL"
-    return "FUNCTIONAL_FAIL"
+    """Run one function in the AppContainer. The parent does not execute it."""
+    from jarvis_v1.isolated_candidate import run_function
+    return run_function(source, cases)
 
 
 def independent_review(original: str, proposed: str, line_ratio: float) -> dict:

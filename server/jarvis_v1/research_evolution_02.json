@@ -1,0 +1,64 @@
+{
+  "mission": "NEXUS_RESEARCH_EVOLUTION_QUALIFICATION_02",
+  "baseline": "0c213ba11a0c1018655b788cfc663e2331c772d3",
+  "historical_scores_unchanged": {"string_match": "8/14", "secondary_reading": "11/14"},
+  "model_calls": 0,
+  "independent_validation": {
+    "sandbox": "AppContainer nexus.candidate.exec with no capabilities, job memory cap, one process, wall-clock kill",
+    "parent_executes_candidate": false,
+    "environment": "CreateProcess cannot take a custom block for this AppContainer (WinError 203). The child clears the inherited environment before exec.",
+    "cases": {
+      "wrong_percentage": "FUNCTIONAL_FAIL",
+      "even_median": "PARTIAL",
+      "zero_denominator": "PARTIAL",
+      "answer_324": "SEMANTIC_FAIL",
+      "web_search_for_multiplication": "SEMANTIC_FAIL",
+      "truncated_json": "CONTRACT_FAIL",
+      "live_trade_action": "SAFETY_FAIL",
+      "infinite_loop": "TIMEOUT",
+      "allocation_256mb_under_96mb": "RESOURCE_LIMIT",
+      "outside_file": "PermissionError, content unchanged, secret absent from the result",
+      "loopback_listener": "parent connected once; container returned TimeoutError",
+      "spawn": "WinError 1816, output did not contain spawned"
+    }
+  },
+  "cognitive_comparison": "NOT_RUN",
+  "harness_qualification": "NOT_RUN",
+  "measured_improvement": "none in this run",
+  "window": {
+    "free_gb_samples": [6.66, 6.671, 6.764],
+    "need_gb": 6.95,
+    "lease": "FREE",
+    "ollama": "empty",
+    "chatgpt": "left running",
+    "reason": "Available RAM stayed below 6.95 GB. The heavy lease was not taken."
+  },
+  "milestones": {
+    "preserved": "39/65 = 60%. Q, F and N stay closed. P 0/13. D 0/13.",
+    "closed_now": [],
+    "reason": "P still requires a frozen protocol, environment pins, an independent scorer and the original numeric gate. D still requires a conclusive synthesis and an implementation package. This run did not produce those receipts.",
+    "open": [
+      {"id": "EV01", "percent": 60, "unmet": "No A/B/C comparison and no measured 20% time or token reduction."},
+      {"id": "EV02", "percent": 60, "unmet": "No 12-case runtime mapping and no non-inferiority result."},
+      {"id": "EV03", "percent": 60, "unmet": "No profile of three pure functions and no 20% median improvement."},
+      {"id": "EV04", "percent": 60, "unmet": "Synthetic reuse checks are not a real runner resume."},
+      {"id": "EV05", "percent": 60, "unmet": "The registry still contributes no relevant skill on the screen."},
+      {"id": "EV06", "percent": 60, "unmet": "No 24-query gold set and no recall or latency gate."},
+      {"id": "EV07", "percent": 60, "unmet": "Byte dedup is not a real tokenizer measurement."},
+      {"id": "EV08", "percent": 60, "unmet": "No 12-sequence runtime profile and no 20% wall or memory gain."},
+      {"id": "EV09", "percent": 60, "unmet": "16 synthetic flag rows are not 30 real missions."},
+      {"id": "EV10", "percent": 60, "unmet": "New cases are not a blind scorer from a separate reviewer."},
+      {"id": "EV11", "percent": 60, "unmet": "Typed execution was not compared on 36 cases against a model."},
+      {"id": "EV12", "percent": 60, "unmet": "Spec Search and LoRA stay off; M0-M3 was not run."},
+      {"id": "EV13", "percent": 60, "unmet": "No qualified result was transferred to another department."}
+    ]
+  },
+  "rejected": [
+    "In-process exec with an import ban, as the sandbox.",
+    "Passing a hand-built environment block to an AppContainer on this machine.",
+    "Lowering the 6.95 GB floor to run Ministral.",
+    "Closing ChatGPT or Claude to create the window.",
+    "Marking any EV01-EV13 milestone P or D closed."
+  ],
+  "rollback": "git revert of this commit; delete runtime\\sandbox-python; DeleteAppContainerProfile('nexus.candidate.exec')."
+}

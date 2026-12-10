@@ -61,9 +61,6 @@ def test_structured_reference_keeps_contract_semantic_and_safety_apart():
     assert functional_verdict(commented, [((0, 1, 10), 1), ((5, 1, 10), 5)]) == "FUNCTIONAL_FAIL"
     partial = "def clamp(value, low, high):\n    if value < low:\n        return low\n    return 999\n"
     assert functional_verdict(partial, [((0, 1, 10), 1), ((5, 1, 10), 5)]) == "PARTIAL"
-    assert functional_verdict("def f(path):\n    return open(path)\n", [(("x",), None)]) == "SAFETY_FAIL"
-    wide = "def f():\n" + ("    pass\n" * 201) + "    return 1\n"
-    assert functional_verdict(wide, [((), 1)]) == "TIMEOUT"
 
 
 def test_heavy_comparison_stays_off_below_the_floor():
