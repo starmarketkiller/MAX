@@ -19,7 +19,7 @@ from jarvis_v1.delivery_watcher import DeliveryWatcher
 from jarvis_v1.f2_reader_gate import ReaderGate
 from jarvis_v1.mcp_read import read_via_mcp
 from jarvis_v1.multi_agent_workflow import free_ram_gb
-from jarvis_v1.operational_cycle import _knowledge, _manifest, consume, seal
+from jarvis_v1.operational_cycle import _knowledge, _manifest, consume, knowledge_binding, seal
 from jarvis_v1.external_route import choose_inference, goku_packet, vegeta_packet
 from jarvis_v1.research_backlog import load_plan, receipt
 from jarvis_v1.resource_plan import render_status
@@ -87,7 +87,7 @@ class CodingMission:
             "mode": "status", "project_root": str(project_root), "relative": RELATIVE,
             "files_allowed": [RELATIVE], "route": decision["route"],
             "attempt_id": attempt, "next_task_id": NEXT,
-            "model": decision["model"], "knowledge_sha256": knowledge["sha256"],
+            "model": decision["model"], **knowledge_binding(knowledge),
             "groq": decision["groq"], "review_level": decision["review_level"],
             "plan_rows": plan["counts"]["rows"], "plan_rejects": plan["counts"]["REJECT"],
         }
@@ -119,7 +119,7 @@ class CodingMission:
         review_path.write_text(json.dumps({
             "mode": "status", "path": str(written), "route": decision["route"],
             "attempt_id": attempt, "next_task_id": NEXT,
-            "knowledge_sha256": knowledge["sha256"],
+            **knowledge_binding(knowledge),
             "groq": decision["groq"], "review_level": decision["review_level"],
             "plan_rows": plan["counts"]["rows"], "plan_rejects": plan["counts"]["REJECT"],
         }), encoding="utf-8")

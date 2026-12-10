@@ -104,6 +104,7 @@ def _namespace_dirs(namespace: str) -> List[Path]:
 MAX_NOTE_BYTES = 1_048_576
 _EXCLUDED_DIRS = frozenset({".obsidian", ".git", ".trash", "PROTECTED_DO_NOT_SHARE", "node_modules", "__pycache__"})
 _EPI_RX = re.compile(r"^epistemic:\s*(\S+)", re.M)
+_VER_RX = re.compile(r"^version:\s*(\S+)", re.M)
 
 
 def _admissible(path: Path) -> bool:
@@ -127,8 +128,11 @@ def _read_admissible(path: Path):
     """(testo, sha256 dei byte letti) oppure None se la fonte non e' ammissibile. Una sola lettura: hash e testo coincidono."""
     if not _admissible(path):
         return None
+    # F03 (VEGETA 24fbb850e7): il limite deve valere sulla LETTURA, non solo sul controllo di dimensione: un file cresciuto
+    # tra stat e lettura non viene letto oltre MAX_NOTE_BYTES+1 byte (e, se supera il limite, e' rifiutato per intero).
     try:
-        data = path.read_bytes()
+        with path.open("rb") as fh:
+            data = fh.read(MAX_NOTE_BYTES + 1)
     except OSError:
         return None
     if len(data) > MAX_NOTE_BYTES:
@@ -243,14 +247,16 @@ def search_namespace(namespace: str, query: str, *, top_k: int = DEFAULT_TOP_K, 
             snippet = text[start:start + SNIPPET_CHARS].strip()
             root_for_rel = ROOT if namespace == SKILLS_NAMESPACE else vault_root()
             epi = _EPI_RX.search(text[:2000])
-            scored.append((score, path, snippet, root_for_rel, digest, epi.group(1) if epi else "UNLABELLED"))
+            ver = _VER_RX.search(text[:2000])
+            scored.append((score, path, snippet, root_for_rel, digest, epi.group(1) if epi else "UNLABELLED", ver.group(1) if ver else "UNVERSIONED"))
     scored.sort(key=lambda item: -item[0])
     out = []
-    for _, path, snippet, root_for_rel, digest, epi in scored[:top_k]:
+    for _, path, snippet, root_for_rel, digest, epi, ver in scored[:top_k]:
         item = {"title": path.stem, "source": str(path.relative_to(root_for_rel)).replace("\\", "/"), "snippet": snippet}
         if integrity:   # forma storica invariata di default; hash ed etichetta dalla STESSA lettura dello snippet
-            item["sha256"] = digest
+            item["sha256"] = digest              # digest dei byte della FONTE ORIGINALE letta (non dell'estratto)
             item["epistemic"] = epi
+            item["source_version"] = ver         # `version:` dichiarata nel frontmatter, altrimenti UNVERSIONED
         out.append(item)
     return out
 

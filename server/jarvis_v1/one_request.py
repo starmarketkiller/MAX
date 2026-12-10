@@ -19,7 +19,7 @@ from jarvis_v1.delivery_watcher import DeliveryWatcher
 from jarvis_v1.external_route import key_present
 from jarvis_v1.f2_reader_gate import ReaderGate
 from jarvis_v1.mcp_read import read_via_mcp
-from jarvis_v1.operational_cycle import _knowledge, _manifest, consume, seal
+from jarvis_v1.operational_cycle import _knowledge, _manifest, consume, knowledge_binding, seal
 from orchestrator_v1.core.groq_evaluation import GroqReviewAdapter
 from orchestrator_v1.core.orchestrator import Orchestrator
 from review_pipeline_v1.review_engine import _actual_verdict
@@ -142,7 +142,7 @@ class OneRequest:
             orch.queue.transition(code_id, "FAILED")
             return {"status": "AGENT_FAILED", "agent_calls": agent_calls, "agent": agent,
                     "groq_state": groq_state, "model_calls": 0, "extra_cost_eur": 0,
-                    "f2_closed": False, "knowledge_sha256": knowledge["sha256"]}
+                    "f2_closed": False, **knowledge_binding(knowledge)}
         check = subprocess.run(
             [sys.executable, "-m", "pytest", "-q", "--noconftest", test_name],
             cwd=str(repo), capture_output=True, text=True, timeout=60, check=False)
@@ -210,7 +210,7 @@ class OneRequest:
             "verdict": decision, "attempt_id": attempt, "agent_calls": agent_calls,
             "agent_author": "codex", "model_calls": 0, "tests_passed": check.returncode == 0,
             "integrated": integrated, "follow": bool(released) and released[0]["approved"] is False,
-            "next_task_id": next_task_id, "knowledge_sha256": knowledge["sha256"],
+            "next_task_id": next_task_id, **knowledge_binding(knowledge),
             "groq_state": groq_state, "groq_key_present": key_present(),
             "elapsed_s": round(time.perf_counter() - started, 4),
             "extra_cost_eur": 0, "f2_closed": False, "manual_forwards": 0,
