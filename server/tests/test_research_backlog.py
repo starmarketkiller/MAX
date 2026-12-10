@@ -25,9 +25,10 @@ def test_phase1_register_keeps_trading_held_and_names_the_gaps():
     assert report["sources"] == len(RECONCILED) == 39
     assert report["trading_authorized"] is None
     assert report["inaccessible"] == [
-        "titles-absent-v4", "whitepaper", "global-intelligence", "launcher-v2"]
+        "titles-absent-v4", "whitepaper", "launcher-v2"]
     assert report["counts"]["IMPLEMENTED_USED"] == 3
-    assert report["counts"]["SOURCE_INACCESSIBLE"] == 4
+    assert report["counts"]["SOURCE_INACCESSIBLE"] == 3
+    assert report["counts"]["TO_QUALIFY"] >= 1
     assert "Non avviare trading" in report["unified_plan"]
     assert report["coverage"]["catalog"] == {"F15": 680, "F19": 56}
     assert report["coverage"]["matrix"] == {"F15": 1461, "F19": 132}

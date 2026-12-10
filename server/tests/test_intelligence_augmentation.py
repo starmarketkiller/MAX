@@ -39,6 +39,33 @@ def test_screen_skills_do_not_match_and_harness_is_not_launched():
     assert plans["opencode_present"] is True
 
 
+def test_recovered_researches_are_retrieved_from_the_canonical_vault():
+    from jarvis_v1.vault_context import build_context_pack
+    intelligence = build_context_pack("Global Intelligence V1.16")
+    evolution = build_context_pack("Research Evolution EV10")
+    assert any("Global Intelligence V1.16" in note["source"] for note in intelligence["notes"])
+    assert any("Research Evolution V2.2" in note["source"] for note in evolution["notes"])
+
+
+def test_structured_reference_keeps_contract_semantic_and_safety_apart():
+    import json
+    from pathlib import Path
+    from jarvis_v1.intelligence_augmentation import evaluate_structured, functional_verdict
+    fixture = Path(r"C:\Users\User\ClaudeWork\MAX\vault\04-System\Research Evolution 2026-12\EV10_STRUCTURED_FIXTURES.json")
+    cases = json.loads(fixture.read_text(encoding="utf-8"))
+    assert len(cases) == 24
+    assert all(evaluate_structured(case["raw"], case["kind"], case["expected"]) == case["verdict"] for case in cases)
+    clamp = "def clamp(value, low, high):\n    if value < low:\n        return low\n    if value > high:\n        return high\n    return value\n"
+    assert functional_verdict(clamp, [((0, 1, 10), 1), ((5, 1, 10), 5), ((20, 1, 10), 10)]) == "PASS"
+    commented = "def clamp(value, low, high):\n    # if value < low: return low\n    return 999\n"
+    assert functional_verdict(commented, [((0, 1, 10), 1), ((5, 1, 10), 5)]) == "FUNCTIONAL_FAIL"
+    partial = "def clamp(value, low, high):\n    if value < low:\n        return low\n    return 999\n"
+    assert functional_verdict(partial, [((0, 1, 10), 1), ((5, 1, 10), 5)]) == "PARTIAL"
+    assert functional_verdict("def f(path):\n    return open(path)\n", [(("x",), None)]) == "SAFETY_FAIL"
+    wide = "def f():\n" + ("    pass\n" * 201) + "    return 1\n"
+    assert functional_verdict(wide, [((), 1)]) == "TIMEOUT"
+
+
 def test_heavy_comparison_stays_off_below_the_floor():
     decision = preflight(6.87, claude_active=True)
     assert decision["execute"] is False
