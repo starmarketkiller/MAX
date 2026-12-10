@@ -202,6 +202,10 @@ def seal(manifest: dict, knowledge: dict, skills: tuple) -> dict:
         "knowledge_source_sha256": knowledge.get("source_sha256"),
         "knowledge_source": knowledge.get("source"),
         "knowledge_source_version": knowledge.get("source_version"),
+        # Round N F03: provenienza fino al consumer (coperta dal digest del pacchetto)
+        "knowledge_excerpt_sha256": knowledge.get("excerpt_sha256"),
+        "knowledge_source_kind": knowledge.get("source_kind"),
+        "knowledge_principal": knowledge.get("principal"),
         "premium_allowed": manifest["premium_allowed"],
     }
     raw = json.dumps(body, sort_keys=True, separators=(",", ":")).encode("utf-8")
@@ -226,14 +230,14 @@ CANONICAL_DEFAULT_QUERY = "piano di continuazione per priorita knowledge vault"
 _SECRET_LINE = re.compile(r"(?i)((?:token|secret|password|api[_-]?key)\s*[:=]\s*)\S+")
 
 
-def _knowledge(path: str, objective: str | None = None) -> dict:
+def _knowledge(path: str, objective: str | None = None, principal: str | None = None) -> dict:
     """Canonical knowledge first: the Vault under NEXUS_KNOWLEDGE_ROOT (one namespace, top-1, bounded,
     secrets redacted). The legacy knowledge/knowledge_index.md (frozen 2026-07-19) is only the fallback.
     The result states which source was used; no second index or memory is created."""
     try:
         from jarvis_v1.vault_context import build_context_pack
 
-        notes = build_context_pack(objective or CANONICAL_DEFAULT_QUERY, top_k=1, integrity=True).get("notes") or []
+        notes = build_context_pack(objective or CANONICAL_DEFAULT_QUERY, top_k=1, integrity=True, principal=principal).get("notes") or []
         if notes:
             text = _SECRET_LINE.sub(r"\1<redacted>", notes[0]["snippet"])[:500]
             digest = hashlib.sha256(text.encode("utf-8")).hexdigest()
@@ -241,23 +245,33 @@ def _knowledge(path: str, objective: str | None = None) -> dict:
             # `source_sha256` e' il digest della fonte ORIGINALE letta, con versione ed etichetta epistemica.
             return {"excerpt": text, "sha256": digest, "excerpt_sha256": digest, "source_sha256": notes[0].get("sha256"),
                     "source": "vault:" + notes[0]["source"], "source_version": notes[0].get("source_version", "UNVERSIONED"),
-                    "epistemic": notes[0].get("epistemic", "UNLABELLED"), "canonical": True}
+                    "epistemic": notes[0].get("epistemic", "UNLABELLED"), "canonical": True,
+                    "source_bytes": notes[0].get("source_bytes"), "source_kind": notes[0].get("source_kind"), "principal": notes[0].get("principal")}
     except Exception:  # retrieval must never break a mission; the fallback is explicit
         pass
     # F03: anche il ripiego passa dal controllo di ammissibilita' e dalla lettura limitata (prima leggeva tutto il file).
-    from jarvis_v1.vault_context import _read_admissible
-    got = _read_admissible(Path(path))
-    text = got[0][:500] if got else ""
+    # Round N F03: anche il ripiego e' autorizzato (soggetto + tipo di fonte) PRIMA di leggere, e confinato/stabile come il canonico.
+    from jarvis_v1.vault_context import SourceDenied, read_source
+    try:
+        got = read_source(Path(path), principal)
+        reason = None
+    except SourceDenied as exc:
+        got, reason = None, exc.reason
+    text = _SECRET_LINE.sub(r"\1<redacted>", got["text"][:500]) if got else ""
     digest = hashlib.sha256(text.encode("utf-8")).hexdigest()
-    return {"excerpt": text, "sha256": digest, "excerpt_sha256": digest, "source_sha256": got[1] if got else None,
-            "source": "legacy:knowledge_index.md (frozen 2026-07-19)" if got else "legacy:UNAVAILABLE (non ammissibile o troppo grande)",
-            "source_version": "UNVERSIONED", "epistemic": "UNLABELLED", "canonical": False}
+    return {"excerpt": text, "sha256": digest, "excerpt_sha256": digest, "source_sha256": got["sha256"] if got else None,
+            "source": "legacy:knowledge_index.md (frozen 2026-07-19)" if got else "legacy:UNAVAILABLE (%s)" % reason,
+            "source_version": "UNVERSIONED", "epistemic": "UNLABELLED", "canonical": False,
+            "source_bytes": got["bytes"] if got else None, "source_kind": got["source_kind"] if got else None,
+            "principal": got["principal"] if got else None, "denied_reason": reason}
 
 
 def knowledge_binding(knowledge: dict) -> dict:
     """Campi che legano una consegna alla fonte esatta della conoscenza usata (F03)."""
     return {"knowledge_sha256": knowledge["sha256"], "knowledge_source_sha256": knowledge.get("source_sha256"),
-            "knowledge_source": knowledge.get("source"), "knowledge_source_version": knowledge.get("source_version")}
+            "knowledge_source": knowledge.get("source"), "knowledge_source_version": knowledge.get("source_version"),
+            "knowledge_excerpt_sha256": knowledge.get("excerpt_sha256"), "knowledge_source_kind": knowledge.get("source_kind"),
+            "knowledge_principal": knowledge.get("principal")}
 
 
 def _review(path: str, expected: str, consumed: dict) -> str:

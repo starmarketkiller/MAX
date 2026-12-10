@@ -41,7 +41,7 @@ def test_refused_request_performs_no_knowledge_read_and_creates_no_directory(tmp
 def test_admitted_request_creates_directories_before_reading_knowledge_in_that_order(tmp_path, monkeypatch):
     order = []
 
-    def fake_knowledge(path, objective=None):
+    def fake_knowledge(path, objective=None, principal=None):
         order.append(("knowledge", (tmp_path / "work").is_dir(), (tmp_path / "repo").is_dir()))
         raise Sentinel
     monkeypatch.setattr(orq, "_knowledge", fake_knowledge)

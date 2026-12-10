@@ -100,12 +100,112 @@ def _namespace_dirs(namespace: str) -> List[Path]:
     return [vault_root() / rel for rel in NAMESPACE_VAULT_DIRS.get(namespace, [])]
 
 
-# VEGETA 26140134cf: una fonte e' ammissibile PRIMA di essere letta (dentro la radice, non un collegamento simbolico verso
-# l'esterno, non in cartelle riservate/nascoste, entro un limite di dimensione). Il limite e' difensivo, non dedotto da fonti.
+# VEGETA 26140134cf / Round N F03: una fonte e' ammessa PRIMA di essere letta, in due tempi.
+#  1. AUTORIZZAZIONE (lessicale, nessun I/O sul contenuto): chi chiede (soggetto/principal) puo' leggere quel TIPO di fonte, e il percorso sta
+#     lessicalmente dentro la radice di quel tipo, fuori dalle cartelle riservate. Vale anche per le fonti di ripiego (indice storico).
+#  2. CONFINAMENTO e INTEGRITA' (sull'handle aperto): il percorso FINALE dell'handle e' dentro la radice reale (copre symlink e junction),
+#     file regolare con un solo collegamento fisico (copre l'hardlink verso l'esterno), stessa identita' di quella ammessa, contenuto
+#     stabile (due letture identiche, metadati invariati) e limite di dimensione sulla lettura.
+# I limiti numerici sono difensivi, non dedotti da fonti.
 MAX_NOTE_BYTES = 1_048_576
 _EXCLUDED_DIRS = frozenset({".obsidian", ".git", ".trash", "PROTECTED_DO_NOT_SHARE", "node_modules", "__pycache__"})
 _EPI_RX = re.compile(r"^epistemic:\s*(\S+)", re.M)
 _VER_RX = re.compile(r"^version:\s*(\S+)", re.M)
+
+KIND_VAULT, KIND_SKILLS, KIND_LEGACY = "vault", "skills", "legacy_index"
+SOURCE_KINDS = (KIND_VAULT, KIND_SKILLS, KIND_LEGACY)
+# Soggetto -> tipi di fonte leggibili. Default fail-closed: un soggetto sconosciuto o vuoto non legge nulla; l'agente remoto non riceve
+# nulla finche' una concessione esplicita non estende questa tabella. LIMITE DICHIARATO: il soggetto e' l'etichetta dichiarata dal chiamante
+# locale (non e' autenticato a livello di processo): questa tabella e' un controllo di politica, non un confine di sicurezza del sistema operativo.
+PRINCIPAL_POLICY = {
+    "owner": frozenset(SOURCE_KINDS),
+    "agent:local": frozenset(SOURCE_KINDS),
+    "agent:remote": frozenset(),
+}
+PRINCIPAL_ENV = "NEXUS_KNOWLEDGE_PRINCIPAL"
+DEFAULT_PRINCIPAL = "owner"        # i chiamanti storici sono processi locali dell'operatore; un chiamante diverso deve dichiararsi
+
+
+class SourceDenied(Exception):
+    """Fonte o soggetto non autorizzati. `reason` e' un codice stabile, mai un valore sensibile."""
+
+    def __init__(self, reason: str):
+        super().__init__(reason)
+        self.reason = reason
+
+
+def default_principal() -> str:
+    return os.environ.get(PRINCIPAL_ENV, "").strip() or DEFAULT_PRINCIPAL
+
+
+def authorize_principal(principal: Optional[str]) -> str:
+    """Soggetto noto e con almeno un tipo di fonte consentito; altrimenti SourceDenied. Nessun I/O."""
+    who = default_principal() if principal is None else principal
+    if not isinstance(who, str) or not who.strip() or who not in PRINCIPAL_POLICY or not PRINCIPAL_POLICY[who]:
+        raise SourceDenied("PRINCIPAL_NOT_AUTHORIZED")
+    return who
+
+
+def _lex(path) -> str:
+    return os.path.normcase(os.path.abspath(str(path)))
+
+
+def _lex_inside(path: str, root: str) -> Optional[tuple]:
+    rel = os.path.relpath(path, root)
+    if rel == os.pardir or rel.startswith(os.pardir + os.sep) or os.path.isabs(rel):
+        return None
+    return tuple(part for part in rel.split(os.sep) if part not in ("", "."))
+
+
+def source_roots() -> dict:
+    """Radici per tipo di fonte. Il Vault e' quello canonico risolto da `vault_resolution` (configurazione, non contenuto)."""
+    return {KIND_VAULT: vault_root(), KIND_SKILLS: ROOT / ".claude" / "skills", KIND_LEGACY: ROOT / "knowledge"}
+
+
+def authorize_source(principal: Optional[str], path) -> tuple:
+    """(soggetto, tipo di fonte, radice). Controllo lessicale, PRIMA di qualunque apertura o stat della fonte."""
+    who = authorize_principal(principal)
+    target = _lex(path)
+    for kind, root in source_roots().items():
+        parts = _lex_inside(target, _lex(root))
+        if parts is None:
+            continue
+        if any(part in {_x.lower() if os.name == "nt" else _x for _x in _EXCLUDED_DIRS} or part in _EXCLUDED_DIRS for part in parts[:-1]):
+            raise SourceDenied("SOURCE_IN_EXCLUDED_DIRECTORY")
+        if kind not in PRINCIPAL_POLICY[who]:
+            raise SourceDenied("SOURCE_KIND_NOT_ALLOWED_FOR_PRINCIPAL")
+        return who, kind, root
+    raise SourceDenied("SOURCE_OUTSIDE_AUTHORIZED_ROOTS")
+
+
+def _handle_final_path(fh) -> Optional[str]:
+    """Percorso reale e FINALE del file aperto, ricavato dall'handle (segue symlink e junction): None se il sistema non lo consente."""
+    try:
+        if os.name == "nt":
+            import ctypes
+            import msvcrt
+            from ctypes import wintypes
+            k = ctypes.WinDLL("kernel32", use_last_error=True)
+            k.GetFinalPathNameByHandleW.argtypes = [wintypes.HANDLE, wintypes.LPWSTR, wintypes.DWORD, wintypes.DWORD]
+            k.GetFinalPathNameByHandleW.restype = wintypes.DWORD
+            buf = ctypes.create_unicode_buffer(32768)
+            n = k.GetFinalPathNameByHandleW(msvcrt.get_osfhandle(fh.fileno()), buf, len(buf), 0)
+            if not n or n >= len(buf):
+                return None
+            out = buf.value
+            if out.startswith("\\\\?\\UNC\\"):
+                return "\\\\" + out[8:]
+            return out[4:] if out.startswith("\\\\?\\") else out
+        link = "/proc/self/fd/%d" % fh.fileno()
+        return os.readlink(link) if os.path.exists(link) else None
+    except (OSError, ValueError):
+        return None
+
+
+def _confined(final: Optional[str], root) -> bool:
+    if final is None:
+        return False
+    return _lex_inside(os.path.normcase(os.path.abspath(final)), os.path.normcase(os.path.realpath(str(root)))) is not None
 
 
 def _admit_identity(path: Path):
@@ -143,29 +243,49 @@ def _admissible(path: Path) -> bool:
     return False
 
 
-def _read_admissible(path: Path):
-    """(testo, sha256 dei byte letti) oppure None se la fonte non e' ammissibile. Una sola lettura: hash e testo coincidono."""
+def read_source(path: Path, principal: Optional[str] = None) -> dict:
+    """Legge UNA fonte autorizzata e ne restituisce testo e provenienza: {text, sha256 (byte della FONTE ORIGINALE), bytes, source_kind,
+    principal, confined, stable}. Solleva SourceDenied(reason) se la fonte non e' autorizzata, ammissibile, confinata o stabile.
+    Ordine: autorizzazione lessicale (nessun I/O) -> ammissione -> apertura -> verifiche sull'handle -> due letture -> riverifica."""
+    who, kind, root = authorize_source(principal, path)                 # 1. prima di qualunque I/O sulla fonte
     admitted = _admit_identity(path)
     if admitted is None:
-        return None
-    # F03 (VEGETA 24fbb850e7): il limite deve valere sulla LETTURA, non solo sul controllo di dimensione: un file cresciuto
-    # tra stat e lettura non viene letto oltre MAX_NOTE_BYTES+1 byte (e, se supera il limite, e' rifiutato per intero).
-    # Round M: la risorsa AMMESSA deve coincidere con la risorsa APERTA (dispositivo e inode del descrittore), e il percorso non
-    # deve essere stato sostituito durante la lettura; altrimenti nessun byte viene restituito.
+        raise SourceDenied("SOURCE_NOT_ADMISSIBLE")
     try:
         with _open_binary(path) as fh:
-            opened = os.fstat(fh.fileno())
-            if (opened.st_dev, opened.st_ino) != admitted[:2] or not stat.S_ISREG(opened.st_mode):
-                return None
-            data = fh.read(MAX_NOTE_BYTES + 1)
+            before = os.fstat(fh.fileno())
+            if (before.st_dev, before.st_ino) != admitted[:2] or not stat.S_ISREG(before.st_mode):
+                raise SourceDenied("SOURCE_IDENTITY_CHANGED")            # la risorsa aperta non e' quella ammessa
+            if before.st_nlink != 1:
+                raise SourceDenied("SOURCE_HARDLINKED")                  # un secondo nome fisico puo' puntare fuori dalla radice
+            if not _confined(_handle_final_path(fh), root):
+                raise SourceDenied("SOURCE_NOT_CONFINED")                # percorso finale dell'handle fuori dalla radice (symlink, junction)
+            first = fh.read(MAX_NOTE_BYTES + 1)
+            if len(first) > MAX_NOTE_BYTES:
+                raise SourceDenied("SOURCE_TOO_LARGE")
+            fh.seek(0)
+            second = fh.read(MAX_NOTE_BYTES + 1)
+            after = os.fstat(fh.fileno())
+    except SourceDenied:
+        raise
     except OSError:
+        raise SourceDenied("SOURCE_UNREADABLE")
+    if first != second or len(first) != before.st_size or (after.st_size, after.st_mtime_ns) != (before.st_size, before.st_mtime_ns):
+        raise SourceDenied("SOURCE_UNSTABLE")                            # modificata durante la lettura
+    again = _admit_identity(path)
+    if again is None or again[:2] != admitted[:2]:
+        raise SourceDenied("SOURCE_REPLACED_DURING_READ")
+    return {"text": first.decode("utf-8", errors="ignore"), "sha256": hashlib.sha256(first).hexdigest(), "bytes": len(first),
+            "source_kind": kind, "principal": who, "confined": True, "stable": True}
+
+
+def _read_admissible(path: Path, principal: Optional[str] = None):
+    """(testo, sha256 dei byte letti) oppure None se la fonte non e' autorizzata/ammissibile. Una sola lettura logica: hash e testo coincidono."""
+    try:
+        got = read_source(path, principal)
+    except SourceDenied:
         return None
-    if len(data) > MAX_NOTE_BYTES:
-        return None
-    after = _admit_identity(path)
-    if after is None or after[:2] != admitted[:2]:
-        return None
-    return data.decode("utf-8", errors="ignore"), hashlib.sha256(data).hexdigest()
+    return got["text"], got["sha256"]
 
 
 def _query_terms(query: str) -> List[str]:
@@ -209,19 +329,19 @@ def _score_text(path: Path, text_lower: str, terms: List[str], ids: List[str]) -
     return score
 
 
-def _score_file(path: Path, terms: List[str], ids: Optional[List[str]] = None) -> int:
+def _score_file(path: Path, terms: List[str], ids: Optional[List[str]] = None, principal: Optional[str] = None) -> int:
     """Number of DISTINCT query terms present, not raw occurrence count -
     a single frequent word must never dominate over several distinct
     on-topic terms (see _STOPWORDS docstring for the concrete bug this
     fixes). Aggiunta MASTER-UNIFICATION-01: peso agli identificatori e ai termini
     nel titolo (ranking, non soglia)."""
-    got = _read_admissible(path)
+    got = _read_admissible(path, principal)
     if got is None:
         return 0
     return _score_text(path, got[0].lower(), terms, ids or [])
 
 
-def select_namespace(query: str) -> Optional[str]:
+def select_namespace(query: str, principal: Optional[str] = None) -> Optional[str]:
     """Picks the namespace containing the single highest-scoring file -
     None if nothing scores above zero (no forced, irrelevant context).
 
@@ -233,6 +353,7 @@ def select_namespace(query: str) -> Optional[str]:
     mentions funding at all, than in 02-Business/Opportunity-Funding,
     where every file does - fixed before this was ever wired into a
     prompt)."""
+    authorize_principal(principal)               # soggetto non autorizzato: nessuna scansione del filesystem
     terms = _query_terms(query)
     ids = _identifier_terms(query)
     if not terms and not ids:
@@ -243,15 +364,16 @@ def select_namespace(query: str) -> Optional[str]:
             if not directory.is_dir():
                 continue
             for path in directory.glob("**/*.md"):
-                score = _score_file(path, terms, ids)
+                score = _score_file(path, terms, ids, principal)
                 if score > best_score:
                     best_namespace, best_score = namespace, score
     return best_namespace
 
 
-def search_namespace(namespace: str, query: str, *, top_k: int = DEFAULT_TOP_K, integrity: bool = False) -> List[dict]:
+def search_namespace(namespace: str, query: str, *, top_k: int = DEFAULT_TOP_K, integrity: bool = False, principal: Optional[str] = None) -> List[dict]:
     """Top-k {title, source, snippet} within one namespace - never the
     whole namespace, never the whole vault."""
+    authorize_principal(principal)
     terms = _query_terms(query)
     ids = _identifier_terms(query)
     if not terms and not ids:
@@ -261,10 +383,11 @@ def search_namespace(namespace: str, query: str, *, top_k: int = DEFAULT_TOP_K, 
         if not directory.is_dir():
             continue
         for path in directory.glob("**/*.md"):
-            got = _read_admissible(path)
-            if got is None:
+            try:
+                got = read_source(path, principal)
+            except SourceDenied:
                 continue
-            text, digest = got
+            text, digest = got["text"], got["sha256"]
             lower = text.lower()
             score = _score_text(path, lower, terms, ids)
             if score <= 0:
@@ -276,24 +399,30 @@ def search_namespace(namespace: str, query: str, *, top_k: int = DEFAULT_TOP_K, 
             root_for_rel = ROOT if namespace == SKILLS_NAMESPACE else vault_root()
             epi = _EPI_RX.search(text[:2000])
             ver = _VER_RX.search(text[:2000])
-            scored.append((score, path, snippet, root_for_rel, digest, epi.group(1) if epi else "UNLABELLED", ver.group(1) if ver else "UNVERSIONED"))
+            scored.append((score, path, snippet, root_for_rel, digest, epi.group(1) if epi else "UNLABELLED", ver.group(1) if ver else "UNVERSIONED", got))
     scored.sort(key=lambda item: -item[0])
     out = []
-    for _, path, snippet, root_for_rel, digest, epi, ver in scored[:top_k]:
+    for _, path, snippet, root_for_rel, digest, epi, ver, got in scored[:top_k]:
         item = {"title": path.stem, "source": str(path.relative_to(root_for_rel)).replace("\\", "/"), "snippet": snippet}
         if integrity:   # forma storica invariata di default; hash ed etichetta dalla STESSA lettura dello snippet
             item["sha256"] = digest              # digest dei byte della FONTE ORIGINALE letta (non dell'estratto)
             item["epistemic"] = epi
             item["source_version"] = ver         # `version:` dichiarata nel frontmatter, altrimenti UNVERSIONED
+            item["excerpt_sha256"] = hashlib.sha256(snippet.encode("utf-8")).hexdigest()   # digest dell'ESTRATTO, distinto da `sha256`
+            item["source_bytes"] = got["bytes"]
+            item["source_kind"] = got["source_kind"]
+            item["principal"] = got["principal"]
+            item["confined"], item["stable"] = got["confined"], got["stable"]
         out.append(item)
     return out
 
 
-def build_context_pack(query: str, *, top_k: int = DEFAULT_TOP_K, integrity: bool = False) -> dict:
+def build_context_pack(query: str, *, top_k: int = DEFAULT_TOP_K, integrity: bool = False, principal: Optional[str] = None) -> dict:
     """Returns {"namespace": str|None, "notes": [...]} - notes is empty and
     namespace is None when nothing in the vault/skills matched the query.
     Pure read, bounded, never the full vault."""
-    namespace = select_namespace(query)
+    authorize_principal(principal)
+    namespace = select_namespace(query, principal)
     if namespace is None:
         return {"namespace": None, "notes": []}
-    return {"namespace": namespace, "notes": search_namespace(namespace, query, top_k=top_k, integrity=integrity)}
+    return {"namespace": namespace, "notes": search_namespace(namespace, query, top_k=top_k, integrity=integrity, principal=principal)}

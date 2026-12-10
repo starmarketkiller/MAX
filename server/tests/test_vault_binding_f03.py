@@ -23,6 +23,7 @@ def _vault(tmp_path, body=BODY, name="PC-OPT-01 Resource Governor.md"):
 
 def test_read_is_bounded_even_if_file_grows_after_the_size_check(tmp_path, monkeypatch):
     root, note = _vault(tmp_path)
+    monkeypatch.setenv("NEXUS_KNOWLEDGE_ROOT", str(root))           # fonte autorizzata: l'autorizzazione precede l'apertura (Round N)
     monkeypatch.setattr(vc, "_admissible", lambda p: True)          # simula la crescita tra controllo e lettura
     note.write_bytes(b"a" * (vc.MAX_NOTE_BYTES * 3))
     consumed = []
@@ -89,24 +90,29 @@ def test_knowledge_binding_fields(tmp_path, monkeypatch):
     root, _ = _vault(tmp_path)
     monkeypatch.setenv("NEXUS_KNOWLEDGE_ROOT", str(root))
     b = oc.knowledge_binding(oc._knowledge("unused", "lease risorse ollama governor PC-OPT-01"))
-    assert set(b) == {"knowledge_sha256", "knowledge_source_sha256", "knowledge_source", "knowledge_source_version"}
+    assert {"knowledge_sha256", "knowledge_source_sha256", "knowledge_source", "knowledge_source_version"} <= set(b)       # insieme storico
+    assert set(b) == {"knowledge_sha256", "knowledge_source_sha256", "knowledge_source", "knowledge_source_version",
+                      "knowledge_excerpt_sha256", "knowledge_source_kind", "knowledge_principal"}                        # Round N: provenienza fino al consumer
+    assert b["knowledge_source_kind"] == "vault" and b["knowledge_principal"] == "owner" and b["knowledge_excerpt_sha256"] == b["knowledge_sha256"]
 
 
 def test_fallback_is_subject_to_admissibility_and_bounded(tmp_path, monkeypatch):
     # nessun Vault utile -> ripiego; un indice enorme non viene letto per intero e non e' ammesso
     monkeypatch.setenv("NEXUS_KNOWLEDGE_ROOT", str(tmp_path / "vuoto"))
     big = vc.ROOT / "knowledge" / "_f03_big_index.md"
-    idx = tmp_path / "knowledge_index.md"
+    (tmp_path / "knowledge").mkdir()
+    idx = tmp_path / "knowledge" / "knowledge_index.md"
     idx.write_bytes(b"z" * (vc.MAX_NOTE_BYTES + 10))
     monkeypatch.setattr(vc, "ROOT", tmp_path)
     k = oc._knowledge(str(idx), "zzzz inesistente qqqq")
     assert k["canonical"] is False and k["excerpt"] == "" and k["source_sha256"] is None
-    assert "UNAVAILABLE" in k["source"]
+    assert "UNAVAILABLE" in k["source"] and k["denied_reason"] in ("SOURCE_NOT_ADMISSIBLE", "SOURCE_TOO_LARGE")   # rifiutato per la DIMENSIONE, non per il percorso
 
 
 def test_fallback_small_index_still_works_with_source_digest(tmp_path, monkeypatch):
     monkeypatch.setenv("NEXUS_KNOWLEDGE_ROOT", str(tmp_path / "vuoto"))
-    idx = tmp_path / "knowledge_index.md"
+    (tmp_path / "knowledge").mkdir()
+    idx = tmp_path / "knowledge" / "knowledge_index.md"
     idx.write_text("# indice storico\ncontenuto", encoding="utf-8")
     monkeypatch.setattr(vc, "ROOT", tmp_path)
     k = oc._knowledge(str(idx), "zzzz inesistente qqqq")
