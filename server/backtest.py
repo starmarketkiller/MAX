@@ -16,6 +16,7 @@ accetta il parametro `timeframe` ma lavora sui dati disponibili.
 from __future__ import annotations
 
 import bisect
+import inspect
 import csv
 import hashlib
 import io
@@ -6951,16 +6952,41 @@ def _run_backtest_d8(symbol="XAUUSD", timeframe="D1", strategy="ADX_RSI",
     return res
 
 
-def run_backtest(*args, **kw):
+def _common_positional_count() -> int:
+    c, d = list(inspect.signature(_run_backtest_candidate).parameters), list(inspect.signature(_run_backtest_d8).parameters)
+    n = 0
+    while n < min(len(c), len(d)) and c[n] == d[n]:
+        n += 1
+    return n
+
+
+# F06 (VEGETA 24fbb850e7): le firme dei due motori coincidono solo per i primi N parametri; oltre, lo stesso posizionale
+# avrebbe un significato diverso a seconda del motore. Quindi: o la scelta del motore e' esplicita (`engine=`), o e'
+# inequivocabile dai kwargs specifici, oppure i posizionali oltre il prefisso comune sono rifiutati.
+_COMMON_POSITIONAL_COUNT = _common_positional_count()
+_ENGINES = ("candidate", "d8")
+
+
+def run_backtest(*args, engine=None, **kw):
+    if engine is not None and engine not in _ENGINES:
+        raise ValueError("run_backtest: engine deve essere uno di %s, non %r" % (list(_ENGINES), engine))
     d8_used = sorted(set(kw) & _D8_ONLY_KWARGS)
     cand_used = sorted(set(kw) & _CANDIDATE_ONLY_KWARGS)
     if d8_used and cand_used:
         raise TypeError(
             "run_backtest: parametri del motore d8 %s e del motore candidato %s "
             "non sono combinabili (semantica unificata non verificata)" % (d8_used, cand_used))
-    if d8_used:
-        return _run_backtest_d8(*args, **kw)
-    return _run_backtest_candidate(*args, **kw)
+    if engine == "candidate" and d8_used:
+        raise TypeError("run_backtest: engine='candidate' in conflitto con i parametri solo-d8 %s" % d8_used)
+    if engine == "d8" and cand_used:
+        raise TypeError("run_backtest: engine='d8' in conflitto con i parametri solo-candidato %s" % cand_used)
+    chosen = engine or ("d8" if d8_used else "candidate")
+    if engine is None and not d8_used and not cand_used and len(args) > _COMMON_POSITIONAL_COUNT:
+        raise TypeError(
+            "run_backtest: %d argomenti posizionali oltre i primi %d, che i due motori interpretano in modo diverso: "
+            "scelta del motore ambigua; usare engine='candidate'|'d8' o passare i parametri per nome"
+            % (len(args) - _COMMON_POSITIONAL_COUNT, _COMMON_POSITIONAL_COUNT))
+    return (_run_backtest_d8 if chosen == "d8" else _run_backtest_candidate)(*args, **kw)
 
 
 def _metrics(symbol, tf, strat_list, start_equity, equity, trades, curve, src):
