@@ -193,10 +193,18 @@ def extract():
 
     mapping, secondary, conflicts = {}, [], []
 
-    toggle_defaults = {}
+    # F09 (VEGETA 24fbb850e7): lo stesso input dichiarato con default DIVERSI in punti diversi non si risolve col primo che capita.
+    toggle_defaults, default_source = {}, {}
     for path, txt in files.items():
+        rel_def = os.path.relpath(path, ROOT).replace(os.sep, "/")
         for name, val in _INPUT_DEF_RE.findall(txt):
-            toggle_defaults.setdefault(name, val == "true")
+            value = val == "true"
+            if name in toggle_defaults and toggle_defaults[name] != value:
+                conflicts.append(
+                    f"interruttore {name}: default discordanti "
+                    f"({str(toggle_defaults[name]).lower()} in {default_source[name]} vs {val} in {rel_def})")
+            toggle_defaults.setdefault(name, value)
+            default_source.setdefault(name, rel_def)
 
     def claim(idx, sid, source, kind, toggle=None):
         prev = mapping.get(idx)
@@ -208,6 +216,11 @@ def extract():
             conflicts.append(
                 f"selector {idx}: {prev['strategy_id']} ({prev['source']}) "
                 f"vs {sid} ({source})")
+        elif toggle is not None and prev["toggle"] is not None and toggle != prev["toggle"]:
+            # F09: stessa strategia, stesso selettore, interruttori DIVERSI: la mappa non puo' tenerne uno a caso
+            conflicts.append(
+                f"selector {idx}: {sid} con interruttori discordanti: "
+                f"{prev['toggle']} ({prev['source']}) vs {toggle} ({source})")
 
     for path, txt in files.items():
         rel = os.path.relpath(path, ROOT).replace(os.sep, "/")
