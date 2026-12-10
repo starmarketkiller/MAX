@@ -813,7 +813,8 @@ SNXSSignal NXS_Strat_SilverBullet(SNXSSweepExt &sw){
    bool killzonePM      = edt ? (h >= 18 && h < 19) : (h >= 19 && h < 20);   // 14-15 ET
    bool inKillzone = killzoneLdnOpen || killzoneAM || killzonePM;
    string kzTag = killzoneLdnOpen ? "SB:LDNOPEN-KZ" : (killzoneAM ? "SB:AM-KZ" : "SB:PM-KZ");
-   ENUM_TIMEFRAMES tf = NXS_EffTF();
+   // MU: `tf` e' gia' dichiarata in testa alla funzione (Phase 7.28, stessa espressione NXS_EffTF()); la seconda dichiarazione,
+   // entrata con l'unione, rendeva il file non compilabile (error 125 "variable already defined").
    double atr = _smc_atr();
    datetime curBar0 = iTime(g_sym, tf, 0);
    SNXSSignal s = NXS_SB_UpdateSide(+1, g_sbBuy, sw, inKillzone, kzTag, tf, atr, curBar0);

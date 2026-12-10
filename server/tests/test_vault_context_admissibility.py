@@ -91,3 +91,26 @@ def test_query_tool_uses_the_hash_of_the_content_it_searched_not_a_second_read(t
     monkeypatch.setattr(vc, "search_namespace", search_then_change)
     out = nkq.query("lease risorse ollama governor PC-OPT-01", root=str(root))
     assert out["notes"][0]["sha256"] == original, "l'hash non descrive il contenuto da cui deriva lo snippet"
+
+
+def test_junction_or_link_leading_outside_the_vault_is_not_followed(tmp_path, monkeypatch):
+    """Variante senza privilegi: giunzione NTFS (mklink /J) verso una cartella fuori dal Vault. Dove non e' creabile: saltato."""
+    import subprocess
+    root, d = _vault(tmp_path)
+    outside = tmp_path / "fuori"
+    outside.mkdir()
+    (outside / "Segreto fuori.md").write_text("lease risorse ollama governor PC-OPT-01 contenuto fuori dal Vault", encoding="utf-8")
+    link = d / "Giunzione"
+    if os.name == "nt":
+        r = subprocess.run(["cmd", "/c", "mklink", "/J", str(link), str(outside)], capture_output=True, text=True)
+        if r.returncode != 0:
+            pytest.skip("giunzione non creabile: " + r.stderr.strip()[:80])
+    else:
+        try:
+            link.symlink_to(outside, target_is_directory=True)
+        except OSError:
+            pytest.skip("symlink non creabile")
+    monkeypatch.setenv("NEXUS_KNOWLEDGE_ROOT", str(root))
+    titles = _titles(vc.build_context_pack("lease risorse ollama governor PC-OPT-01", top_k=10))
+    assert "Segreto fuori" not in titles, titles
+    assert "PC-OPT-01 Resource Governor" in titles

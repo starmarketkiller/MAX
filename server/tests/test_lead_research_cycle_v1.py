@@ -83,3 +83,28 @@ def test_owner_typed_facts_are_declared_not_verified(tmp_path):
     confidences |= {(x.get("provenance") or {}).get("confidence") for x in state["payments"]}
     confidences |= {(x.get("provenance") or {}).get("confidence") for x in state.get("revenue", state.get("revenues", []))}
     assert "VERIFIED" not in confidences, "dati digitati dall'owner marcati come verificati dal sistema: %s" % sorted(map(str, confidences))
+
+
+# --- VEGETA 26140134cf: isolamento dello store ------------------------------------------------------------------
+def test_two_stores_on_different_paths_do_not_share_prospects(tmp_path):
+    a_dir, b_dir = tmp_path / "a", tmp_path / "b"
+    a_dir.mkdir(); b_dir.mkdir()
+    a, b = store(a_dir), store(b_dir)
+    open_prospect(a, display_name="Ada", company="Ada Web", source_url="https://ada.example")
+    assert public_status(a)["leads"] and public_status(b)["leads"] == []
+    open_prospect(b, display_name="Bea", company="Bea Web", source_url="https://ada.example")   # stessa fonte, store diverso: nessuna deduplica incrociata
+    assert len(public_status(a)["leads"]) == 1 and len(public_status(b)["leads"]) == 1
+    assert public_status(a)["leads"][0]["lead_id"] != public_status(b)["leads"][0]["lead_id"]
+
+
+def test_lead_research_http_mutations_require_authentication_and_the_store_follows_state_dir(monkeypatch):
+    import sys
+    from pathlib import Path
+    sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+    from fastapi.testclient import TestClient
+    import app as nexus_app
+    with TestClient(nexus_app.app) as fresh:      # client senza sessione
+        for path in ("open", "delivery", "payment"):
+            assert fresh.post("/api/revenue/lead-research/" + path, json={}).status_code in (401, 403)
+        assert fresh.get("/api/revenue/lead-research/status").status_code == 401
+    assert Path(nexus_app.REVENUE_STORE.path).parent == nexus_app._JARVIS_STATE_DIR
