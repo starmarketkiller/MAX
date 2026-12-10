@@ -48,3 +48,40 @@ def test_plan_lookup_and_unknown_id():
     except KeyError:
         return
     raise AssertionError("KeyError attesa")
+
+
+def _rel_vault(tmp_path):
+    v = tmp_path / "vault"
+    (v / "01-Trading").mkdir(parents=True)
+    (v / "01-Trading" / "NEXUS - Fase BREAKOUT_ACC.md").write_text(
+        "---\nepistemic: DERIVED_SUMMARY_NOT_VALIDATED\n---\n# Fase BREAKOUT_ACC\nStudio di BREAKOUT_ACC. Vedi [[NEXUS - Piano BREAKOUT_ACC]] e [[Nota inesistente]].\n", encoding="utf-8")
+    (v / "01-Trading" / "NEXUS - Piano BREAKOUT_ACC.md").write_text("# Piano\nProssimo passo.\n", encoding="utf-8")
+    (v / "01-Trading" / "Registers").mkdir()
+    (v / "01-Trading" / "Registers" / "HYPOTHESIS_REGISTRY_EXTENDED.csv").write_text(
+        "hypothesis,original_group,laws,original_text,validation_state,implementation_state,experiments_executed,continuation_plan\nH02,G,L01,Memoria geometrica,NON_VERIFICATA,NON_IMPLEMENTATA,NESSUNO,piano\n", encoding="utf-8-sig")
+    return tmp_path
+
+
+def test_related_links_strategy_registry_hypothesis_and_outgoing_notes(tmp_path):
+    out = nkq.query("BREAKOUT_ACC fase H02", root=str(_rel_vault(tmp_path)))
+    rel = out["related"]
+    assert any(s["strategy_id"] == "BREAKOUT_ACC" and "status" in s and "default_enabled" in s for s in rel["strategies"])
+    assert [h["hypothesis"] for h in rel["hypotheses"]] == ["H02"] and rel["hypotheses"][0]["validation_state"] == "NON_VERIFICATA"
+    assert [l["title"] for l in rel["links"]] == ["NEXUS - Piano BREAKOUT_ACC"]   # il link inesistente non e' inventato
+
+
+def test_related_is_empty_without_matches_and_never_matches_substrings(tmp_path):
+    out = nkq.query("diagonali", root=str(_vault(tmp_path)))
+    assert out["related"] == {"strategies": [], "hypotheses": [], "links": []}
+    out2 = nkq.query("NOT_BREAKOUT_ACCX", root=str(_rel_vault(tmp_path / "b")))
+    assert out2["related"]["strategies"] == []
+
+
+def test_query_does_not_leak_the_knowledge_root_into_the_environment(tmp_path, monkeypatch):
+    monkeypatch.delenv("NEXUS_KNOWLEDGE_ROOT", raising=False)
+    nkq.query("diagonali", root=str(_vault(tmp_path)))
+    import os
+    assert "NEXUS_KNOWLEDGE_ROOT" not in os.environ
+    monkeypatch.setenv("NEXUS_KNOWLEDGE_ROOT", "C:/previous/root")
+    nkq.query("diagonali", root=str(_vault(tmp_path / "b")))
+    assert os.environ["NEXUS_KNOWLEDGE_ROOT"] == "C:/previous/root"
