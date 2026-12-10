@@ -21,15 +21,17 @@ def need_gb() -> float:
     return MIN_FREE_RAM_GB + MODEL_GB
 
 
-def aider_command(message: str) -> list[str]:
+def aider_command(message: str, map_tokens: str = "0") -> list[str]:
     if not message.strip():
         raise ValueError("message")
+    if not str(map_tokens).isdigit():
+        raise ValueError("map_tokens")
     return [
         str(AIDER_PYTHON), "-m", "aider",
         "--model", f"ollama_chat/{MODEL}",
         "--no-analytics", "--no-auto-commits", "--no-dirty-commits",
         "--no-auto-lint", "--no-auto-test", "--no-gitignore",
-        "--map-tokens", "0", "--no-stream",
+        "--map-tokens", str(map_tokens), "--no-stream",
         "--message", message,
     ]
 

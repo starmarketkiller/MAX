@@ -1,0 +1,26 @@
+{
+  "status": "CANDIDATE_NOT_INSTALLED",
+  "applied_to_live_agents": false,
+  "agents": {
+    "cursor": {
+      "skills": "supported via .cursor/skills; live skills not edited",
+      "mcp": "supported; live servers not edited",
+      "context_packet": "can be pasted; no live rule was written",
+      "repository_map": "not a Cursor-native map in this checkout"
+    },
+    "claude": {
+      "skills": "supported via .claude/skills; live skills not edited",
+      "mcp": "Desktop Commander and other servers left running",
+      "context_packet": "compatible as a handoff document; not installed",
+      "persistent_instructions": "not modified"
+    },
+    "codex": {
+      "skills": "app-local; ChatGPT Desktop was reopened and not reconfigured",
+      "context_packet": "not pushed into the live Codex session"
+    },
+    "grok_build": {
+      "skills": "can read the candidate; this file is not a live skill",
+      "mcp": "session tools stay as connected; no new server was added"
+    }
+  }
+}
