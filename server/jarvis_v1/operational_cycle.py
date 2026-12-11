@@ -30,7 +30,11 @@ class CycleRejected(Exception):
 
 class OperationalCycle:
     def __init__(self, *, queue_path: Path, ledger_path: Path, checkpoint_path: Path,
-                 delivery_root: Path):
+                 delivery_root: Path, service_credential=None):
+        if service_credential is not None and not callable(getattr(service_credential, "admit", None)):
+            raise TypeError("a ServiceCredential (object with admit()) is required")
+        self._service_credential = service_credential      # Round Q03: unica fonte del principal del ciclo; nessun ripiego su owner/ambiente
+        self.last_knowledge_block = None
         self.orchestrator = Orchestrator(queue_path=str(queue_path), ledger_path=str(ledger_path))
         self.checkpoint_path = Path(checkpoint_path)
         self.delivery_root = Path(delivery_root)
@@ -38,6 +42,20 @@ class OperationalCycle:
         self._file = threading.Lock()
         self._active: set[str] = set()
         self.executions = 0
+
+    def _cycle_principal(self):
+        """Ammissione FRESCA per questa missione (riverifica scadenza/revoca/claim a ogni esecuzione). None = nessuna credenziale o delega negata
+        (in entrambi i casi la lettura della conoscenza resta BLOCCATA; il motivo e' in `last_knowledge_block`)."""
+        self.last_knowledge_block = None
+        cred = self._service_credential
+        if cred is None:
+            return None
+        from .principal_admission import AdmissionDenied
+        try:
+            return cred.admit()
+        except AdmissionDenied as exc:
+            self.last_knowledge_block = "SERVICE_DELEGATION_DENIED:" + exc.reason
+            return None
 
     def run(self, spec: dict, *, free_ram_gb: float = 8.0, resume: bool = False) -> dict:
         mission_id = spec["mission_id"]
@@ -106,7 +124,7 @@ class OperationalCycle:
             if spec.get("stop_after") == "received":
                 return {**state, "mission_id": spec["mission_id"], "outcome": "INTERRUPTED",
                         "executed_now": False, "model_calls": 0}
-        knowledge = _knowledge(spec["knowledge_path"])
+        knowledge = _knowledge(spec["knowledge_path"], principal=self._cycle_principal())
         state.update(knowledge_binding(knowledge))
         if "knowledge" not in state["steps"]:
             state["steps"].append("knowledge")

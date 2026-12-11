@@ -61,6 +61,11 @@ def thread_lock(path: Path):
         return _THREAD_LOCKS.setdefault(key, threading.RLock())
 
 
+def _expired(deadline) -> bool:
+    """Round Q F10: la deadline MONOTONICA e' arrivata (>=). None = nessuna deadline. Un'acquisizione che COMPLETA quando e' scaduta e' un fallimento."""
+    return deadline is not None and time.monotonic() >= deadline
+
+
 def _remaining(deadline) -> float | None:
     """Secondi che restano alla deadline MONOTONICA (None = nessuna deadline). Mai negativo."""
     return None if deadline is None else max(0.0, deadline - time.monotonic())
@@ -220,11 +225,15 @@ def _os_unlock(fd: int) -> None:
 
 
 @contextlib.contextmanager
-def mutation_guard(path: Path, timeout: float = GUARD_TIMEOUT_S):
+def mutation_guard(path: Path, timeout: float = GUARD_TIMEOUT_S, deadline: float | None = None):
     """Sezione protetta da un lock del SISTEMA OPERATIVO sul file `<path>.guard` (Round O F10). Dentro la sezione la verifica del
     possessore e la modifica del lock sono UN'unica operazione: nessun altro che usi questo modulo puo' cambiare il file fra le due.
     Il lock del sistema operativo si libera da solo se il processo muore (nessun residuo da recuperare, nessuna soglia di eta') e
-    non e' mai il lock logico: serve solo a rendere atomico il controllo-poi-modifica. TimeoutError se non si ottiene."""
+    non e' mai il lock logico: serve solo a rendere atomico il controllo-poi-modifica. TimeoutError se non si ottiene.
+    Round Q F10: con una `deadline` assoluta (monotonica) la guardia ottenuta DOPO la scadenza non vale: si rilascia e si solleva TimeoutError
+    (il primo tentativo riuscito non e' piu' esente dal controllo)."""
+    if deadline is not None:
+        timeout = min(timeout, _remaining(deadline))
     gp = Path(path)
     gp = gp.with_name(gp.name + ".guard")
     key = str(gp.resolve())
@@ -234,17 +243,21 @@ def mutation_guard(path: Path, timeout: float = GUARD_TIMEOUT_S):
         raise TimeoutError("mutation guard busy (threads): %s" % gp.name)
     fd = None
     try:
+        if _expired(deadline):
+            raise TimeoutError("mutation guard: deadline expired while waiting (threads): %s" % gp.name)
         fd = os.open(str(gp), os.O_RDWR | os.O_CREAT, 0o600)
-        deadline = time.monotonic() + timeout
+        end = time.monotonic() + timeout
         while True:
             try:
                 _os_lock(fd)
                 break
             except OSError:
-                if time.monotonic() > deadline:
+                if time.monotonic() > end:
                     raise TimeoutError("mutation guard busy (processes): %s" % gp.name)
                 time.sleep(0.002)
         try:
+            if _expired(deadline):
+                raise TimeoutError("mutation guard: deadline expired after the lock was obtained: %s" % gp.name)
             yield
         finally:
             _os_unlock(fd)
@@ -265,11 +278,8 @@ def remove_if_token(path: Path, token: str, *, timeout: float = GUARD_TIMEOUT_S,
     p = Path(path)
     if not isinstance(token, str) or not token:
         return False
-    rem = _remaining(deadline)
-    if rem is not None:
-        timeout = min(timeout, rem)
     try:
-        with mutation_guard(p, timeout):
+        with mutation_guard(p, timeout, deadline=deadline):
             status, held = holder_status(p)
             if status == ABSENT:
                 return True
@@ -348,6 +358,8 @@ def recover_if_dead(lock_path: Path, *, deadline: float | None = None) -> bool:
     if mine is None:
         return False
     try:
+        if _expired(deadline):
+            return False                                       # Round Q F10: marcatore ottenuto oltre la deadline: non si agisce
         again = holder(reap)
         if again is None or again["token"] != mine:           # il marcatore non e' piu' nostro (dopo una pausa qualsiasi): non si agisce
             return False
@@ -374,15 +386,22 @@ class IdentityLock:
 
     def __enter__(self):
         timeout = LOCK_TIMEOUT_S if self.timeout is None else self.timeout
+        if timeout <= 0:
+            raise TimeoutError("%s lock: non-positive timeout, deadline already expired: %s" % (self.label, self.path.name))
         deadline = time.monotonic() + timeout                     # UNICA deadline: lock di thread, pubblicazione, recupero, guardia
         tl = thread_lock(self.path)
         if not tl.acquire(timeout=timeout):
             raise TimeoutError("%s lock busy (threads): %s" % (self.label, self.path.name))
         try:
             payload = _identity_payload("lock", self.token)
-            while not publish(self.path, payload):
-                if time.monotonic() >= deadline:                  # controllata a OGNI giro, anche dopo un recupero
+            while True:
+                if _expired(deadline):                            # Round Q F10: scaduta PRIMA di tentare (anche se l'attesa e' finita nel lock di thread)
                     raise TimeoutError("%s lock busy: %s" % (self.label, self.path.name))
+                if publish(self.path, payload):
+                    if _expired(deadline):                        # Round Q F10: acquisizione riuscita DOPO la scadenza = fallimento, e si rilascia
+                        remove_if_token(self.path, self.token)
+                        raise TimeoutError("%s lock acquired after the deadline (released): %s" % (self.label, self.path.name))
+                    break
                 if recover_if_dead(self.path, deadline=deadline):
                     continue                                       # progresso reale: si riprova (la deadline e' rivalutata al giro dopo)
                 time.sleep(min(0.005, _remaining(deadline) or 0.0))

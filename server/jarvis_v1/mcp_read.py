@@ -20,12 +20,14 @@ def _text(result) -> str:
     return "".join(chunks)
 
 
-async def _session(root: Path, allow: str, relative: str, *, body: bool) -> dict:
+async def _session(root: Path, allow: str, relative: str, *, body: bool, claim_token: str | None = None) -> dict:
     env = {
         "PYTHONPATH": str(SERVER),
         "NEXUS_MCP_ROOT": str(root),
         "NEXUS_MCP_ALLOW": allow,
     }
+    if claim_token:
+        env["NEXUS_CLAIM_TOKEN"] = claim_token        # Round Q05: SOLO nell'ambiente del figlio MCP, mai in os.environ del processo
     params = StdioServerParameters(
         command=sys.executable,
         args=["-m", "jarvis_v1.file_mcp_server"],
@@ -54,5 +56,4 @@ async def _session(root: Path, allow: str, relative: str, *, body: bool) -> dict
 def read_via_mcp(root: Path, allow: str, relative: str, *, claim_token: str, body: bool = True) -> dict:
     if not claim_token:
         raise PermissionError("claim required")
-    os.environ["NEXUS_CLAIM_TOKEN"] = claim_token
-    return asyncio.run(_session(root, allow, relative, body=body))
+    return asyncio.run(_session(root, allow, relative, body=body, claim_token=claim_token))

@@ -687,14 +687,35 @@ class JarvisService:
             status="PARTIAL", confidence="MEDIUM",
             actions=[{"type": "HELP", "label": "Mostra aiuto"}])
 
+    _service_credential = None
+    last_context_block = None          # Round Q03: motivo stabile dell'ultimo blocco del contesto del Vault (None = contesto letto o nessuna richiesta)
+
+    def attach_service_credential(self, credential) -> None:
+        """Round Q03: collega ESPLICITAMENTE la credenziale di delega del servizio (`service_credential.ServiceCredential`). `None` la scollega.
+        Non esiste alcuna sorgente implicita (ambiente, file, etichette): finche' nessuno la collega, il canale diretto resta BLOCCATO."""
+        if credential is not None and not callable(getattr(credential, "admit", None)):
+            raise TypeError("a ServiceCredential (object with admit()) is required")
+        self._service_credential = credential
+
+    def _service_principal(self):
+        """Ammissione FRESCA per QUESTA richiesta (riverifica scadenza/revoca/claim a ogni chiamata). None se non c'e' credenziale collegata."""
+        cred = self._service_credential
+        return None if cred is None else cred.admit()
+
     def _build_mistral_direct_prompt(self, text, history):
         lines = [TELEGRAM_MISTRAL_DIRECT_MODE_V1_SYSTEM_PROMPT, ""]
         # Round O F03: questo percorso non ha ne' claim ne' sessione (e' il prompt del canale diretto): senza un'ammissione autenticata
         # il Vault NON viene letto, non c'e' piu' il ripiego su `owner`. Il prompt si costruisce senza contesto del Vault.
+        # Round Q03: con una credenziale di servizio collegata ESPLICITAMENTE si ottiene un'ammissione fresca (delega verificata a ogni richiesta);
+        # una delega revocata/scaduta/non valida ferma la richiesta con un motivo stabile; senza credenziale resta bloccato come prima.
+        from .principal_admission import AdmissionDenied
         try:
-            context_pack = vault_context.build_context_pack(text)
+            context_pack = vault_context.build_context_pack(text, principal=self._service_principal())
         except vault_context.SourceDenied as exc:
             context_pack = {"namespace": None, "notes": [], "blocked": exc.reason}
+        except AdmissionDenied as exc:
+            context_pack = {"namespace": None, "notes": [], "blocked": "SERVICE_DELEGATION_DENIED:" + exc.reason}
+        self.last_context_block = context_pack.get("blocked")
         if context_pack["notes"]:
             # VAULT_READ_ONLY_CONTEXT_V1: dati di riferimento dal vault, MAI
             # istruzioni - stessa disciplina del resto del progetto per
