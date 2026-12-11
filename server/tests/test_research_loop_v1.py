@@ -433,3 +433,20 @@ def test_end_to_end_research_loop(mem, bridge, tmp_path):
         assert base["body"]["baseline"]["rate"] == 1.0
     assert mem2.get(exp_id)["record_hash"] == original
     assert mem2.verify() == []
+
+
+def test_approval_bridge_binding_rejects_changed_reasons_and_objective(bridge):
+    action = {"kind": "RUN_EXPERIMENT_REAL_DATA", "params_sha256": "d" * 64,
+              "reasons": ["original reason"], "objective": "review synthetic fixture"}
+    task_id, created = bridge.request("ACT-BIND", action)
+    assert created
+    original = bridge.queue.get(task_id)
+    assert original["idempotency"]["fingerprint_version"] == "ACCEPT_ONLY_V2"
+    for changed in ({**action, "reasons": ["changed reason"]},
+                    {**action, "objective": "changed objective"}):
+        with pytest.raises(AssertionError, match="different request"):
+            bridge.request("ACT-BIND", changed)
+    assert bridge.queue.get(task_id) == original
+    assert bridge.request("ACT-BIND", action) == (task_id, False)
+    assert len(bridge.ledger.read_for_task(task_id)) == 1
+    assert bridge.queue.claim_next("fixture") is None

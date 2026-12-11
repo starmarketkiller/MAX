@@ -211,17 +211,37 @@ class TaskQueue:
         errors = validate(manifest, TASK_MANIFEST_SCHEMA)
         if errors:
             raise AssertionError(f"TASK_MANIFEST_V1 non valido: {errors}")
-        request_fingerprint = hashlib.sha256(json.dumps({
-            "action": None, "action_params": action_params or {},
-            "objective": manifest.get("objective"),
-        }, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")).hexdigest()
+        def fingerprint(m, packet, params):
+            return hashlib.sha256(json.dumps({
+                "version": "ACCEPT_ONLY_V2",
+                "manifest": m, "result_packet": packet,
+                "action_params": params or {},
+            }, ensure_ascii=False, sort_keys=True, separators=(",", ":"),
+                allow_nan=False).encode("utf-8")).hexdigest()
+        request_fingerprint = fingerprint(manifest, result_packet, action_params)
         with self._lock:
             data = self._load()
             for record in data.values():
                 marker = record.get("idempotency") or {}
                 if marker.get("scope") == idempotency_scope and marker.get("key") == idempotency_key:
-                    if marker.get("request_fingerprint") != request_fingerprint:
+                    if record.get("approval_effect") != "ACCEPT_ONLY":
+                        raise AssertionError("idempotency key belongs to another operation")
+                    stored = fingerprint(record["manifest"], record["result_packet"],
+                                         record.get("action_params"))
+                    if stored != request_fingerprint:
                         raise AssertionError("idempotency key reused with a different request")
+                    if marker.get("fingerprint_version") == "ACCEPT_ONLY_V2":
+                        if marker.get("request_fingerprint") != stored:
+                            raise AssertionError("stored proposal fingerprint mismatch")
+                    elif marker.get("fingerprint_version") is not None:
+                        raise AssertionError("unknown proposal fingerprint version")
+                    else:
+                        legacy = hashlib.sha256(json.dumps({
+                            "action": None, "action_params": record.get("action_params") or {},
+                            "objective": record["manifest"].get("objective"),
+                        }, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")).hexdigest()
+                        if marker.get("request_fingerprint") != legacy:
+                            raise AssertionError("legacy proposal fingerprint mismatch")
                     return record, False
             task_id = manifest["task_id"]
             if task_id in data:
@@ -238,7 +258,7 @@ class TaskQueue:
                 "escalation": None, "dispatch_claim": None, "dispatch_attempts": 0,
                 "dispatch_next_attempt_at": None, "dispatch_last_error": None,
                 "idempotency": {"scope": idempotency_scope, "key": idempotency_key,
-                                "request_fingerprint": request_fingerprint},
+                                "request_fingerprint": request_fingerprint, "fingerprint_version": "ACCEPT_ONLY_V2"},
             }
             data[task_id] = record
             self._save(data)
