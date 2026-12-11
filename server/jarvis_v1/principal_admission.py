@@ -76,13 +76,15 @@ def _fingerprint(value: str) -> str:
 class AdmittedPrincipal:
     """Soggetto AUTENTICATO e ammesso. Si ottiene solo da `admit_from_claim` / `admit_from_session`."""
     __slots__ = ("subject_id", "subject", "policy_class", "tenant_id", "proof_kind", "proof_id", "task_id", "valid_until",
-                 "requested_kinds", "alternative_paths", "_verify")
+                 "requested_kinds", "alternative_paths", "_verify",
+                 "service_id", "delegation_id", "issued_by", "claim_fp")             # Round P: provenienza della delega (None per le altre prove)
+    _OPTIONAL = frozenset({"service_id", "delegation_id", "issued_by", "claim_fp"})
 
     def __init__(self, *, _seal=None, **fields):
         if _seal is not _MINT:
             raise TypeError("AdmittedPrincipal non si costruisce: si ottiene da admit_from_claim o admit_from_session")
         for name in self.__slots__:
-            object.__setattr__(self, name, fields[name])
+            object.__setattr__(self, name, fields.get(name) if name in self._OPTIONAL else fields[name])
 
     def __setattr__(self, name, value):
         raise AttributeError("AdmittedPrincipal e' immutabile")
@@ -115,9 +117,13 @@ class AdmittedPrincipal:
 
     def describe(self) -> dict:
         """Provenienza dell'ammissione per le consegne: mai il token."""
-        return {"proof_kind": self.proof_kind, "proof_id": self.proof_id, "subject": self.subject, "policy_class": self.policy_class,
-                "tenant_id": self.tenant_id, "task_id": self.task_id, "valid_until": self.valid_until,
-                "requested_kinds": sorted(self.requested_kinds), "alternative_sources": len(self.alternative_paths)}
+        out = {"proof_kind": self.proof_kind, "proof_id": self.proof_id, "subject": self.subject, "policy_class": self.policy_class,
+               "tenant_id": self.tenant_id, "task_id": self.task_id, "valid_until": self.valid_until,
+               "requested_kinds": sorted(self.requested_kinds), "alternative_sources": len(self.alternative_paths)}
+        if self.service_id is not None:                      # delega di servizio: provenienza completa, mai il segreto ne' il token di claim
+            out.update({"service_id": self.service_id, "delegation_id": self.delegation_id, "issued_by": self.issued_by,
+                        "claim_fingerprint": self.claim_fp})
+        return out
 
 
 def _sources(kinds: Iterable[str], alternative_paths: Iterable) -> tuple:

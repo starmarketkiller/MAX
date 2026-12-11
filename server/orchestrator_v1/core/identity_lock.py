@@ -61,8 +61,14 @@ def thread_lock(path: Path):
         return _THREAD_LOCKS.setdefault(key, threading.RLock())
 
 
-def unlink_retry(path: Path) -> bool:
-    """Windows: un lettore con il file aperto (senza FILE_SHARE_DELETE) fa fallire la cancellazione per qualche millisecondo."""
+def _remaining(deadline) -> float | None:
+    """Secondi che restano alla deadline MONOTONICA (None = nessuna deadline). Mai negativo."""
+    return None if deadline is None else max(0.0, deadline - time.monotonic())
+
+
+def unlink_retry(path: Path, deadline: float | None = None) -> bool:
+    """Windows: un lettore con il file aperto (senza FILE_SHARE_DELETE) fa fallire la cancellazione per qualche millisecondo.
+    Round P F10: con una `deadline` i tentativi si fermano alla scadenza (prima erano sempre fino a 200, ~1 s oltre la deadline)."""
     for _ in range(200):
         try:
             Path(path).unlink()
@@ -70,6 +76,8 @@ def unlink_retry(path: Path) -> bool:
         except FileNotFoundError:
             return True
         except PermissionError:
+            if deadline is not None and time.monotonic() >= deadline:
+                return False
             time.sleep(0.005)
         except OSError:
             return False
@@ -246,14 +254,20 @@ def mutation_guard(path: Path, timeout: float = GUARD_TIMEOUT_S):
         tl.release()
 
 
-def remove_if_token(path: Path, token: str, *, timeout: float = GUARD_TIMEOUT_S) -> bool:
+def remove_if_token(path: Path, token: str, *, timeout: float = GUARD_TIMEOUT_S, deadline: float | None = None) -> bool:
     """Toglie `path` SOLO se porta `token`, con verifica e rimozione nella STESSA sezione protetta (Round O F10). Il file non viene mai
     spostato, rinominato ne' alterato prima di aver confermato il token: un chiamante con un token diverso lascia il lock intatto e
     non apre alcuna finestra in cui il lock di un altro possessore risulti assente. True se alla fine il lock non c'e' piu' (o non c'era);
-    False se appartiene ad altri, se non ha identita' valida, o se la sezione protetta non si ottiene (fail-closed: non si tocca nulla)."""
+    False se appartiene ad altri, se non ha identita' valida, o se la sezione protetta non si ottiene (fail-closed: non si tocca nulla).
+    Round P F10 - SEMANTICA FAIL-CLOSED DEL TOKEN: un token vuoto o non stringa e' rifiutato (False) SEMPRE, anche con il lock assente:
+    «lock assente» vale True solo per un token valido (un chiamante senza token non puo' ottenere un esito di successo da questa funzione).
+    `deadline` (monotonica) e' l'unica scadenza valida: limita sia l'attesa della guardia sia i tentativi di cancellazione."""
     p = Path(path)
     if not isinstance(token, str) or not token:
         return False
+    rem = _remaining(deadline)
+    if rem is not None:
+        timeout = min(timeout, rem)
     try:
         with mutation_guard(p, timeout):
             status, held = holder_status(p)
@@ -261,7 +275,7 @@ def remove_if_token(path: Path, token: str, *, timeout: float = GUARD_TIMEOUT_S)
                 return True
             if status != VALID or held["token"] != token:
                 return False
-            return unlink_retry(p)
+            return unlink_retry(p, deadline)
     except TimeoutError:
         return False
 
@@ -277,7 +291,7 @@ def _own_leftover(path: Path, held: dict, registry: set) -> bool:
     return held["pid"] == os.getpid() and str(path) not in registry
 
 
-def take_reaper(reap: Path):
+def take_reaper(reap: Path, deadline: float | None = None):
     """Un solo recuperatore alla volta. Ritorna il token del marcatore preso, oppure None. Il marcatore di un recuperatore ALIVE o UNKNOWN
     (anche se vecchio di ore: una pausa non e' una morte) non si prende; quello di un recuperatore DEAD si toglie con verifica del token."""
     token = uuid.uuid4().hex
@@ -293,7 +307,9 @@ def take_reaper(reap: Path):
         state, _why = owner_state(held)
         if state == ALIVE and _own_leftover(reap, held, _REAPING):
             state = DEAD
-        if state != DEAD or not remove_if_token(reap, held["token"]):
+        if state != DEAD or not remove_if_token(reap, held["token"], deadline=deadline):
+            return None
+        if deadline is not None and time.monotonic() >= deadline:
             return None
     return None
 
@@ -303,9 +319,18 @@ def release_reaper(reap: Path, token: str) -> None:
     remove_if_token(reap, token)          # Round O F10: verifica del token e rimozione nella stessa sezione protetta
 
 
-def recover_if_dead(lock_path: Path) -> bool:
-    """True se il lockfile e' sparito o e' stato rimosso (il chiamante riprova subito); False se va atteso.
-    Si rimuove SOLO il lock di un possessore DEAD; ALIVE, UNKNOWN o senza identita' valida non si rimuovono mai."""
+def _progressed(lock: Path, seen: str) -> bool:
+    """Il lock esaminato (`seen`) non c'e' piu' o e' stato sostituito da un altro possessore valido: il sistema e' avanzato."""
+    st, now = holder_status(lock)
+    return st == ABSENT or (st == VALID and now["token"] != seen)
+
+
+def recover_if_dead(lock_path: Path, *, deadline: float | None = None) -> bool:
+    """True SOLO se c'e' stato PROGRESSO (il lockfile e' sparito, e' stato rimosso o e' passato a un altro possessore valido): il chiamante
+    puo' riprovare subito. False se non c'e' progresso (possessore vivo o ignoto, marcatore non ottenuto, rimozione condizionale fallita,
+    file senza identita' valida): il chiamante ASPETTA e ricontrolla la deadline. Round P F10: prima una rimozione fallita restituiva comunque
+    True (retry immediato senza controllo della deadline). Si rimuove SOLO il lock di un possessore DEAD; ALIVE, UNKNOWN o senza identita'
+    valida non si rimuovono mai."""
     lock = Path(lock_path)
     st, held = holder_status(lock)
     if st == ABSENT:
@@ -319,7 +344,7 @@ def recover_if_dead(lock_path: Path) -> bool:
         return False
     seen = held["token"]
     reap = lock.with_name(lock.name + ".reap")
-    mine = take_reaper(reap)
+    mine = take_reaper(reap, deadline)
     if mine is None:
         return False
     try:
@@ -327,10 +352,13 @@ def recover_if_dead(lock_path: Path) -> bool:
         if again is None or again["token"] != mine:           # il marcatore non e' piu' nostro (dopo una pausa qualsiasi): non si agisce
             return False
         st2, now = holder_status(lock)
-        if st2 != VALID or now["token"] != seen:
-            return True                                        # cambiato nel frattempo: non e' piu' quello esaminato
-        remove_if_token(lock, seen)
-        return True
+        if st2 == ABSENT or (st2 == VALID and now["token"] != seen):
+            return True                                        # cambiato nel frattempo: non e' piu' quello esaminato (progresso)
+        if st2 == INVALID:
+            return False                                       # sostituito da un file senza identita': nessun progresso
+        if remove_if_token(lock, seen, deadline=deadline):
+            return True
+        return _progressed(lock, seen)                         # rimozione fallita: progresso solo se nel frattempo e' cambiato
     finally:
         release_reaper(reap, mine)
 
@@ -346,17 +374,18 @@ class IdentityLock:
 
     def __enter__(self):
         timeout = LOCK_TIMEOUT_S if self.timeout is None else self.timeout
+        deadline = time.monotonic() + timeout                     # UNICA deadline: lock di thread, pubblicazione, recupero, guardia
         tl = thread_lock(self.path)
-        tl.acquire()
+        if not tl.acquire(timeout=timeout):
+            raise TimeoutError("%s lock busy (threads): %s" % (self.label, self.path.name))
         try:
-            deadline = time.monotonic() + timeout
             payload = _identity_payload("lock", self.token)
             while not publish(self.path, payload):
-                if recover_if_dead(self.path):
-                    continue
-                if time.monotonic() > deadline:
+                if time.monotonic() >= deadline:                  # controllata a OGNI giro, anche dopo un recupero
                     raise TimeoutError("%s lock busy: %s" % (self.label, self.path.name))
-                time.sleep(0.005)
+                if recover_if_dead(self.path, deadline=deadline):
+                    continue                                       # progresso reale: si riprova (la deadline e' rivalutata al giro dopo)
+                time.sleep(min(0.005, _remaining(deadline) or 0.0))
             _HELD.add(str(self.path))
         except BaseException:
             tl.release()

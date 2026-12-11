@@ -125,6 +125,7 @@ SOURCE_KINDS = (KIND_VAULT, KIND_SKILLS, KIND_LEGACY)
 PRINCIPAL_POLICY = {
     "owner": frozenset(SOURCE_KINDS),
     "authenticated_user": frozenset(),
+    "service_delegate": frozenset(SOURCE_KINDS),      # Round P: le fonti ammesse sono quelle DELEGATE (sottoinsieme verificato da allows_source)
 }
 PREREQUISITE = ("serve un'ammissione autenticata (principal_admission.admit_from_claim con il claim di una missione, oppure "
                 "admit_from_session con una sessione verificata): un'identita' dichiarata non basta e non c'e' piu' un soggetto predefinito")

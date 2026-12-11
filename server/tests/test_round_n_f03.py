@@ -82,7 +82,8 @@ def test_there_is_no_default_principal_and_the_environment_cannot_grant_one(worl
 
 def test_policy_table_is_fail_closed_for_non_owner_classes():
     assert vc.PRINCIPAL_POLICY["authenticated_user"] == frozenset()
-    assert set(vc.PRINCIPAL_POLICY) == {"owner", "authenticated_user"}
+    # Round P: si aggiunge UNA classe, `service_delegate`, raggiungibile SOLO con una delega autenticata (service_delegation): nessun'altra classe
+    assert set(vc.PRINCIPAL_POLICY) == {"owner", "authenticated_user", "service_delegate"}
 
 
 # ---------------- fonte: autorizzazione lessicale prima di aprire

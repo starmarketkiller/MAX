@@ -155,10 +155,10 @@ def test_paused_live_recoverer_is_never_overtaken_beyond_five_seconds(lk, tmp_pa
         from pathlib import Path
         from orchestrator_v1.core import identity_lock as il
         real = il.remove_if_token
-        def paused(path, token):
+        def paused(path, token, **kw):          # Round P: remove_if_token riceve ora `deadline=` (stessa semantica, firma estesa)
             Path(%r).write_text("1")
             time.sleep(7)                       # pausa del recuperatore dopo aver preso il marcatore, prima di agire
-            return real(path, token)
+            return real(path, token, **kw)
         il.remove_if_token = paused
         print(il.recover_if_dead(Path(%r)))
     ''' % (str(SERVER), str(ready), str(lk)))
@@ -185,8 +185,8 @@ def test_recoverer_that_lost_its_marker_does_not_touch_the_lock(lk, monkeypatch)
     _put(lk, _dead_pid(), None, token="T-ORFANO")
     real_take = il.take_reaper
 
-    def take_then_lose(reap):
-        tok = real_take(reap)
+    def take_then_lose(reap, deadline=None):         # Round P: take_reaper riceve ora la deadline (firma estesa)
+        tok = real_take(reap, deadline)
         _put(reap, os.getpid(), rl._pid_ctime(os.getpid()), token="T-ALTRO-RECUPERATORE", kind="reaper")     # il marcatore passa a un altro
         return tok
     monkeypatch.setattr(il, "take_reaper", take_then_lose)
