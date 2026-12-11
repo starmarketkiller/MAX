@@ -25,13 +25,21 @@ import app as nexus_app  # noqa: E402
 from agents import analyst_grants as ag  # noqa: E402
 from agents import backtest_analyst as ba  # noqa: E402
 
+import sys as _sys, pathlib as _pl
+_sys.path.insert(0, str(_pl.Path(__file__).resolve().parent))
+from admission_helper import analyst_principal as _AP  # noqa: E402  Round O F02: ammissione di sessione per utente
+
+import sys as _s2, pathlib as _p2
+_s2.path.insert(0, str(_p2.Path(__file__).resolve().parent))
+from admission_helper import route_call as _RC  # noqa: E402
+
 NOW = 1_800_000_000
 REPORT = "PF 1.5, WR 40%, DD 8%, 120 trade"
 
 
 def _grant(**kw):
     g = {"grant_id": "G1", "subject": "alice", "report_sha256": ag.report_digest(REPORT), "destination": ba.DESTINATION,
-         "max_calls": 1, "max_output_tokens": 1500, "max_input_bytes": 4096, "not_before": NOW - 100, "expires_at": NOW + 100}
+         "max_calls": 1, "max_output_tokens": 1500, "max_input_bytes": 4096, "destination_url": "https://api.openai.com/v1", "max_request_bytes": 50_000_000, "not_before": NOW - 100, "expires_at": NOW + 100}
     g.update(kw)
     return g
 
@@ -41,7 +49,7 @@ def env(monkeypatch, tmp_path):
     monkeypatch.setenv("NEXUS_BACKTEST_ANALYST_ENABLED", "1")
     calls, provider = [], []
 
-    def fake_analyze(report, question=None, max_tokens=0, authorize_transmission=False, authorize_spend=False, reservation=None):
+    def fake_analyze(report, question=None, max_tokens=0, authorize_transmission=False, authorize_spend=False, reservation=None, principal=None):
         calls.append({"report": report, "max_tokens": max_tokens, "tx": authorize_transmission, "spend": authorize_spend})
         calls[-1]["question"], calls[-1]["reservation"] = question, reservation
         return {"sintesi": "ok"}, None
@@ -82,7 +90,7 @@ def _req(body, counter=None, headers=None):
 def call(body, user="alice", counter=None):
     req, counter = _req(body, counter)
     try:
-        out = asyncio.run(nexus_app.agents_backtest_analysis(req, user=user))
+        out = _RC(nexus_app, req, user)
         return 200, out, counter
     except HTTPException as e:
         return e.status_code, e.detail, counter
@@ -196,7 +204,7 @@ def test_concurrent_consumption_never_exceeds_max_calls(env):
 
     def worker():
         barrier.wait()
-        results.append(ag.consume(g, subject="alice", report=REPORT, now=NOW))
+        results.append((ag.reserve(principal=_AP("alice"), report=REPORT, destination=g["destination"], requested_max_tokens=0, now=NOW)[0] is not None))
     ts = [threading.Thread(target=worker) for _ in range(12)]
     [t.start() for t in ts]; [t.join() for t in ts]
     assert sum(results) == 3 and ag.calls_used("G1") == 3

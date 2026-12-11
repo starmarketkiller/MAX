@@ -14,17 +14,21 @@ import pytest  # noqa: E402
 
 from test_backtest_analyst_round_m import NOW, Q, REPORT, _grant, ag, ba, call, env  # noqa: E402,F401  (env e' una fixture riusata)
 
+import sys as _sys, pathlib as _pl
+_sys.path.insert(0, str(_pl.Path(__file__).resolve().parent))
+from admission_helper import analyst_principal as _AP  # noqa: E402  Round O F02: ammissione di sessione per utente
+
 SERVER = Path(__file__).resolve().parents[1]
 
 
 def _reserve(report=REPORT, question=None, user="alice", tokens=800):
-    res, why = ag.reserve(subject=user, report=report, destination=ba.DESTINATION, requested_max_tokens=tokens, question=question)
+    res, why = ag.reserve(principal=_AP(user), report=report, destination=ba.DESTINATION, requested_max_tokens=tokens, question=question)
     assert res is not None, why
     return res
 
 
 def _analyze(res, report=REPORT, question=None, **kw):
-    return ba.analyze(report, question=question, authorize_transmission=True, authorize_spend=True, reservation=res, **kw)
+    return ba.analyze(report, question=question, authorize_transmission=True, authorize_spend=True, reservation=res, **kw, principal=_AP(res))
 
 
 # ---------------- ultimo confine: niente invocazione diretta senza prova di approvazione
@@ -37,7 +41,7 @@ def test_direct_invocation_without_reservation_is_refused_even_with_both_flags(e
 @pytest.mark.parametrize("fake", [None, "G1", {"grant_id": "G1"}, object(), True])
 def test_a_non_reservation_object_is_refused(env, fake):
     env.write([_grant()])
-    out, err = ba.analyze(REPORT, authorize_transmission=True, authorize_spend=True, reservation=fake)
+    out, err = ba.analyze(REPORT, authorize_transmission=True, authorize_spend=True, reservation=fake, principal=_AP(fake))
     assert out is None and err.startswith("Autorizzazione") and env.built == []
 
 
@@ -62,10 +66,10 @@ def test_byte_limit_counts_report_plus_question(env):
     with_q = ag.input_size(REPORT, Q)
     assert with_q > only_report
     env.write([_grant(max_input_bytes=only_report, question_sha256=ag.question_digest(Q))])
-    res, why = ag.reserve(subject="alice", report=REPORT, destination=ba.DESTINATION, requested_max_tokens=800, question=Q)
+    res, why = ag.reserve(principal=_AP("alice"), report=REPORT, destination=ba.DESTINATION, requested_max_tokens=800, question=Q)
     assert res is None and why == ag.SPEND_INPUT
     env.write([_grant(max_input_bytes=with_q, question_sha256=ag.question_digest(Q))])
-    assert ag.reserve(subject="alice", report=REPORT, destination=ba.DESTINATION, requested_max_tokens=800, question=Q)[0] is not None
+    assert ag.reserve(principal=_AP("alice"), report=REPORT, destination=ba.DESTINATION, requested_max_tokens=800, question=Q)[0] is not None
 
 
 def test_transmitted_bytes_are_those_of_the_content_actually_sent(env):
@@ -119,7 +123,7 @@ def test_reserve_rereads_the_grant_file_under_lock_so_a_revoked_grant_gets_no_re
     env.write([])                                               # revocata DOPO la verifica, PRIMA della riserva
     assert ag.consume(grant, subject="alice", report=REPORT) is False
     assert ag.calls_used("G1") == 0
-    assert ag.reserve(subject="alice", report=REPORT, destination=ba.DESTINATION, requested_max_tokens=800)[0] is None
+    assert ag.reserve(principal=_AP("alice"), report=REPORT, destination=ba.DESTINATION, requested_max_tokens=800)[0] is None
 
 
 # ---------------- destinazione effettiva, endpoint, retry
@@ -148,15 +152,15 @@ def test_explicit_default_endpoint_variants_are_accepted(env):
 def test_begin_attempt_itself_rejects_a_different_endpoint_host(env):
     env.write([_grant()])
     res = _reserve()
-    ok, code = ag.begin_attempt(res, report=REPORT, question=None, max_tokens=800, transmitted_bytes=len(REPORT), endpoint_host="evil.example")
+    ok, code = ag.begin_attempt(res, report=REPORT, question=None, max_tokens=800, transmitted_bytes=len(REPORT), request_bytes=len(REPORT) + 500, endpoint_host="evil.example", endpoint_url="https://evil.example/v1", principal=_AP(res))
     assert ok is False and code == ag.ENDPOINT_DENIED and ag.attempts_used(grant_id="G1") == 0
 
 
 def test_begin_attempt_rejects_more_tokens_than_the_grant_and_more_bytes(env):
     env.write([_grant(max_output_tokens=900, max_input_bytes=200)])
     res = _reserve(tokens=800)
-    assert ag.begin_attempt(res, report=REPORT, question=None, max_tokens=901, transmitted_bytes=10, endpoint_host=ba.DESTINATION)[1] == ag.SPEND_TOKENS
-    assert ag.begin_attempt(res, report=REPORT, question=None, max_tokens=800, transmitted_bytes=201, endpoint_host=ba.DESTINATION)[1] == ag.SPEND_INPUT
+    assert ag.begin_attempt(res, report=REPORT, question=None, max_tokens=901, transmitted_bytes=10, request_bytes=600, endpoint_host=ba.DESTINATION, endpoint_url="https://api.openai.com/v1", principal=_AP(res))[1] == ag.SPEND_TOKENS
+    assert ag.begin_attempt(res, report=REPORT, question=None, max_tokens=800, transmitted_bytes=201, request_bytes=700, endpoint_host=ba.DESTINATION, endpoint_url="https://api.openai.com/v1", principal=_AP(res))[1] == ag.SPEND_INPUT
     assert ag.attempts_used(grant_id="G1") == 0
 
 
@@ -183,7 +187,7 @@ def test_reservations_and_attempts_are_counted_separately(env):
 def test_call_limit_is_enforced_on_reservations(env):
     env.write([_grant(max_calls=2)])
     _reserve(); _reserve()
-    res, why = ag.reserve(subject="alice", report=REPORT, destination=ba.DESTINATION, requested_max_tokens=800)
+    res, why = ag.reserve(principal=_AP("alice"), report=REPORT, destination=ba.DESTINATION, requested_max_tokens=800)
     assert res is None and why == ag.SPEND_CALLS
 
 
@@ -203,7 +207,7 @@ def test_legacy_ledger_records_without_kind_count_as_reservations(env):
     env.write([_grant(max_calls=1)])
     Path(os.environ[ag.GRANTS_ENV] + ".ledger.jsonl").write_text(json.dumps({"grant_id": "G1", "subject": "alice", "at": NOW}) + "\n", encoding="utf-8")
     assert ag.calls_used("G1") == 1
-    assert ag.reserve(subject="alice", report=REPORT, destination=ba.DESTINATION, requested_max_tokens=800)[1] == ag.SPEND_CALLS
+    assert ag.reserve(principal=_AP("alice"), report=REPORT, destination=ba.DESTINATION, requested_max_tokens=800)[1] == ag.SPEND_CALLS
 
 
 # ---------------- concorrenza (stesso lock con identita' della telemetria)
@@ -212,7 +216,7 @@ def test_threads_cannot_overbook_a_grant(env):
     got, lock = [], threading.Lock()
 
     def worker():
-        r, _w = ag.reserve(subject="alice", report=REPORT, destination=ba.DESTINATION, requested_max_tokens=800)
+        r, _w = ag.reserve(principal=_AP("alice"), report=REPORT, destination=ba.DESTINATION, requested_max_tokens=800)
         with lock:
             got.append(r)
     ts = [threading.Thread(target=worker) for _ in range(8)]
@@ -225,11 +229,13 @@ def test_real_processes_cannot_overbook_a_grant(env, tmp_path):
     script = textwrap.dedent('''
         import os, sys, time
         sys.path.insert(0, %r)
+        sys.path.insert(0, %r)
         from agents import analyst_grants as ag
+        from admission_helper import analyst_principal as _AP
         ag.time.time = lambda: %d
-        r, _w = ag.reserve(subject="alice", report=%r, destination="api.openai.com", requested_max_tokens=800)
+        r, _w = ag.reserve(principal=_AP("alice"), report=%r, destination="api.openai.com", requested_max_tokens=800)
         print("1" if r is not None else "0")
-    ''' % (str(SERVER), NOW, REPORT))
+    ''' % (str(SERVER), str(SERVER / 'tests'), NOW, REPORT))
     e = dict(os.environ)
     procs = [subprocess.Popen([sys.executable, "-I", "-c", script], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=e) for _ in range(8)]
     outs = [p.communicate(timeout=120) for p in procs]
@@ -240,7 +246,7 @@ def test_real_processes_cannot_overbook_a_grant(env, tmp_path):
 # ---------------- Analyst resta spento di default, nessun grant implicito
 def test_analyst_is_disabled_by_default_and_without_grants_nothing_is_reserved(env, monkeypatch):
     monkeypatch.delenv("NEXUS_BACKTEST_ANALYST_ENABLED", raising=False)
-    out, err = ba.analyze(REPORT, authorize_transmission=True, authorize_spend=True, reservation=None)
+    out, err = ba.analyze(REPORT, authorize_transmission=True, authorize_spend=True, reservation=None, principal=_AP(None))
     assert out is None and "disabilitato" in err and env.built == []
     monkeypatch.delenv(ag.GRANTS_ENV, raising=False)
-    assert ag.reserve(subject="alice", report=REPORT, destination=ba.DESTINATION, requested_max_tokens=800) == (None, ag.NO_STORE)
+    assert ag.reserve(principal=_AP("alice"), report=REPORT, destination=ba.DESTINATION, requested_max_tokens=800) == (None, ag.NO_STORE)

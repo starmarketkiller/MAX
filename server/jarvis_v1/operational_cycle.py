@@ -230,10 +230,13 @@ CANONICAL_DEFAULT_QUERY = "piano di continuazione per priorita knowledge vault"
 _SECRET_LINE = re.compile(r"(?i)((?:token|secret|password|api[_-]?key)\s*[:=]\s*)\S+")
 
 
-def _knowledge(path: str, objective: str | None = None, principal: str | None = None) -> dict:
+def _knowledge(path: str, objective: str | None = None, principal=None) -> dict:
     """Canonical knowledge first: the Vault under NEXUS_KNOWLEDGE_ROOT (one namespace, top-1, bounded,
     secrets redacted). The legacy knowledge/knowledge_index.md (frozen 2026-07-19) is only the fallback.
-    The result states which source was used; no second index or memory is created."""
+    The result states which source was used; no second index or memory is created.
+
+    Round O F03: `principal` e' un'AMMISSIONE autenticata (`principal_admission.AdmittedPrincipal`), mai un'etichetta e mai un ripiego su
+    `owner`. Senza ammissione valida il percorso resta BLOCCATO: l'esito dichiara `legacy:UNAVAILABLE (PRINCIPAL_...)` e il prerequisito."""
     try:
         from jarvis_v1.vault_context import build_context_pack
 
@@ -246,7 +249,8 @@ def _knowledge(path: str, objective: str | None = None, principal: str | None = 
             return {"excerpt": text, "sha256": digest, "excerpt_sha256": digest, "source_sha256": notes[0].get("sha256"),
                     "source": "vault:" + notes[0]["source"], "source_version": notes[0].get("source_version", "UNVERSIONED"),
                     "epistemic": notes[0].get("epistemic", "UNLABELLED"), "canonical": True,
-                    "source_bytes": notes[0].get("source_bytes"), "source_kind": notes[0].get("source_kind"), "principal": notes[0].get("principal")}
+                    "source_bytes": notes[0].get("source_bytes"), "source_kind": notes[0].get("source_kind"), "principal": notes[0].get("principal"),
+                    "subject": notes[0].get("subject"), "admission": notes[0].get("admission")}
     except Exception:  # retrieval must never break a mission; the fallback is explicit
         pass
     # F03: anche il ripiego passa dal controllo di ammissibilita' e dalla lettura limitata (prima leggeva tutto il file).
@@ -257,13 +261,19 @@ def _knowledge(path: str, objective: str | None = None, principal: str | None = 
         reason = None
     except SourceDenied as exc:
         got, reason = None, exc.reason
+    if reason and reason.startswith("PRINCIPAL_"):
+        from jarvis_v1.vault_context import PREREQUISITE
+    else:
+        PREREQUISITE = None
     text = _SECRET_LINE.sub(r"\1<redacted>", got["text"][:500]) if got else ""
     digest = hashlib.sha256(text.encode("utf-8")).hexdigest()
     return {"excerpt": text, "sha256": digest, "excerpt_sha256": digest, "source_sha256": got["sha256"] if got else None,
             "source": "legacy:knowledge_index.md (frozen 2026-07-19)" if got else "legacy:UNAVAILABLE (%s)" % reason,
             "source_version": "UNVERSIONED", "epistemic": "UNLABELLED", "canonical": False,
             "source_bytes": got["bytes"] if got else None, "source_kind": got["source_kind"] if got else None,
-            "principal": got["principal"] if got else None, "denied_reason": reason}
+            "principal": got["principal"] if got else None, "subject": got.get("subject") if got else None,
+            "admission": got.get("admission") if got else None, "denied_reason": reason,
+            "prerequisite": PREREQUISITE if reason and reason.startswith("PRINCIPAL_") else None}
 
 
 def knowledge_binding(knowledge: dict) -> dict:
@@ -271,7 +281,8 @@ def knowledge_binding(knowledge: dict) -> dict:
     return {"knowledge_sha256": knowledge["sha256"], "knowledge_source_sha256": knowledge.get("source_sha256"),
             "knowledge_source": knowledge.get("source"), "knowledge_source_version": knowledge.get("source_version"),
             "knowledge_excerpt_sha256": knowledge.get("excerpt_sha256"), "knowledge_source_kind": knowledge.get("source_kind"),
-            "knowledge_principal": knowledge.get("principal")}
+            "knowledge_principal": knowledge.get("principal"), "knowledge_subject": knowledge.get("subject"),
+            "knowledge_admission": knowledge.get("admission")}
 
 
 def _review(path: str, expected: str, consumed: dict) -> str:

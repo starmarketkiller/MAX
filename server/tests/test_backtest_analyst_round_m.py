@@ -32,7 +32,7 @@ GOOD_JSON = json.dumps({"sintesi": "ok", "punti_di_forza": [], "rischi": [], "an
 
 def _grant(**kw):
     g = {"grant_id": "G1", "subject": "alice", "report_sha256": ag.report_digest(REPORT), "destination": ba.DESTINATION,
-         "max_calls": 3, "max_output_tokens": 1500, "max_input_bytes": 4096, "not_before": NOW - 100, "expires_at": NOW + 100}
+         "max_calls": 3, "max_output_tokens": 1500, "max_input_bytes": 4096, "destination_url": "https://api.openai.com/v1", "max_request_bytes": 50_000_000, "not_before": NOW - 100, "expires_at": NOW + 100}
     g.update(kw)
     return g
 
@@ -83,7 +83,7 @@ def _req(body):
 
 def call(body, user="alice"):
     try:
-        return 200, asyncio.run(nexus_app.agents_backtest_analysis(_req(body), user=user))
+        return 200, _RC(nexus_app, _req(body), user)
     except HTTPException as e:
         return e.status_code, e.detail
 
@@ -150,7 +150,7 @@ def test_malformed_question_digest_makes_the_grant_invalid(env):
 
 # ---------------- negativi: modifica successiva all'approvazione (l'ultimo confine ricalcola l'impronta e rilegge il registro)
 def _reserve(report=REPORT, question=None, user="alice"):
-    res, why = ag.reserve(subject=user, report=report, destination=ba.DESTINATION, requested_max_tokens=800, question=question)
+    res, why = ag.reserve(principal=_AP(user), report=report, destination=ba.DESTINATION, requested_max_tokens=800, question=question)
     assert res is not None, why
     return res
 
@@ -158,7 +158,7 @@ def _reserve(report=REPORT, question=None, user="alice"):
 def test_analyze_refuses_content_different_from_the_reserved_one(env):
     env.write([_grant()])
     res = _reserve()
-    out, err = ba.analyze(REPORT + " (aggiunto dopo l'approvazione)", authorize_transmission=True, authorize_spend=True, reservation=res)
+    out, err = ba.analyze(REPORT + " (aggiunto dopo l'approvazione)", authorize_transmission=True, authorize_spend=True, reservation=res, principal=_AP(res))
     assert out is None and err.startswith("Autorizzazione") and ag.PAYLOAD_MISMATCH in err and env.built == []
     assert ag.attempts_used(grant_id="G1") == 0
 
@@ -166,14 +166,14 @@ def test_analyze_refuses_content_different_from_the_reserved_one(env):
 def test_analyze_refuses_a_question_added_after_reservation(env):
     env.write([_grant()])
     res = _reserve()
-    out, err = ba.analyze(REPORT, question="nuova domanda", authorize_transmission=True, authorize_spend=True, reservation=res)
+    out, err = ba.analyze(REPORT, question="nuova domanda", authorize_transmission=True, authorize_spend=True, reservation=res, principal=_AP(res))
     assert out is None and err.startswith("Autorizzazione") and env.built == []
 
 
 def test_analyze_accepts_the_identical_reserved_content_and_records_one_attempt(env):
     env.write([_grant(question_sha256=ag.question_digest(Q))])
     res = _reserve(question=Q)
-    out, err = ba.analyze(REPORT, question=Q, authorize_transmission=True, authorize_spend=True, reservation=res)
+    out, err = ba.analyze(REPORT, question=Q, authorize_transmission=True, authorize_spend=True, reservation=res, principal=_AP(res))
     assert err is None and out and len(env.created) == 1
     assert ag.calls_used("G1") == 1 and ag.attempts_used(grant_id="G1") == 1
 
@@ -235,6 +235,14 @@ import threading  # noqa: E402
 import time as _real_time  # noqa: E402
 from orchestrator_v1.core import resource_lease as _rl  # noqa: E402
 
+import sys as _sys, pathlib as _pl
+_sys.path.insert(0, str(_pl.Path(__file__).resolve().parent))
+from admission_helper import analyst_principal as _AP  # noqa: E402  Round O F02: ammissione di sessione per utente
+
+import sys as _s2, pathlib as _p2
+_s2.path.insert(0, str(_p2.Path(__file__).resolve().parent))
+from admission_helper import route_call as _RC  # noqa: E402
+
 SERVER = Path(__file__).resolve().parents[1]
 
 
@@ -263,7 +271,7 @@ def test_live_foreign_holder_is_not_removed_even_if_the_clock_says_it_is_ancient
         _real_time.sleep(0.3)
         lk = _write_holder(env, other.pid, _rl._pid_ctime(other.pid))
         with pytest.raises(TimeoutError):
-            ag.consume(g, subject="alice", report=REPORT, now=NOW)
+            (ag.reserve(principal=_AP("alice"), report=REPORT, destination=g["destination"], requested_max_tokens=0, now=NOW)[0] is not None)
         assert lk.exists() and json.loads(lk.read_text())["token"] == "T-EXT" and ag.calls_used("G1") == 0
     finally:
         other.kill(); other.wait()
@@ -272,13 +280,13 @@ def test_live_foreign_holder_is_not_removed_even_if_the_clock_says_it_is_ancient
 def test_orphan_lock_of_a_dead_process_is_recovered(env):
     env.write([_grant()])
     _write_holder(env, _dead_pid(), None)
-    assert ag.consume(ag.load_grants()[0], subject="alice", report=REPORT, now=NOW) is True and not _lock_file(env).exists()
+    assert (ag.reserve(principal=_AP("alice"), report=REPORT, destination="api.openai.com", requested_max_tokens=0, now=NOW)[0] is not None) is True and not _lock_file(env).exists()
 
 
 def test_reused_pid_with_other_creation_time_is_recovered(env):
     env.write([_grant()])
     _write_holder(env, os.getpid(), _rl._pid_ctime(os.getpid()) - 777)
-    assert ag.consume(ag.load_grants()[0], subject="alice", report=REPORT, now=NOW) is True
+    assert (ag.reserve(principal=_AP("alice"), report=REPORT, destination="api.openai.com", requested_max_tokens=0, now=NOW)[0] is not None) is True
 
 
 def test_release_removes_only_its_own_lock(env):
@@ -303,7 +311,7 @@ def test_legacy_directory_lock_is_never_removed_automatically(env):
     d = _lock_file(env)
     d.mkdir()
     with pytest.raises(TimeoutError):
-        ag.consume(ag.load_grants()[0], subject="alice", report=REPORT, now=NOW)
+        (ag.reserve(principal=_AP("alice"), report=REPORT, destination="api.openai.com", requested_max_tokens=0, now=NOW)[0] is not None)
     assert d.is_dir() and ag.calls_used("G1") == 0
 
 
@@ -315,7 +323,7 @@ def test_concurrency_never_exceeds_max_calls_even_with_a_skewed_clock(env):
         res, bar = [], threading.Barrier(12)
 
         def w():
-            bar.wait(); res.append(ag.consume(g, subject="alice", report=REPORT, now=NOW))
+            bar.wait(); res.append((ag.reserve(principal=_AP("alice"), report=REPORT, destination=g["destination"], requested_max_tokens=0, now=NOW)[0] is not None))
         ts = [threading.Thread(target=w) for _ in range(12)]
         [t.start() for t in ts]; [t.join() for t in ts]
         assert sum(res) == 3 and ag.calls_used(gid) == 3, (i, res)
@@ -326,10 +334,12 @@ def test_real_processes_never_exceed_max_calls(env, tmp_path):
     script = textwrap.dedent('''
         import sys
         sys.path.insert(0, %r)
+        sys.path.insert(0, %r)
         from agents import analyst_grants as ag
+        from admission_helper import analyst_principal as _AP
         g = ag.load_grants()[0]
-        print(ag.consume(g, subject="alice", report=%r, now=1_800_000_000))
-    ''' % (str(SERVER), REPORT))
+        print((ag.reserve(principal=_AP("alice"), report=%r, destination=g["destination"], requested_max_tokens=0, now=1_800_000_000)[0] is not None))
+    ''' % (str(SERVER), str(SERVER / 'tests'), REPORT))
     e = dict(os.environ, **{ag.GRANTS_ENV: os.environ[ag.GRANTS_ENV]})
     procs = [subprocess.Popen([sys.executable, "-I", "-c", script], env=e, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True) for _ in range(8)]
     outs = [p.communicate(timeout=120) for p in procs]

@@ -5,6 +5,9 @@ import json
 import sys
 from pathlib import Path
 
+from admission_helper import module_admission  # noqa: E402
+ADM = module_admission()   # Round O: ammissione autenticata reale (claim di una missione), non un'etichetta
+
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "server"))
 spec = importlib.util.spec_from_file_location("nexus_knowledge_query", ROOT / "tools" / "nexus_knowledge_query.py")
@@ -23,7 +26,7 @@ def _vault(tmp_path):
 
 def test_query_returns_stable_id_version_and_redacts(tmp_path):
     root = _vault(tmp_path)
-    out = nkq.query("diagonali corpo candela", root=str(root))
+    out = nkq.query("diagonali corpo candela", root=str(root), principal=ADM)
     note = out["notes"][0]
     data = (root / "vault" / note["source"]).read_bytes()
     assert note["sha256"] == hashlib.sha256(data).hexdigest()
@@ -35,7 +38,7 @@ def test_query_returns_stable_id_version_and_redacts(tmp_path):
 def test_query_never_writes_to_the_vault(tmp_path):
     root = _vault(tmp_path)
     before = {p: p.read_bytes() for p in (root / "vault").rglob("*") if p.is_file()}
-    nkq.query("diagonali", root=str(root))
+    nkq.query("diagonali", root=str(root), principal=ADM)
     after = {p: p.read_bytes() for p in (root / "vault").rglob("*") if p.is_file()}
     assert before == after
 
@@ -63,7 +66,7 @@ def _rel_vault(tmp_path):
 
 
 def test_related_links_strategy_registry_hypothesis_and_outgoing_notes(tmp_path):
-    out = nkq.query("BREAKOUT_ACC fase H02", root=str(_rel_vault(tmp_path)))
+    out = nkq.query("BREAKOUT_ACC fase H02", root=str(_rel_vault(tmp_path)), principal=ADM)
     rel = out["related"]
     assert any(s["strategy_id"] == "BREAKOUT_ACC" and "status" in s and "default_enabled" in s for s in rel["strategies"])
     assert [h["hypothesis"] for h in rel["hypotheses"]] == ["H02"] and rel["hypotheses"][0]["validation_state"] == "NON_VERIFICATA"
@@ -71,17 +74,17 @@ def test_related_links_strategy_registry_hypothesis_and_outgoing_notes(tmp_path)
 
 
 def test_related_is_empty_without_matches_and_never_matches_substrings(tmp_path):
-    out = nkq.query("diagonali", root=str(_vault(tmp_path)))
+    out = nkq.query("diagonali", root=str(_vault(tmp_path)), principal=ADM)
     assert out["related"] == {"strategies": [], "hypotheses": [], "links": []}
-    out2 = nkq.query("NOT_BREAKOUT_ACCX", root=str(_rel_vault(tmp_path / "b")))
+    out2 = nkq.query("NOT_BREAKOUT_ACCX", root=str(_rel_vault(tmp_path / "b")), principal=ADM)
     assert out2["related"]["strategies"] == []
 
 
 def test_query_does_not_leak_the_knowledge_root_into_the_environment(tmp_path, monkeypatch):
     monkeypatch.delenv("NEXUS_KNOWLEDGE_ROOT", raising=False)
-    nkq.query("diagonali", root=str(_vault(tmp_path)))
+    nkq.query("diagonali", root=str(_vault(tmp_path)), principal=ADM)
     import os
     assert "NEXUS_KNOWLEDGE_ROOT" not in os.environ
     monkeypatch.setenv("NEXUS_KNOWLEDGE_ROOT", "C:/previous/root")
-    nkq.query("diagonali", root=str(_vault(tmp_path / "b")))
+    nkq.query("diagonali", root=str(_vault(tmp_path / "b")), principal=ADM)
     assert os.environ["NEXUS_KNOWLEDGE_ROOT"] == "C:/previous/root"

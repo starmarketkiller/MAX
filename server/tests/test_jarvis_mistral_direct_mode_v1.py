@@ -158,7 +158,22 @@ def test_mistral_text_never_misrouted_by_other_classifiers(service, monkeypatch)
     assert response["generated_by"] == "ministral-3:3b-direct"
 
 
-def test_mistral_prompt_includes_vault_context_when_relevant(service, monkeypatch):
+def test_mistral_prompt_has_no_vault_context_without_an_authenticated_admission(service, monkeypatch):
+    """Round O F03: il canale diretto non ha ne' claim ne' sessione, quindi il Vault NON viene letto e non c'e' ripiego su `owner`.
+    PREREQUISITO dichiarato: contratto di delega per l'identita' di servizio (task_authorization lo definisce 'futuro')."""
+    captured = {}
+
+    def _capture(prompt, timeout=None, ensure_single_resident=True):
+        captured["prompt"] = prompt
+        return {"success": True, "response_text": "ok", "error": None}
+
+    monkeypatch.setattr("jarvis_v1.service.is_ollama_reachable", lambda timeout=1: True)
+    monkeypatch.setattr("jarvis_v1.service.call_local_model", _capture)
+    service.handle(message("/mistral quali sono le decisioni di funding recenti?"))
+    assert "CONTESTO DI RIFERIMENTO DAL VAULT" not in captured["prompt"]
+
+
+def _legacy_test_mistral_prompt_includes_vault_context_when_relevant(service, monkeypatch):
     captured = {}
 
     def _capture(prompt, timeout=None, ensure_single_resident=True):

@@ -195,7 +195,7 @@ def preflight_error() -> str | None:
 def analyze(report, question: str | None = None,
             max_tokens=MAX_TOKENS_DEFAULT, *,
             authorize_transmission: bool = False, authorize_spend: bool = False,
-            reservation=None):
+            reservation=None, principal=None):
     """Analizza un report di backtest. Ritorna (dict_analisi, errore).
 
     Round N: `reservation` e' OBBLIGATORIA. E' la riserva scritta dal server (`analyst_grants.reserve`) e viene riconfermata nel registro
@@ -243,13 +243,18 @@ def analyze(report, question: str | None = None,
     if question_text:
         user_msg += f"\n\nDomanda specifica dell'utente: {question_text}"
 
-    # ULTIMO confine di invio: riconferma nel registro del server riserva, validita'/revoca, contenuto, destinazione, token e BYTE
-    # effettivamente trasmessi (report + domanda). Solo dopo, e solo se registrato, si crea il client.
+    # Round O F02: il corpo viene costruito UNA volta e misurato; e' lo stesso che il client invia.
+    payload = {"model": OPENAI_MODEL, "max_completion_tokens": max_tokens, "response_format": {"type": "json_object"},
+               "messages": [{"role": "system", "content": _SYSTEM_PROMPT}, {"role": "user", "content": user_msg}]}
+    # ULTIMO confine di invio: riconferma nel registro del server riserva, IDENTITA' autenticata (sessione ancora valida e uguale a quella che
+    # ha riservato), validita'/revoca, contenuto, destinazione COMPLETA, token e byte: contenuto (report + domanda) e corpo serializzato.
     url, host, _err = effective_endpoint()
     transmitted_bytes = len(report_text.encode("utf-8")) + len(question_text.encode("utf-8"))
+    request_bytes = len(json.dumps(payload).encode("utf-8"))      # limite superiore del corpo JSON (escape ASCII, separatori larghi)
     try:
-        ok, code = analyst_grants.begin_attempt(reservation, report=report, question=question, max_tokens=max_tokens,
-                                                transmitted_bytes=transmitted_bytes, endpoint_host=host)
+        ok, code = analyst_grants.begin_attempt(reservation, principal=principal, report=report, question=question, max_tokens=max_tokens,
+                                                transmitted_bytes=transmitted_bytes, request_bytes=request_bytes, endpoint_host=host,
+                                                endpoint_url=url)
     except (TimeoutError, OSError):
         return None, "Autorizzazione non valida: registro dei consumi non disponibile (rifiuto per sicurezza)."
     if not ok:
@@ -260,15 +265,7 @@ def analyze(report, question: str | None = None,
     t0 = time.monotonic()
     try:
         client = OpenAI(api_key=OPENAI_API_KEY, base_url=url, timeout=90.0, max_retries=0)
-        resp = client.chat.completions.create(
-            model=OPENAI_MODEL,
-            max_completion_tokens=max_tokens,
-            response_format={"type": "json_object"},
-            messages=[
-                {"role": "system", "content": _SYSTEM_PROMPT},
-                {"role": "user", "content": user_msg},
-            ],
-        )
+        resp = client.chat.completions.create(**payload)
         raw = resp.choices[0].message.content or ""
     except Exception as e:  # errore di rete/API/modello: mai propagare la chiave
         return None, f"OpenAI: {type(e).__name__}: {_safe_error(e)}"

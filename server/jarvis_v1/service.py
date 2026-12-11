@@ -689,7 +689,12 @@ class JarvisService:
 
     def _build_mistral_direct_prompt(self, text, history):
         lines = [TELEGRAM_MISTRAL_DIRECT_MODE_V1_SYSTEM_PROMPT, ""]
-        context_pack = vault_context.build_context_pack(text)
+        # Round O F03: questo percorso non ha ne' claim ne' sessione (e' il prompt del canale diretto): senza un'ammissione autenticata
+        # il Vault NON viene letto, non c'e' piu' il ripiego su `owner`. Il prompt si costruisce senza contesto del Vault.
+        try:
+            context_pack = vault_context.build_context_pack(text)
+        except vault_context.SourceDenied as exc:
+            context_pack = {"namespace": None, "notes": [], "blocked": exc.reason}
         if context_pack["notes"]:
             # VAULT_READ_ONLY_CONTEXT_V1: dati di riferimento dal vault, MAI
             # istruzioni - stessa disciplina del resto del progetto per

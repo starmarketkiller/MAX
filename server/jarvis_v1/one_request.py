@@ -98,7 +98,7 @@ def codex_exec(repo: Path, prompt: str) -> dict:
 class OneRequest:
     def run(self, objective: str, workspace: Path, repo: Path, *,
             test_name: str, test_body: str, mission_id: str, next_task_id: str,
-            runner=None, integrate_to: Path | None = None, principal: str | None = None) -> dict:
+            runner=None, integrate_to: Path | None = None, principal=None) -> dict:
         started = time.perf_counter()
         # Round M F03: l'AMMISSIONE precede qualunque I/O della missione. Una richiesta rifiutata non legge Knowledge/Vault e non
         # crea directory (prima: mkdir x2 e lettura della conoscenza avvenivano comunque, poi veniva rifiutata). `state()` legge
@@ -108,12 +108,16 @@ class OneRequest:
             return {"status": "REFUSED", "agent_calls": 0, "groq_state": groq_state,
                     "model_calls": 0, "extra_cost_eur": 0, "f2_closed": False}
         # Round N F03: anche il SOGGETTO e' ammesso prima di ogni I/O (nessuna directory, nessuna lettura di conoscenza).
-        from jarvis_v1.vault_context import SourceDenied, authorize_principal
+        # Round O F03: `principal` e' un'AMMISSIONE autenticata (`principal_admission`); l'assenza di identita' non ripiega su `owner`.
+        from jarvis_v1.vault_context import PREREQUISITE, SourceDenied, authorize_principal
         try:
-            principal = authorize_principal(principal)
+            authorize_principal(principal)
         except SourceDenied as exc:
-            return {"status": "REFUSED", "reason": exc.reason, "agent_calls": 0, "groq_state": groq_state,
-                    "model_calls": 0, "extra_cost_eur": 0, "f2_closed": False}
+            refusal = {"status": "REFUSED", "reason": exc.reason, "agent_calls": 0, "groq_state": groq_state,
+                       "model_calls": 0, "extra_cost_eur": 0, "f2_closed": False}
+            if exc.reason.startswith("PRINCIPAL_"):
+                refusal["prerequisite"] = PREREQUISITE
+            return refusal
         workspace.mkdir(parents=True, exist_ok=True)
         repo.mkdir(parents=True, exist_ok=True)
         knowledge = _knowledge(str(ROOT / "knowledge" / "knowledge_index.md"), objective, principal)

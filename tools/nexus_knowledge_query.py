@@ -74,12 +74,19 @@ def _related(text: str, notes: list, vault: Path) -> dict:
     return out
 
 
-def query(text: str, top_k: int = 3, root: str | None = None) -> dict:
+def query(text: str, top_k: int = 3, root: str | None = None, principal=None) -> dict:
+    """Round O F03: `principal` e' un'AMMISSIONE autenticata (`jarvis_v1.principal_admission`). Dalla riga di comando non esiste nessuna
+    prova (nessun claim, nessuna sessione): il percorso resta BLOCCATO e dichiara il prerequisito invece di ripiegare su `owner`."""
     prev = os.environ.get("NEXUS_KNOWLEDGE_ROOT")
     if root:
         os.environ["NEXUS_KNOWLEDGE_ROOT"] = str(root)
     try:
-        pack = vc.build_context_pack(text, top_k=top_k, integrity=True)
+        try:
+            pack = vc.build_context_pack(text, top_k=top_k, integrity=True, principal=principal)
+        except vc.SourceDenied as exc:
+            return {"status": "BLOCKED_UNAUTHENTICATED" if exc.reason.startswith("PRINCIPAL_") else "BLOCKED", "reason": exc.reason,
+                    "prerequisite": vc.PREREQUISITE if exc.reason.startswith("PRINCIPAL_") else None,
+                    "namespace": None, "notes": [], "related": {"links": []}}
         vault = vc.vault_root()
     finally:   # non lasciare la radice nell'ambiente del processo: contaminava i test e i chiamanti successivi
         if root:
@@ -127,7 +134,7 @@ def main(argv=None) -> int:
     else:
         ap.error("serve una query o --plan")
     print(json.dumps(out, ensure_ascii=False, indent=2))
-    return 0
+    return 3 if str(out.get("status", "")).startswith("BLOCKED") else 0
 
 
 if __name__ == "__main__":

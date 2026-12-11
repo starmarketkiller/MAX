@@ -3,6 +3,9 @@ from __future__ import annotations
 
 from jarvis_v1 import vault_context as vc
 
+from admission_helper import module_admission  # noqa: E402
+ADM = module_admission()   # Round O: ammissione autenticata reale (claim di una missione), non un'etichetta
+
 
 def _layout(tmp_path, with_main_vault=True):
     main = tmp_path / "MAX"

@@ -18,7 +18,8 @@ Regole di questo modulo (nessun recupero per sola eta', mai):
   * il recuperatore e' identificato: un solo recuperatore alla volta, il suo marcatore si recupera solo se il suo processo e' DEAD,
     prima di agire riverifica di essere ancora il titolare del marcatore (copre pause di qualunque durata) e il lock viene tolto con
     rinomina atomica + verifica del token (se non e' quello esaminato viene rimesso a posto);
-  * il rilascio cancella SOLO il lock con il proprio token.
+  * il rilascio cancella SOLO il lock con il proprio token, e lo fa con verifica e rimozione nella STESSA sezione protetta da un lock del
+    sistema operativo (Round O F10): il file non viene piu' spostato prima di aver confermato il token.
 
 Riuso: l'istante di creazione del processo e' `orchestrator_v1.core.resource_lease._pid_ctime` (meccanismo esistente). Il tri-stato e'
 qui perche' `resource_lease._pid_alive` restituisce False anche su accesso negato (F-RL-27, di competenza della riconciliazione con
@@ -30,6 +31,7 @@ recuperatori distinti lo giudicano morto contemporaneamente); processi in sandbo
 """
 from __future__ import annotations
 
+import contextlib
 import ctypes
 import json
 import os
@@ -181,31 +183,87 @@ def publish(path: Path, payload: dict) -> bool:
         unlink_retry(tmp)
 
 
-def remove_if_token(path: Path, token: str) -> bool:
-    """Toglie `path` SOLO se porta `token`: rinomina atomica in un nome unico, verifica, poi cancella. Se quel che e' stato spostato non
-    e' quello esaminato (qualcun altro lo aveva rimpiazzato) viene rimesso al suo posto."""
-    p = Path(path)
-    tomb = p.with_name("%s.%s.reaped" % (p.name, uuid.uuid4().hex[:10]))
-    for _ in range(200):
-        try:
-            os.replace(p, tomb)
-            break
-        except FileNotFoundError:
-            return True
-        except PermissionError:
-            time.sleep(0.005)
+GUARD_TIMEOUT_S = 5.0
+_GUARD_THREADS: dict = {}
+
+
+def _os_lock(fd: int) -> None:
+    """Lock esclusivo NON bloccante sul primo byte del file di guardia. OSError se e' tenuto da un altro processo/handle."""
+    if os.name == "nt":
+        import msvcrt
+        os.lseek(fd, 0, os.SEEK_SET)
+        msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
     else:
-        return False
-    moved = holder(tomb)
-    if moved is not None and moved["token"] == token:
-        unlink_retry(tomb)
-        return True
+        import fcntl
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+
+
+def _os_unlock(fd: int) -> None:
     try:
-        os.link(tomb, p)
+        if os.name == "nt":
+            import msvcrt
+            os.lseek(fd, 0, os.SEEK_SET)
+            msvcrt.locking(fd, msvcrt.LK_UNLCK, 1)
+        else:
+            import fcntl
+            fcntl.flock(fd, fcntl.LOCK_UN)
     except OSError:
-        pass
-    unlink_retry(tomb)
-    return False
+        pass          # la chiusura del descrittore rilascia comunque il lock del sistema operativo
+
+
+@contextlib.contextmanager
+def mutation_guard(path: Path, timeout: float = GUARD_TIMEOUT_S):
+    """Sezione protetta da un lock del SISTEMA OPERATIVO sul file `<path>.guard` (Round O F10). Dentro la sezione la verifica del
+    possessore e la modifica del lock sono UN'unica operazione: nessun altro che usi questo modulo puo' cambiare il file fra le due.
+    Il lock del sistema operativo si libera da solo se il processo muore (nessun residuo da recuperare, nessuna soglia di eta') e
+    non e' mai il lock logico: serve solo a rendere atomico il controllo-poi-modifica. TimeoutError se non si ottiene."""
+    gp = Path(path)
+    gp = gp.with_name(gp.name + ".guard")
+    key = str(gp.resolve())
+    with _THREAD_LOCKS_GUARD:
+        tl = _GUARD_THREADS.setdefault(key, threading.Lock())
+    if not tl.acquire(timeout=timeout):
+        raise TimeoutError("mutation guard busy (threads): %s" % gp.name)
+    fd = None
+    try:
+        fd = os.open(str(gp), os.O_RDWR | os.O_CREAT, 0o600)
+        deadline = time.monotonic() + timeout
+        while True:
+            try:
+                _os_lock(fd)
+                break
+            except OSError:
+                if time.monotonic() > deadline:
+                    raise TimeoutError("mutation guard busy (processes): %s" % gp.name)
+                time.sleep(0.002)
+        try:
+            yield
+        finally:
+            _os_unlock(fd)
+    finally:
+        if fd is not None:
+            os.close(fd)
+        tl.release()
+
+
+def remove_if_token(path: Path, token: str, *, timeout: float = GUARD_TIMEOUT_S) -> bool:
+    """Toglie `path` SOLO se porta `token`, con verifica e rimozione nella STESSA sezione protetta (Round O F10). Il file non viene mai
+    spostato, rinominato ne' alterato prima di aver confermato il token: un chiamante con un token diverso lascia il lock intatto e
+    non apre alcuna finestra in cui il lock di un altro possessore risulti assente. True se alla fine il lock non c'e' piu' (o non c'era);
+    False se appartiene ad altri, se non ha identita' valida, o se la sezione protetta non si ottiene (fail-closed: non si tocca nulla)."""
+    p = Path(path)
+    if not isinstance(token, str) or not token:
+        return False
+    try:
+        with mutation_guard(p, timeout):
+            status, held = holder_status(p)
+            if status == ABSENT:
+                return True
+            if status != VALID or held["token"] != token:
+                return False
+            return unlink_retry(p)
+    except TimeoutError:
+        return False
 
 
 def _identity_payload(kind: str, token: str) -> dict:
@@ -242,9 +300,7 @@ def take_reaper(reap: Path):
 
 def release_reaper(reap: Path, token: str) -> None:
     _REAPING.discard(str(reap))
-    mine = holder(reap)
-    if mine is not None and mine["token"] == token:
-        unlink_retry(reap)
+    remove_if_token(reap, token)          # Round O F10: verifica del token e rimozione nella stessa sezione protetta
 
 
 def recover_if_dead(lock_path: Path) -> bool:
@@ -311,9 +367,7 @@ class IdentityLock:
     def __exit__(self, *exc):
         try:
             _HELD.discard(str(self.path))
-            mine = holder(self.path)
-            if mine is not None and mine["token"] == self.token:
-                unlink_retry(self.path)
+            remove_if_token(self.path, self.token)      # Round O F10: rilascio atomico vincolato al proprio token
         finally:
             self._tl.release()
         return False

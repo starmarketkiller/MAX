@@ -7477,6 +7477,7 @@ def coach_notifications_read(user: str = Depends(require_user)):
 # errore controllato senza impattare il resto del backend.
 from agents import backtest_analyst  # noqa: E402
 from agents import analyst_grants  # noqa: E402
+from jarvis_v1 import principal_admission  # noqa: E402
 
 
 _ANALYST_CONFIRM_HEADER = "x-nexus-confirm"
@@ -7485,7 +7486,8 @@ _ANALYST_MAX_BODY_BYTES = 256 * 1024   # limite difensivo di dimensione della ri
 
 
 @app.post("/api/agents/backtest-analysis")
-async def agents_backtest_analysis(request: Request, user: str = Depends(require_user)):
+async def agents_backtest_analysis(request: Request, user: str = Depends(require_user), authorization: Optional[str] = Header(None),
+                                   nexus_session: Optional[str] = Cookie(None)):
     """Analizza un report/statistiche di backtest MT5 col Backtest Analyst (OpenAI).
     Body: {"report": <str|dict|list>, "question": <str opzionale>, "authorize_transmission": true, "authorize_spend": true}.
     DISABILITATO di default (NEXUS_BACKTEST_ANALYST_ENABLED). Protezione del POST: header personalizzato
@@ -7505,7 +7507,20 @@ async def agents_backtest_analysis(request: Request, user: str = Depends(require
                                                     "(trasmette dati a un servizio esterno a pagamento).")
     # F02 (VEGETA 24fbb850e7): i consensi nel body non sono una prova. Serve una concessione scritta dall'operatore
     # sul server, legata a soggetto, report, destinazione, limite di spesa e validita'. Primo controllo PRIMA del body.
-    if not analyst_grants.has_candidate(user, backtest_analyst.DESTINATION):
+    # Round O F02: l'identita' e' la SESSIONE verificata dal server (JWT firmato, non revocato), non un'etichetta. Un attore di ricerca
+    # (middleware senza sessione) o una richiesta senza sessione valida non puo' riservare spesa.
+    if getattr(request.state, "research_actor", None) is not None:
+        raise HTTPException(status_code=403, detail="Autorizzazione non concessa dal server: serve una sessione autenticata")
+    nexus_session = nexus_session if isinstance(nexus_session, str) else ""        # chiamata diretta: i default FastAPI non sono stringhe
+    authorization = authorization if isinstance(authorization, str) else ""
+    session_token = nexus_session or (authorization.split(" ", 1)[1].strip() if authorization.lower().startswith("bearer ") else "")
+    try:
+        principal = principal_admission.admit_from_session(session_token, _decode_session, kinds=["analyst"])
+    except principal_admission.AdmissionDenied as exc:
+        raise HTTPException(status_code=403, detail="Autorizzazione non concessa dal server (%s)" % exc.reason)
+    if principal.subject_id != user:
+        raise HTTPException(status_code=403, detail="Autorizzazione non concessa dal server (IDENTITY_MISMATCH)")
+    if not analyst_grants.has_candidate(principal.subject_id, backtest_analyst.DESTINATION):
         raise HTTPException(status_code=403, detail="Autorizzazione non concessa dal server: nessuna concessione valida per questo soggetto e destinazione")
     chunks, total = [], 0
     async for chunk in request.stream():
@@ -7530,12 +7545,12 @@ async def agents_backtest_analysis(request: Request, user: str = Depends(require
     if pre:
         raise HTTPException(status_code=503, detail=pre)
     # Round N: riserva scritta dal SERVER (rilegge la concessione sotto lock: revoca e scadenza valgono ora). Il consenso nel body e' ignorato.
-    reservation, why = analyst_grants.reserve(subject=user, report=report, destination=backtest_analyst.DESTINATION, requested_max_tokens=req_tokens, question=question)
+    reservation, why = analyst_grants.reserve(principal=principal, report=report, destination=backtest_analyst.DESTINATION, requested_max_tokens=req_tokens, question=question)
     if reservation is None:
         raise HTTPException(status_code=403, detail="Autorizzazione non concessa dal server (%s)" % why)
     result, err = backtest_analyst.analyze(
         report, question=question, max_tokens=req_tokens,
-        authorize_transmission=True, authorize_spend=True, reservation=reservation)
+        authorize_transmission=True, authorize_spend=True, reservation=reservation, principal=principal)
     if err:
         # Errore controllato: 403 se disabilitato/non autorizzato, 503 se manca la configurazione,
         # 502 per errori upstream, 400 per input.

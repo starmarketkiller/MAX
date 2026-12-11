@@ -19,6 +19,17 @@ Modello a due passi (Round N), entrambi sotto lo stesso lock con identita' del p
                     TENTATIVO. Senza una riserva presente nel registro non c'e' invio: il `Reservation` e' solo un puntatore, la prova sta
                     nel registro del server. Un tentativo per riserva (ATTEMPTS_PER_RESERVATION): i retry del client sono disattivati
                     (max_retries=0) e un nuovo invio richiede una nuova riserva, quindi riserve e tentativi sono contati separatamente.
+Round O F02 - identita', destinazione completa, byte, limiti:
+  * IDENTITA': `reserve` e `begin_attempt` non accettano piu' un soggetto dichiarato: richiedono un'AMMISSIONE DI SESSIONE
+    (`principal_admission.admit_from_session`: JWT verificato dal server, non revocato). Il soggetto e' derivato dalla sessione; l'id della
+    prova e' scritto nella riserva e riconfermato al confine di invio (sessione sostituita o revocata = nessun invio).
+  * DESTINAZIONE COMPLETA: oltre all'host, la concessione porta `destination_url` (https, porta 443, percorso, niente credenziali/query);
+    l'URL effettivo del client deve coincidere dopo normalizzazione.
+  * BYTE, distinti: `max_input_bytes` = report + domanda (CONTENUTO autorizzato); `max_request_bytes` = corpo JSON SERIALIZZATO effettivo
+    (prompt di sistema, delimitatori, parametri), misurato come limite superiore (`json.dumps` con escape ASCII e separatori larghi).
+    NON misurati ne' applicati: overhead di trasporto (intestazioni HTTP, TLS) e LIMITE MONETARIO: nessun importo in euro e' applicabile da qui
+    (il costo dipende dal conteggio token del fornitore). Il registro lo dichiara in ogni tentativo (`not_enforced`).
+  * TENTATIVI: riserve e tentativi sono contati separatamente; un tentativo per riserva e mai piu' tentativi che chiamate concesse.
 Fail-closed: file assente, illeggibile o malformato = nessuna concessione. Nessuna chiamata a provider qui.
 """
 from __future__ import annotations
@@ -32,10 +43,14 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from urllib.parse import urlsplit
+
+from jarvis_v1.principal_admission import PROOF_SESSION, AdmissionDenied, AdmittedPrincipal
 from orchestrator_v1.core.identity_lock import IdentityLock
 
 GRANTS_ENV = "NEXUS_BACKTEST_ANALYST_GRANTS"
-_REQUIRED = ("grant_id", "subject", "report_sha256", "destination", "max_calls", "max_output_tokens", "max_input_bytes", "not_before", "expires_at")
+_REQUIRED = ("grant_id", "subject", "report_sha256", "destination", "destination_url", "max_calls", "max_output_tokens", "max_input_bytes",
+             "max_request_bytes", "not_before", "expires_at")
 
 OK = "OK"
 NO_STORE = "NO_GRANT_STORE"
@@ -44,6 +59,11 @@ EXPIRED = "GRANT_EXPIRED"
 NOT_YET = "GRANT_NOT_YET_VALID"
 SPEND_TOKENS = "SPEND_LIMIT_OUTPUT_TOKENS"
 SPEND_INPUT = "SPEND_LIMIT_INPUT_BYTES"
+SPEND_REQUEST = "SPEND_LIMIT_REQUEST_BYTES"
+REQUEST_INCONSISTENT = "REQUEST_BYTES_INCONSISTENT"
+PRINCIPAL_REQUIRED = "AUTHENTICATED_SESSION_REQUIRED"
+IDENTITY_MISMATCH = "IDENTITY_DIFFERS_FROM_RESERVATION"
+NOT_ENFORCED = ["monetary_limit_eur", "transport_overhead_bytes"]
 SPEND_CALLS = "SPEND_LIMIT_CALLS_EXHAUSTED"
 QUESTION_DENIED = "QUESTION_NOT_AUTHORIZED"
 QUESTION_MAX_CHARS = 2000   # lo stesso troncamento applicato dall'Analyst prima dell'invio
@@ -115,9 +135,25 @@ def _is_int(x) -> bool:
     return isinstance(x, int) and not isinstance(x, bool)
 
 
+def normalize_url(url: Any) -> str | None:
+    """URL di destinazione normalizzato (https, porta 443, niente credenziali/query/frammento) oppure None."""
+    if not isinstance(url, str) or not url.strip():
+        return None
+    try:
+        parts = urlsplit(url.strip())
+        port = parts.port
+    except ValueError:
+        return None
+    if parts.scheme.lower() != "https" or not parts.hostname or parts.username or parts.password or parts.query or parts.fragment or port not in (None, 443):
+        return None
+    return "https://%s%s" % (parts.hostname.lower(), parts.path.rstrip("/"))
+
+
 def _well_typed(g: dict) -> bool:
     return (all(isinstance(g[k], str) and g[k] for k in ("grant_id", "subject", "report_sha256", "destination"))
-            and all(_is_int(g[k]) and g[k] > 0 for k in ("max_calls", "max_output_tokens", "max_input_bytes"))
+            and normalize_url(g["destination_url"]) is not None
+            and (urlsplit(g["destination_url"]).hostname or "").lower() == g["destination"].lower()
+            and all(_is_int(g[k]) and g[k] > 0 for k in ("max_calls", "max_output_tokens", "max_input_bytes", "max_request_bytes"))
             and all(_is_int(g[k]) for k in ("not_before", "expires_at")) and g["expires_at"] > g["not_before"]
             and ("question_sha256" not in g or (isinstance(g["question_sha256"], str) and len(g["question_sha256"]) == 64)))
 
@@ -233,11 +269,28 @@ class Reservation:
     destination: str
     max_output_tokens: int
     max_input_bytes: int
+    proof_id: str = ""
 
 
-def reserve(*, subject: str, report: Any, destination: str, requested_max_tokens: int, question: Any = None,
+def _check_session(principal: Any) -> tuple[bool, str]:
+    """Round O F02: l'identita' e' una SESSIONE verificata dal server, valida ADESSO. Nessun soggetto dichiarato."""
+    if not isinstance(principal, AdmittedPrincipal) or principal.proof_kind != PROOF_SESSION:
+        return False, PRINCIPAL_REQUIRED
+    try:
+        principal.check()
+    except AdmissionDenied as exc:
+        return False, "PRINCIPAL_" + exc.reason
+    return True, OK
+
+
+def reserve(*, principal: Any, report: Any, destination: str, requested_max_tokens: int, question: Any = None,
             now: float | None = None) -> tuple[Reservation | None, str]:
-    """Passo 1. Sotto lock: rilegge le concessioni dal file (revoca/modifica effettive), verifica tutto e scrive la riserva."""
+    """Passo 1. Sotto lock: rilegge le concessioni dal file (revoca/modifica effettive), verifica tutto e scrive la riserva.
+    Il soggetto e' DERIVATO dalla sessione autenticata (`principal`), non passato dal chiamante."""
+    ok, why = _check_session(principal)
+    if not ok:
+        return None, why
+    subject = principal.subject_id
     lp = _ledger_path()
     if not lp:
         return None, NO_STORE
@@ -248,18 +301,16 @@ def reserve(*, subject: str, report: Any, destination: str, requested_max_tokens
         if g is None:
             return None, code
         res = Reservation(uuid.uuid4().hex, g["grant_id"], grant_fingerprint(g), subject, payload_digest(report, question), g["destination"],
-                          g["max_output_tokens"], g["max_input_bytes"])
+                          g["max_output_tokens"], g["max_input_bytes"], principal.proof_id)
         _append(lp, {"kind": KIND_RESERVE, "reservation_id": res.reservation_id, "grant_id": res.grant_id, "grant_sha256": res.grant_sha256,
-                     "subject": subject, "report_sha256": report_digest(report), "payload_sha256": res.payload_sha256, "at": t})
+                     "subject": subject, "proof_id": principal.proof_id, "report_sha256": report_digest(report), "payload_sha256": res.payload_sha256, "at": t})
         return res, OK
 
 
 def consume(grant: dict, *, subject: str, report: Any, question: Any = None, now: float | None = None) -> bool:
     """Compatibilita': riserva UNA chiamata per la concessione data, ma ri-leggendola sotto lock: se e' stata revocata o modificata
     dopo la `verify` (o non e' piu' valida/capiente) non si riserva nulla. Preferire `reserve()`."""
-    res, _code = reserve(subject=subject, report=report, destination=grant.get("destination", ""), requested_max_tokens=0, question=question, now=now) \
-        if _only_this_grant(grant) else (None, REVOKED)
-    return res is not None
+    return False                      # Round O F02: rimossa (accettava un soggetto dichiarato). Usare `reserve(principal=<sessione>)`.
 
 
 def _only_this_grant(grant: dict) -> bool:
@@ -267,12 +318,15 @@ def _only_this_grant(grant: dict) -> bool:
     return len(fresh) == 1 and fresh[0] == grant
 
 
-def begin_attempt(reservation: Any, *, report: Any, question: Any = None, max_tokens: int, transmitted_bytes: int, endpoint_host: str,
-                  now: float | None = None) -> tuple[bool, str]:
+def begin_attempt(reservation: Any, *, principal: Any, report: Any, question: Any = None, max_tokens: int, transmitted_bytes: int,
+                  request_bytes: int, endpoint_host: str, endpoint_url: str, now: float | None = None) -> tuple[bool, str]:
     """Passo 2: ULTIMO confine di invio. Ritorna (True, OK) e registra il tentativo solo se riserva, concessione, contenuto, destinazione e
     limiti sono ancora validi in questo istante. Nessuna riserva nel registro = nessun invio."""
     if not isinstance(reservation, Reservation):
         return False, NO_RESERVATION
+    ok, why = _check_session(principal)                     # la sessione vale ANCORA al confine di invio (revocata/scaduta = nessun invio)
+    if not ok:
+        return False, why
     lp = _ledger_path()
     if not lp:
         return False, NO_STORE
@@ -283,6 +337,8 @@ def begin_attempt(reservation: Any, *, report: Any, question: Any = None, max_to
         if mine is None or (mine.get("grant_id"), mine.get("grant_sha256"), mine.get("subject"), mine.get("payload_sha256")) != \
                 (reservation.grant_id, reservation.grant_sha256, reservation.subject, reservation.payload_sha256):
             return False, NO_RESERVATION
+        if mine.get("subject") != principal.subject_id or mine.get("proof_id") != principal.proof_id:
+            return False, IDENTITY_MISMATCH                 # chi invia non e' chi ha riservato (altra identita' o altra sessione)
         if sum(1 for r in recs if r.get("kind") == KIND_ATTEMPT and r.get("reservation_id") == reservation.reservation_id) >= ATTEMPTS_PER_RESERVATION:
             return False, ATTEMPT_LIMIT
         if payload_digest(report, question) != mine["payload_sha256"]:
@@ -297,10 +353,22 @@ def begin_attempt(reservation: Any, *, report: Any, question: Any = None, max_to
             return False, EXPIRED
         if not isinstance(endpoint_host, str) or endpoint_host.lower() != g["destination"].lower():
             return False, ENDPOINT_DENIED
+        eff = normalize_url(endpoint_url)
+        if eff is None or eff != normalize_url(g["destination_url"]):
+            return False, ENDPOINT_DENIED                   # destinazione COMPLETA: schema, host, porta e percorso, non solo l'host
+        if sum(1 for r in recs if r.get("kind") == KIND_ATTEMPT and r.get("grant_id") == g["grant_id"]) >= g["max_calls"]:
+            return False, SPEND_CALLS                       # mai piu' tentativi che chiamate concesse
         if not _is_int(max_tokens) or max_tokens > g["max_output_tokens"]:
             return False, SPEND_TOKENS
         if not _is_int(transmitted_bytes) or transmitted_bytes > g["max_input_bytes"]:
             return False, SPEND_INPUT
+        if not _is_int(request_bytes) or request_bytes < transmitted_bytes:
+            return False, REQUEST_INCONSISTENT              # il corpo serializzato contiene almeno il contenuto trasmesso
+        if request_bytes > g["max_request_bytes"]:
+            return False, SPEND_REQUEST
         _append(lp, {"kind": KIND_ATTEMPT, "reservation_id": reservation.reservation_id, "grant_id": g["grant_id"], "subject": reservation.subject,
-                     "endpoint_host": endpoint_host.lower(), "transmitted_bytes": transmitted_bytes, "max_tokens": max_tokens, "at": t})
+                     "proof_id": principal.proof_id, "endpoint_host": endpoint_host.lower(), "endpoint_url": eff,
+                     "transmitted_bytes": transmitted_bytes, "request_bytes": request_bytes, "max_tokens": max_tokens, "at": t,
+                     "enforced": ["calls", "output_tokens", "input_bytes", "request_bytes", "validity", "destination_url", "identity"],
+                     "not_enforced": NOT_ENFORCED})
         return True, OK

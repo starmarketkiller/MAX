@@ -31,6 +31,8 @@ import stat
 from pathlib import Path
 from typing import List, Optional
 
+from jarvis_v1.principal_admission import AdmissionDenied, AdmittedPrincipal
+
 SERVER = Path(__file__).resolve().parents[1]
 ROOT = SERVER.parent
 
@@ -114,16 +116,18 @@ _VER_RX = re.compile(r"^version:\s*(\S+)", re.M)
 
 KIND_VAULT, KIND_SKILLS, KIND_LEGACY = "vault", "skills", "legacy_index"
 SOURCE_KINDS = (KIND_VAULT, KIND_SKILLS, KIND_LEGACY)
-# Soggetto -> tipi di fonte leggibili. Default fail-closed: un soggetto sconosciuto o vuoto non legge nulla; l'agente remoto non riceve
-# nulla finche' una concessione esplicita non estende questa tabella. LIMITE DICHIARATO: il soggetto e' l'etichetta dichiarata dal chiamante
-# locale (non e' autenticato a livello di processo): questa tabella e' un controllo di politica, non un confine di sicurezza del sistema operativo.
+# Round O F03 - CLASSE di soggetto -> tipi di fonte leggibili. La classe NON e' piu' dichiarata dal chiamante: deriva dall'AMMISSIONE
+# (`principal_admission.AdmittedPrincipal`), cioe' da una prova verificata dal server (claim di missione o sessione). Non esiste piu' un
+# soggetto predefinito ne' una variabile d'ambiente che lo imposti (erano etichette dichiarate: un chiamante senza identita' diventava
+# `owner`). Fail-closed: senza prova non si legge nulla; l'agente remoto non riceve nulla (ottiene solo artefatti gia' ammessi).
+# Oltre alla classe, l'ammissione lega le FONTI richieste e le eventuali alternative ammesse (`allows_source`).
+# LIMITE DICHIARATO: vedi `principal_admission` (codice ostile nello stesso processo non e' coperto).
 PRINCIPAL_POLICY = {
     "owner": frozenset(SOURCE_KINDS),
-    "agent:local": frozenset(SOURCE_KINDS),
-    "agent:remote": frozenset(),
+    "authenticated_user": frozenset(),
 }
-PRINCIPAL_ENV = "NEXUS_KNOWLEDGE_PRINCIPAL"
-DEFAULT_PRINCIPAL = "owner"        # i chiamanti storici sono processi locali dell'operatore; un chiamante diverso deve dichiararsi
+PREREQUISITE = ("serve un'ammissione autenticata (principal_admission.admit_from_claim con il claim di una missione, oppure "
+                "admit_from_session con una sessione verificata): un'identita' dichiarata non basta e non c'e' piu' un soggetto predefinito")
 
 
 class SourceDenied(Exception):
@@ -134,14 +138,20 @@ class SourceDenied(Exception):
         self.reason = reason
 
 
-def default_principal() -> str:
-    return os.environ.get(PRINCIPAL_ENV, "").strip() or DEFAULT_PRINCIPAL
-
-
-def authorize_principal(principal: Optional[str]) -> str:
-    """Soggetto noto e con almeno un tipo di fonte consentito; altrimenti SourceDenied. Nessun I/O."""
-    who = default_principal() if principal is None else principal
-    if not isinstance(who, str) or not who.strip() or who not in PRINCIPAL_POLICY or not PRINCIPAL_POLICY[who]:
+def authorize_principal(principal, *, full: bool = True) -> str:
+    """Ammissione AUTENTICATA valida ORA e con almeno un tipo di fonte consentito; altrimenti SourceDenied. Nessun I/O sulle fonti.
+    `None` = nessuna identita' (nessun ripiego su `owner`); una stringa o altra etichetta = identita' dichiarata, non autenticata.
+    `full=False` salta solo la riverifica della prova alla fonte (cicli interni di un'operazione gia' verificata per intero)."""
+    if principal is None:
+        raise SourceDenied("PRINCIPAL_UNAUTHENTICATED")
+    if not isinstance(principal, AdmittedPrincipal):
+        raise SourceDenied("PRINCIPAL_DECLARED_NOT_AUTHENTICATED")
+    try:
+        principal.check(full=full)
+    except AdmissionDenied as exc:
+        raise SourceDenied("PRINCIPAL_" + exc.reason)
+    who = principal.policy_class
+    if who not in PRINCIPAL_POLICY or not PRINCIPAL_POLICY[who]:
         raise SourceDenied("PRINCIPAL_NOT_AUTHORIZED")
     return who
 
@@ -162,9 +172,10 @@ def source_roots() -> dict:
     return {KIND_VAULT: vault_root(), KIND_SKILLS: ROOT / ".claude" / "skills", KIND_LEGACY: ROOT / "knowledge"}
 
 
-def authorize_source(principal: Optional[str], path) -> tuple:
-    """(soggetto, tipo di fonte, radice). Controllo lessicale, PRIMA di qualunque apertura o stat della fonte."""
-    who = authorize_principal(principal)
+def authorize_source(principal, path, *, full: bool = True) -> tuple:
+    """(classe del soggetto, tipo di fonte, radice). Controllo lessicale, PRIMA di qualunque apertura o stat della fonte. Anche la
+    fonte alternativa (indice storico) deve essere fra quelle ammesse dall'ammissione."""
+    who = authorize_principal(principal, full=full)
     target = _lex(path)
     for kind, root in source_roots().items():
         parts = _lex_inside(target, _lex(root))
@@ -174,6 +185,8 @@ def authorize_source(principal: Optional[str], path) -> tuple:
             raise SourceDenied("SOURCE_IN_EXCLUDED_DIRECTORY")
         if kind not in PRINCIPAL_POLICY[who]:
             raise SourceDenied("SOURCE_KIND_NOT_ALLOWED_FOR_PRINCIPAL")
+        if not principal.allows_source(kind, target):
+            raise SourceDenied("SOURCE_NOT_IN_ADMISSION")           # fonte richiesta o alternativa non coperta dall'ammissione
         return who, kind, root
     raise SourceDenied("SOURCE_OUTSIDE_AUTHORIZED_ROOTS")
 
@@ -243,11 +256,11 @@ def _admissible(path: Path) -> bool:
     return False
 
 
-def read_source(path: Path, principal: Optional[str] = None) -> dict:
+def read_source(path: Path, principal=None, *, _full: bool = True) -> dict:
     """Legge UNA fonte autorizzata e ne restituisce testo e provenienza: {text, sha256 (byte della FONTE ORIGINALE), bytes, source_kind,
     principal, confined, stable}. Solleva SourceDenied(reason) se la fonte non e' autorizzata, ammissibile, confinata o stabile.
     Ordine: autorizzazione lessicale (nessun I/O) -> ammissione -> apertura -> verifiche sull'handle -> due letture -> riverifica."""
-    who, kind, root = authorize_source(principal, path)                 # 1. prima di qualunque I/O sulla fonte
+    who, kind, root = authorize_source(principal, path, full=_full)     # 1. prima di qualunque I/O sulla fonte (e prova riverificata)
     admitted = _admit_identity(path)
     if admitted is None:
         raise SourceDenied("SOURCE_NOT_ADMISSIBLE")
@@ -275,14 +288,16 @@ def read_source(path: Path, principal: Optional[str] = None) -> dict:
     again = _admit_identity(path)
     if again is None or again[:2] != admitted[:2]:
         raise SourceDenied("SOURCE_REPLACED_DURING_READ")
+    authorize_principal(principal, full=_full)                           # 2. la prova vale ancora DOPO la lettura: se e' stata revocata il contenuto non esce
     return {"text": first.decode("utf-8", errors="ignore"), "sha256": hashlib.sha256(first).hexdigest(), "bytes": len(first),
-            "source_kind": kind, "principal": who, "confined": True, "stable": True}
+            "source_kind": kind, "principal": who, "subject": principal.subject, "admission": principal.describe(),
+            "confined": True, "stable": True}
 
 
-def _read_admissible(path: Path, principal: Optional[str] = None):
+def _read_admissible(path: Path, principal=None):
     """(testo, sha256 dei byte letti) oppure None se la fonte non e' autorizzata/ammissibile. Una sola lettura logica: hash e testo coincidono."""
     try:
-        got = read_source(path, principal)
+        got = read_source(path, principal, _full=False)
     except SourceDenied:
         return None
     return got["text"], got["sha256"]
@@ -329,7 +344,7 @@ def _score_text(path: Path, text_lower: str, terms: List[str], ids: List[str]) -
     return score
 
 
-def _score_file(path: Path, terms: List[str], ids: Optional[List[str]] = None, principal: Optional[str] = None) -> int:
+def _score_file(path: Path, terms: List[str], ids: Optional[List[str]] = None, principal=None) -> int:
     """Number of DISTINCT query terms present, not raw occurrence count -
     a single frequent word must never dominate over several distinct
     on-topic terms (see _STOPWORDS docstring for the concrete bug this
@@ -341,7 +356,7 @@ def _score_file(path: Path, terms: List[str], ids: Optional[List[str]] = None, p
     return _score_text(path, got[0].lower(), terms, ids or [])
 
 
-def select_namespace(query: str, principal: Optional[str] = None) -> Optional[str]:
+def select_namespace(query: str, principal=None) -> Optional[str]:
     """Picks the namespace containing the single highest-scoring file -
     None if nothing scores above zero (no forced, irrelevant context).
 
@@ -370,7 +385,7 @@ def select_namespace(query: str, principal: Optional[str] = None) -> Optional[st
     return best_namespace
 
 
-def search_namespace(namespace: str, query: str, *, top_k: int = DEFAULT_TOP_K, integrity: bool = False, principal: Optional[str] = None) -> List[dict]:
+def search_namespace(namespace: str, query: str, *, top_k: int = DEFAULT_TOP_K, integrity: bool = False, principal=None) -> List[dict]:
     """Top-k {title, source, snippet} within one namespace - never the
     whole namespace, never the whole vault."""
     authorize_principal(principal)
@@ -384,7 +399,7 @@ def search_namespace(namespace: str, query: str, *, top_k: int = DEFAULT_TOP_K, 
             continue
         for path in directory.glob("**/*.md"):
             try:
-                got = read_source(path, principal)
+                got = read_source(path, principal, _full=False)         # la prova e' stata verificata per intero all'ingresso e lo sara' alla fine
             except SourceDenied:
                 continue
             text, digest = got["text"], got["sha256"]
@@ -412,12 +427,15 @@ def search_namespace(namespace: str, query: str, *, top_k: int = DEFAULT_TOP_K, 
             item["source_bytes"] = got["bytes"]
             item["source_kind"] = got["source_kind"]
             item["principal"] = got["principal"]
+            item["subject"] = got["subject"]
+            item["admission"] = got["admission"]          # provenienza: prova, missione, impronta della prova (mai il token)
             item["confined"], item["stable"] = got["confined"], got["stable"]
         out.append(item)
+    authorize_principal(principal)                         # la prova vale ancora alla fine: se e' stata revocata nessun contenuto viene restituito
     return out
 
 
-def build_context_pack(query: str, *, top_k: int = DEFAULT_TOP_K, integrity: bool = False, principal: Optional[str] = None) -> dict:
+def build_context_pack(query: str, *, top_k: int = DEFAULT_TOP_K, integrity: bool = False, principal=None) -> dict:
     """Returns {"namespace": str|None, "notes": [...]} - notes is empty and
     namespace is None when nothing in the vault/skills matched the query.
     Pure read, bounded, never the full vault."""

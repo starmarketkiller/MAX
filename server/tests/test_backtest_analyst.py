@@ -23,6 +23,14 @@ from fastapi.testclient import TestClient  # noqa: E402
 
 import app as nexus_app  # noqa: E402
 
+import sys as _sys, pathlib as _pl
+_sys.path.insert(0, str(_pl.Path(__file__).resolve().parent))
+from admission_helper import analyst_principal as _AP  # noqa: E402  Round O F02: ammissione di sessione per utente
+
+import sys as _s2, pathlib as _p2
+_s2.path.insert(0, str(_p2.Path(__file__).resolve().parent))
+from admission_helper import route_call as _RC  # noqa: E402
+
 client = TestClient(nexus_app.app)
 
 
@@ -77,7 +85,7 @@ def _grant_for(monkeypatch, tmp_path, subject, report):
     import json as _json
     from agents import analyst_grants as _ag, backtest_analyst as _ba
     g = {"grant_id": "T1", "subject": subject, "report_sha256": _ag.report_digest(report), "destination": _ba.DESTINATION,
-         "max_calls": 5, "max_output_tokens": 3000, "max_input_bytes": 262144, "not_before": 0, "expires_at": 2 ** 40}
+         "max_calls": 5, "max_output_tokens": 3000, "max_input_bytes": 262144, "destination_url": "https://api.openai.com/v1", "max_request_bytes": 50_000_000, "not_before": 0, "expires_at": 2 ** 40}
     path = tmp_path / "grants.json"
     path.write_text(_json.dumps({"grants": [g]}), encoding="utf-8")
     monkeypatch.setenv(_ag.GRANTS_ENV, str(path))
@@ -169,11 +177,11 @@ def test_telemetria_non_viene_persistita(monkeypatch, tmp_path):
     gd = tempfile.mkdtemp(prefix="nx_tel_grants_")                 # concessione e registro FUORI dalla cwd controllata dal test
     gp = os.path.join(gd, "g.json"); now = int(_t.time())
     open(gp, "w", encoding="utf-8").write(_json.dumps({"grants": [{"grant_id": "GT", "subject": "t", "report_sha256": ag.report_digest("PF 1.5"),
-        "destination": ba.DESTINATION, "max_calls": 2, "max_output_tokens": 100000, "max_input_bytes": 100000, "not_before": now - 10, "expires_at": now + 600}]}))
+        "destination": ba.DESTINATION, "max_calls": 2, "max_output_tokens": 100000, "max_input_bytes": 100000, "destination_url": "https://api.openai.com/v1", "max_request_bytes": 50_000_000, "not_before": now - 10, "expires_at": now + 600}]}))
     monkeypatch.setenv(ag.GRANTS_ENV, gp)
-    res, why = ag.reserve(subject="t", report="PF 1.5", destination=ba.DESTINATION, requested_max_tokens=0)
+    res, why = ag.reserve(principal=_AP("t"), report="PF 1.5", destination=ba.DESTINATION, requested_max_tokens=0)
     assert res is not None, why
-    out, err = ba.analyze("PF 1.5", authorize_transmission=True, authorize_spend=True, reservation=res)
+    out, err = ba.analyze("PF 1.5", authorize_transmission=True, authorize_spend=True, reservation=res, principal=_AP(res))
     assert err is None and out["telemetry"]["input_tokens"] == 10
     assert _snapshot() == before                 # nessuna riga scritta
     assert list(tmp_path.iterdir()) == []        # nessun file scritto nella cwd
@@ -201,7 +209,7 @@ def _call(request):
     import asyncio
     from fastapi import HTTPException
     try:
-        asyncio.run(nexus_app.agents_backtest_analysis(request, user="testuser"))
+        _RC(nexus_app, request, "testuser")
     except HTTPException as e:
         return e.status_code
     return 200

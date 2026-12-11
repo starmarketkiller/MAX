@@ -12,6 +12,9 @@ from jarvis_v1 import one_request as orq  # noqa: E402
 from jarvis_v1 import vault_context as vc  # noqa: E402
 from jarvis_v1.one_request import MISSION_TEST, OneRequest  # noqa: E402
 
+from admission_helper import module_admission  # noqa: E402
+ADM = module_admission()   # Round O: ammissione autenticata reale (claim di una missione), non un'etichetta
+
 QUERY = "lease risorse ollama governor PC-OPT-01"
 
 
@@ -21,7 +24,8 @@ class Sentinel(Exception):
 
 def _run(tmp_path, objective):
     return OneRequest().run(objective, tmp_path / "work", tmp_path / "repo", test_name="tests/test_build_packet.py",
-                            test_body=MISSION_TEST, mission_id="M-F03", next_task_id="TASK_NONE", runner=lambda r, p: {"returncode": 0})
+                            test_body=MISSION_TEST, mission_id="M-F03", next_task_id="TASK_NONE", runner=lambda r, p: {"returncode": 0},
+                            principal=ADM)
 
 
 # ---------------- (1) ammissione prima di qualunque I/O
@@ -84,7 +88,7 @@ def _swap(note: Path, text: str):
 
 def test_untouched_file_is_read_with_its_hash(tmp_path, monkeypatch):
     _d, note = _vault(tmp_path, monkeypatch)
-    got = vc._read_admissible(note)
+    got = vc._read_admissible(note, principal=ADM)
     assert got is not None and "originale" in got[0]
 
 
@@ -93,7 +97,7 @@ def test_path_replaced_between_admission_and_open_returns_nothing(tmp_path, monk
     real_open = vc._open_binary
 
     monkeypatch.setattr(vc, "_open_binary", _swapping_open(real_open, "lease risorse ollama governor SOSTITUITO contenuto non ammesso"))
-    assert vc._read_admissible(note) is None
+    assert vc._read_admissible(note, principal=ADM) is None
 
 
 def test_path_replaced_during_the_read_returns_nothing(tmp_path, monkeypatch):
@@ -113,14 +117,14 @@ def test_path_replaced_during_the_read_returns_nothing(tmp_path, monkeypatch):
                 _swap(self.path, "lease risorse ollama governor SOSTITUITO DOPO LA LETTURA")
             return r
     monkeypatch.setattr(vc, "_open_binary", lambda path: Wrapper(real_open(path), path))
-    assert vc._read_admissible(note) is None
+    assert vc._read_admissible(note, principal=ADM) is None
 
 
 def test_replacement_is_never_surfaced_by_the_context_pack(tmp_path, monkeypatch):
     _d, note = _vault(tmp_path, monkeypatch)
     real_open = vc._open_binary
     monkeypatch.setattr(vc, "_open_binary", _swapping_open(real_open, "lease risorse ollama governor INTRUSO"))
-    pack = vc.build_context_pack(QUERY, top_k=5, integrity=True)
+    pack = vc.build_context_pack(QUERY, top_k=5, integrity=True, principal=ADM)
     assert pack["notes"] == [] or all("INTRUSO" not in n["snippet"] for n in pack["notes"])
 
 
@@ -129,7 +133,7 @@ def test_the_knowledge_binding_never_carries_a_replaced_source(tmp_path, monkeyp
     _d, note = _vault(tmp_path, monkeypatch)
     real_open = vc._open_binary
     monkeypatch.setattr(vc, "_open_binary", _swapping_open(real_open, "lease risorse ollama governor INTRUSO"))
-    k = _knowledge(str(tmp_path / "legacy.md"), QUERY)
+    k = _knowledge(str(tmp_path / "legacy.md"), QUERY, principal=ADM)
     # la nota sostituita non e' mai la fonte; il resto (es. una skill reale del namespace SKILLS) resta legittimo
     assert "INTRUSO" not in k["excerpt"] and "PC-OPT-01 Resource Governor" not in k["source"]
 
@@ -137,7 +141,7 @@ def test_the_knowledge_binding_never_carries_a_replaced_source(tmp_path, monkeyp
 def test_directory_named_like_a_note_is_not_admitted(tmp_path, monkeypatch):
     d, _note = _vault(tmp_path, monkeypatch)
     (d / "cartella.md").mkdir()
-    assert vc._admit_identity(d / "cartella.md") is None and vc._read_admissible(d / "cartella.md") is None
+    assert vc._admit_identity(d / "cartella.md") is None and vc._read_admissible(d / "cartella.md", principal=ADM) is None
 
 
 def test_identity_includes_device_and_inode_of_the_admitted_file(tmp_path, monkeypatch):
