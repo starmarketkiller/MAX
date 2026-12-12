@@ -62,24 +62,10 @@ class ApprovalBridge:
             limitations=["approval records consent only; execution stays manual"] + action["reasons"],
             unresolved_issues=[], suggested_next_tasks=["approve or reject"], escalation_needed=False)
         manifest = self._manifest(task_id, action)
-        # These timestamps describe proposal construction, not a worker execution.
-        # On an exact scoped retry preserve the original construction timestamps;
-        # all other newly constructed fields must still match the queue fingerprint.
-        try:
-            previous = self.queue.get(task_id)
-        except KeyError:
-            previous = None
-        if previous is not None:
-            marker = previous.get("idempotency") or {}
-            if (previous.get("approval_effect") == "ACCEPT_ONLY"
-                    and marker.get("scope") == SCOPE
-                    and marker.get("key") == action_record_id):
-                manifest["created_at"] = previous["manifest"]["created_at"]
-                for key in ("start_time", "end_time"):
-                    packet[key] = previous["result_packet"][key]
         record, created = self.queue.submit_accept_only_proposal(
             manifest, idempotency_scope=SCOPE, idempotency_key=action_record_id,
-            result_packet=packet, action_params={"kind": action["kind"], "params_sha256": action["params_sha256"]})
+            result_packet=packet, action_params={"kind": action["kind"], "params_sha256": action["params_sha256"]},
+            normalize_construction_times=True)
         if created:
             self.ledger.append("APPROVAL_REQUIRED", record["task_id"],
                                {"reason": action["objective"], "approval_effect": "ACCEPT_ONLY",

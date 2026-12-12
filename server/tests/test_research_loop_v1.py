@@ -508,3 +508,42 @@ def test_accept_only_packet_admission(bridge, defect):
             idempotency_key="NEW", result_packet=packet)
     assert bridge.queue.list_all() == [original]
     assert bridge.queue.claim_next("fixture") is None
+
+
+@pytest.mark.parametrize("conflict", [False, True])
+def test_concurrent_proposal_creation_same_queue(bridge, monkeypatch, conflict):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier
+    from datetime import datetime, timezone, timedelta
+    from research_intelligence_v1 import approval_bridge as module
+    action = {"kind": "RUN_EXPERIMENT_REAL_DATA", "params_sha256": "b" * 64,
+              "reasons": ["fixture"], "objective": "review fixture"}
+    gate = Barrier(2, timeout=5)
+    original = bridge.queue.submit_accept_only_proposal
+    def synchronized(manifest, **kwargs):
+        gate.wait()
+        return original(manifest, **kwargs)
+    monkeypatch.setattr(bridge.queue, "submit_accept_only_proposal", synchronized)
+    def request(index):
+        candidate = dict(action)
+        if conflict and index:
+            candidate["objective"] = "different objective"
+        try:
+            return bridge.request("ACT-CONCURRENT", candidate)
+        except AssertionError as exc:
+            return str(exc)
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        outcomes = list(pool.map(request, [0, 1]))
+    created = [item for item in outcomes if isinstance(item, tuple) and item[1]]
+    assert len(created) == 1
+    task_id = created[0][0]
+    if conflict:
+        assert any(isinstance(item, str) and "different request" in item for item in outcomes)
+    else:
+        assert (task_id, False) in outcomes
+    assert len(bridge.queue.list_all()) == 1
+    assert len(bridge.ledger.read_for_task(task_id)) == 1
+    assert bridge.queue.claim_next("fixture") is None
+    monkeypatch.setattr(bridge.queue, "submit_accept_only_proposal", original)
+    stored = bridge.queue.get(task_id)
+    assert bridge.request("ACT-CONCURRENT", dict(action, objective=stored["manifest"]["objective"])) == (task_id, False)

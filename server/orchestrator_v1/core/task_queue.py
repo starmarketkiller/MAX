@@ -237,7 +237,8 @@ class TaskQueue:
                 raise AssertionError("ACCEPT_ONLY proposal fields are immutable")
 
     def submit_accept_only_proposal(self, manifest, *, idempotency_scope, idempotency_key,
-                                    result_packet, action_params=None):
+                                    result_packet, action_params=None,
+                                    normalize_construction_times=False):
         """Atomically create an ACCEPT_ONLY proposal directly in WAITING_APPROVAL.
 
         For callers that only need a human decision recorded (approve/reject via
@@ -264,6 +265,13 @@ class TaskQueue:
                         raise AssertionError("idempotency key belongs to another operation")
                     stored = self._proposal_fingerprint(record["manifest"], record["result_packet"],
                                          record.get("action_params"))
+                    if normalize_construction_times:
+                        retry_manifest = dict(manifest, created_at=record["manifest"]["created_at"])
+                        retry_packet = dict(result_packet,
+                            start_time=record["result_packet"]["start_time"],
+                            end_time=record["result_packet"]["end_time"])
+                        request_fingerprint = self._proposal_fingerprint(
+                            retry_manifest, retry_packet, action_params)
                     if stored != request_fingerprint:
                         raise AssertionError("idempotency key reused with a different request")
                     if marker.get("fingerprint_version") == "ACCEPT_ONLY_V2":
