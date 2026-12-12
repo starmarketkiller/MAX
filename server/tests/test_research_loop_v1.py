@@ -481,3 +481,30 @@ def test_approval_bridge_decision_checks_stored_seal(bridge, decision):
     with pytest.raises(AssertionError, match="fingerprint mismatch"):
         bridge.queue.transition(task_id, "PROPOSAL_ACCEPTED")
     assert bridge.queue.get(task_id)["state"] == "WAITING_APPROVAL"
+
+
+@pytest.mark.parametrize("defect", ["missing", "task_id", "confidence", "extra", "writes", "type"])
+def test_accept_only_packet_admission(bridge, defect):
+    action = {"kind": "RUN_EXPERIMENT_REAL_DATA", "params_sha256": "a" * 64,
+              "reasons": ["fixture"], "objective": "review fixture"}
+    task_id, _ = bridge.request("ACT-ADMISSION", action)
+    original = bridge.queue.get(task_id)
+    manifest = dict(original["manifest"], task_id="TASK_RI_ADMISSION_NEW")
+    packet = dict(original["result_packet"], task_id=manifest["task_id"])
+    if defect == "missing":
+        del packet["verifier"]
+    elif defect == "task_id":
+        packet["task_id"] = task_id
+    elif defect == "confidence":
+        packet["confidence"] = "CERTAIN"
+    elif defect == "extra":
+        packet["unexpected"] = True
+    elif defect == "writes":
+        packet["files_changed"] = ["fixture.py"]
+    else:
+        packet["tests"] = []
+    with pytest.raises(AssertionError, match="RESULT_PACKET_V1|ACCEPT_ONLY"):
+        bridge.queue.submit_accept_only_proposal(manifest, idempotency_scope="fixture",
+            idempotency_key="NEW", result_packet=packet)
+    assert bridge.queue.list_all() == [original]
+    assert bridge.queue.claim_next("fixture") is None

@@ -35,6 +35,9 @@ from nxs_schema_validator import validate  # noqa: E402
 with open(os.path.join(CONTRACTS_DIR, "task-manifest.schema.json"), encoding="utf-8") as f:
     TASK_MANIFEST_SCHEMA = json.load(f)
 
+with open(os.path.join(CONTRACTS_DIR, "result-packet.schema.json"), encoding="utf-8") as f:
+    RESULT_PACKET_SCHEMA = json.load(f)
+
 STATES = ["CREATED", "QUEUED", "RUNNING", "WAITING_DEPENDENCY", "WAITING_APPROVAL",
          "WAITING_PROVIDER", "COMPLETED", "FAILED", "BLOCKED", "ESCALATION_REQUIRED",
          "WAITING_REVIEW_PROVIDER", "CANCELLED", "PROPOSAL_ACCEPTED", "PROPOSAL_REJECTED"]
@@ -245,6 +248,13 @@ class TaskQueue:
         errors = validate(manifest, TASK_MANIFEST_SCHEMA)
         if errors:
             raise AssertionError(f"TASK_MANIFEST_V1 non valido: {errors}")
+        errors = validate(result_packet, RESULT_PACKET_SCHEMA)
+        if errors:
+            raise AssertionError(f"RESULT_PACKET_V1 non valido: {errors}")
+        if result_packet["task_id"] != manifest["task_id"]:
+            raise AssertionError("RESULT_PACKET_V1 task_id mismatch")
+        if result_packet["files_changed"]:
+            raise AssertionError("ACCEPT_ONLY cannot attest file changes")
         request_fingerprint = self._proposal_fingerprint(manifest, result_packet, action_params)
         with self._lock:
             data = self._load()
