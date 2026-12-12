@@ -89,6 +89,7 @@ def test_accept_only_persists_packet_and_does_not_complete(tmp_path, monkeypatch
     record = _run(service, "TASK_ACCEPT_ONLY", proposal_only=True, touches=False)
     assert record["state"] == "WAITING_APPROVAL"
     assert record["approval_effect"] == "ACCEPT_ONLY"
+    assert record["proposal_seal"]["fingerprint_version"] == "ACCEPT_ONLY_V2"
     assert record["result_packet"]["decision"] == "PROPOSAL_AWAITING_APPROVAL"
     assert record["result_packet"]["artifacts_created"] == ["artifact:internal"]
     assert calls["n"] == 1
@@ -228,9 +229,11 @@ def test_orphaned_accept_only_with_packet_is_not_requeued(tmp_path, monkeypatch)
     service, _calls = _service(tmp_path, monkeypatch)
     service.orchestrator.submit(_manifest("TASK_CRASH"), action="proposal_gate")
     service.queue.transition("TASK_CRASH", "RUNNING")
-    service.queue.annotate(
-        "TASK_CRASH", approval_effect="ACCEPT_ONLY",
+    # Historical on-disk fixture, not a permitted new proposal creation.
+    data = service.queue._load()
+    data["TASK_CRASH"].update(approval_effect="ACCEPT_ONLY",
         result_packet={"decision": "PROPOSAL_AWAITING_APPROVAL", "artifacts_created": ["artifact:internal"]})
+    service.queue._save(data)
     assert service.queue.recover_orphaned_running("dispatcher-test") == ["TASK_CRASH"]
     restored = service.orchestrator.resume_orphaned_task("TASK_CRASH", requested_by="tester")
     assert restored["state"] == "WAITING_APPROVAL"
@@ -272,3 +275,37 @@ def test_sealed_card_retry_checks_integrity(tmp_path, monkeypatch, decision, ter
     assert len(_of_type(service, task_id, event)) == 1
     assert calls["n"] == 0
     assert service.queue.claim_next("fixture") is None
+
+
+@pytest.mark.parametrize("damage", ["missing", "partial", "tampered"])
+def test_internal_seal_fails_closed(tmp_path, monkeypatch, damage):
+    service, calls = _service(tmp_path, monkeypatch)
+    task_id = "TASK_INTERNAL_SEAL"
+    _run(service, task_id, proposal_only=True, touches=False)
+    data = service.queue._load()
+    record = data[task_id]
+    if damage == "missing":
+        del record["proposal_seal"]
+    elif damage == "partial":
+        del record["proposal_seal"]["fingerprint_version"]
+    else:
+        record["result_packet"]["limitations"].append("changed")
+    service.queue._save(data)
+    before = service.queue.get(task_id)
+    response = JarvisGateway(service).handle(_message("APPROVE", task_id=task_id))
+    assert response["response_type"] == "ERROR"
+    assert service.queue.get(task_id) == before
+    assert service.queue.claim_next("fixture") is None
+    assert calls["n"] == 1
+    assert not _granted(service, task_id)
+
+
+def test_annotate_cannot_create_unsealed_proposal(tmp_path, monkeypatch):
+    service, _ = _service(tmp_path, monkeypatch)
+    task_id = "TASK_ANNOTATE_SEAL"
+    service.orchestrator.submit(_manifest(task_id), action="proposal_gate")
+    service.queue.transition(task_id, "RUNNING")
+    before = service.queue.get(task_id)
+    with pytest.raises(AssertionError, match="queue transition"):
+        service.queue.annotate(task_id, approval_effect="ACCEPT_ONLY", result_packet={})
+    assert service.queue.get(task_id) == before

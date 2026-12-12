@@ -214,11 +214,10 @@ class TaskQueue:
 
     @classmethod
     def _check_proposal_integrity(cls, record):
-        marker = record.get("idempotency") or {}
+        marker = record.get("proposal_seal", record.get("idempotency")) or {}
         version = marker.get("fingerprint_version")
         if version is None:
-            # Legacy proposals have no stored full-content seal.
-            return
+            raise AssertionError("unsealed legacy proposal requires requalification")
         if version != "ACCEPT_ONLY_V2":
             raise AssertionError("unknown proposal fingerprint version")
         try:
@@ -233,7 +232,7 @@ class TaskQueue:
     def _protect_proposal_fields(record, updates):
         if record.get("approval_effect") == "ACCEPT_ONLY":
             protected = {"manifest", "result_packet", "action_params", "idempotency",
-                         "approval_effect", "task_id", "state", "action", "dispatch_claim"}
+                         "approval_effect", "task_id", "state", "action", "dispatch_claim", "proposal_seal"}
             if protected.intersection(updates):
                 raise AssertionError("ACCEPT_ONLY proposal fields are immutable")
 
@@ -273,12 +272,7 @@ class TaskQueue:
                     elif marker.get("fingerprint_version") is not None:
                         raise AssertionError("unknown proposal fingerprint version")
                     else:
-                        legacy = hashlib.sha256(json.dumps({
-                            "action": None, "action_params": record.get("action_params") or {},
-                            "objective": record["manifest"].get("objective"),
-                        }, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")).hexdigest()
-                        if marker.get("request_fingerprint") != legacy:
-                            raise AssertionError("legacy proposal fingerprint mismatch")
+                        raise AssertionError("unsealed legacy proposal requires requalification")
                     return record, False
             task_id = manifest["task_id"]
             if task_id in data:
@@ -336,6 +330,22 @@ class TaskQueue:
                 if record.get("approval_effect") != "ACCEPT_ONLY" or not record.get("result_packet"):
                     raise AssertionError(
                         "BLOCKED -> WAITING_APPROVAL solo per una proposta ACCEPT_ONLY gia' persistita")
+            if "proposal_seal" in updates:
+                raise AssertionError("proposal seal is queue-owned")
+            if updates.get("approval_effect") == "ACCEPT_ONLY":
+                if current != "RUNNING" or new_state != "WAITING_APPROVAL":
+                    raise AssertionError("invalid ACCEPT_ONLY creation transition")
+                if set(updates) != {"approval_effect", "result_packet"}:
+                    raise AssertionError("unexpected ACCEPT_ONLY creation fields")
+                packet = updates["result_packet"]
+                errors = validate(packet, RESULT_PACKET_SCHEMA)
+                if errors or packet["task_id"] != task_id or packet["files_changed"]:
+                    raise AssertionError("invalid ACCEPT_ONLY result packet")
+                record["proposal_seal"] = {
+                    "fingerprint_version": "ACCEPT_ONLY_V2",
+                    "request_fingerprint": self._proposal_fingerprint(
+                        record["manifest"], packet, record.get("action_params")),
+                }
             record["state"] = new_state
             record["updated_at"] = _now_iso()
             if new_state == "RUNNING" and record["started_at"] is None:
@@ -354,6 +364,8 @@ class TaskQueue:
             data = self._load()
             record = data[task_id]
             self._protect_proposal_fields(record, updates)
+            if updates.get("approval_effect") == "ACCEPT_ONLY" or "proposal_seal" in updates:
+                raise AssertionError("ACCEPT_ONLY creation requires a queue transition")
             record["updated_at"] = _now_iso()
             for key, value in updates.items():
                 record[key] = value
