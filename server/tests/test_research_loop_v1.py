@@ -450,3 +450,34 @@ def test_approval_bridge_binding_rejects_changed_reasons_and_objective(bridge):
     assert bridge.request("ACT-BIND", action) == (task_id, False)
     assert len(bridge.ledger.read_for_task(task_id)) == 1
     assert bridge.queue.claim_next("fixture") is None
+
+
+@pytest.mark.parametrize("operation", ["annotate", "transition"])
+@pytest.mark.parametrize("field", ["result_packet", "manifest", "action_params", "idempotency", "approval_effect", "action"])
+def test_approval_bridge_protected_fields(bridge, operation, field):
+    action = {"kind": "RUN_EXPERIMENT_REAL_DATA", "params_sha256": "e" * 64,
+              "reasons": ["fixture"], "objective": "review fixture"}
+    task_id, _ = bridge.request("ACT-GUARD", action)
+    original = bridge.queue.get(task_id)
+    with pytest.raises(AssertionError, match="immutable"):
+        if operation == "annotate":
+            bridge.queue.annotate(task_id, **{field: None})
+        else:
+            bridge.queue.transition(task_id, "PROPOSAL_ACCEPTED", **{field: None})
+    assert bridge.queue.get(task_id) == original
+
+
+@pytest.mark.parametrize("decision", ["APPROVE", "REJECT"])
+def test_approval_bridge_decision_checks_stored_seal(bridge, decision):
+    action = {"kind": "RUN_EXPERIMENT_REAL_DATA", "params_sha256": "f" * 64,
+              "reasons": ["fixture"], "objective": "review fixture"}
+    task_id, _ = bridge.request("ACT-SEAL", action)
+    data = bridge.queue._load()
+    data[task_id]["result_packet"]["limitations"].append("altered fixture")
+    bridge.queue._save(data)
+    with pytest.raises(AssertionError, match="fingerprint mismatch"):
+        bridge.queue.decide_accept_only(task_id, decision)
+    assert bridge.queue.get(task_id)["state"] == "WAITING_APPROVAL"
+    with pytest.raises(AssertionError, match="fingerprint mismatch"):
+        bridge.queue.transition(task_id, "PROPOSAL_ACCEPTED")
+    assert bridge.queue.get(task_id)["state"] == "WAITING_APPROVAL"

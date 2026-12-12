@@ -200,6 +200,40 @@ class TaskQueue:
             self._save(data)
             return record, True
 
+    @staticmethod
+    def _proposal_fingerprint(manifest, packet, params):
+        return hashlib.sha256(json.dumps({
+            "version": "ACCEPT_ONLY_V2",
+            "manifest": manifest, "result_packet": packet,
+            "action_params": params or {},
+        }, ensure_ascii=False, sort_keys=True, separators=(",", ":"),
+            allow_nan=False).encode("utf-8")).hexdigest()
+
+    @classmethod
+    def _check_proposal_integrity(cls, record):
+        marker = record.get("idempotency") or {}
+        version = marker.get("fingerprint_version")
+        if version is None:
+            # Legacy proposals have no stored full-content seal.
+            return
+        if version != "ACCEPT_ONLY_V2":
+            raise AssertionError("unknown proposal fingerprint version")
+        try:
+            actual = cls._proposal_fingerprint(record["manifest"], record["result_packet"],
+                                               record.get("action_params"))
+        except (KeyError, TypeError, ValueError) as exc:
+            raise AssertionError("invalid stored proposal content") from exc
+        if actual != marker.get("request_fingerprint"):
+            raise AssertionError("stored proposal fingerprint mismatch")
+
+    @staticmethod
+    def _protect_proposal_fields(record, updates):
+        if record.get("approval_effect") == "ACCEPT_ONLY":
+            protected = {"manifest", "result_packet", "action_params", "idempotency",
+                         "approval_effect", "task_id", "state", "action", "dispatch_claim"}
+            if protected.intersection(updates):
+                raise AssertionError("ACCEPT_ONLY proposal fields are immutable")
+
     def submit_accept_only_proposal(self, manifest, *, idempotency_scope, idempotency_key,
                                     result_packet, action_params=None):
         """Atomically create an ACCEPT_ONLY proposal directly in WAITING_APPROVAL.
@@ -211,14 +245,7 @@ class TaskQueue:
         errors = validate(manifest, TASK_MANIFEST_SCHEMA)
         if errors:
             raise AssertionError(f"TASK_MANIFEST_V1 non valido: {errors}")
-        def fingerprint(m, packet, params):
-            return hashlib.sha256(json.dumps({
-                "version": "ACCEPT_ONLY_V2",
-                "manifest": m, "result_packet": packet,
-                "action_params": params or {},
-            }, ensure_ascii=False, sort_keys=True, separators=(",", ":"),
-                allow_nan=False).encode("utf-8")).hexdigest()
-        request_fingerprint = fingerprint(manifest, result_packet, action_params)
+        request_fingerprint = self._proposal_fingerprint(manifest, result_packet, action_params)
         with self._lock:
             data = self._load()
             for record in data.values():
@@ -226,7 +253,7 @@ class TaskQueue:
                 if marker.get("scope") == idempotency_scope and marker.get("key") == idempotency_key:
                     if record.get("approval_effect") != "ACCEPT_ONLY":
                         raise AssertionError("idempotency key belongs to another operation")
-                    stored = fingerprint(record["manifest"], record["result_packet"],
+                    stored = self._proposal_fingerprint(record["manifest"], record["result_packet"],
                                          record.get("action_params"))
                     if stored != request_fingerprint:
                         raise AssertionError("idempotency key reused with a different request")
@@ -282,7 +309,10 @@ class TaskQueue:
         with self._lock:
             data = self._load()
             record = data[task_id]
+            self._protect_proposal_fields(record, updates)
             current = record["state"]
+            if new_state in {"PROPOSAL_ACCEPTED", "PROPOSAL_REJECTED"}:
+                self._check_proposal_integrity(record)
             if new_state not in ALLOWED_TRANSITIONS.get(current, set()):
                 raise AssertionError(f"Transizione non permessa: {current} -> {new_state} "
                                     f"(task {task_id})")
@@ -313,6 +343,7 @@ class TaskQueue:
         with self._lock:
             data = self._load()
             record = data[task_id]
+            self._protect_proposal_fields(record, updates)
             record["updated_at"] = _now_iso()
             for key, value in updates.items():
                 record[key] = value
@@ -334,6 +365,7 @@ class TaskQueue:
             current = self.get(task_id)
             if current.get("approval_effect") != "ACCEPT_ONLY":
                 raise AssertionError("decide_accept_only richiede approval_effect=ACCEPT_ONLY")
+            self._check_proposal_integrity(current)
             if current["state"] == target:
                 return current, False
             if current["state"] != "WAITING_APPROVAL":
