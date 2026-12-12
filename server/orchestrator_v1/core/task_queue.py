@@ -96,7 +96,61 @@ def _now_iso():
     return datetime.now(timezone.utc).isoformat()
 
 
+COORDINATOR_ACQUIRE_TIMEOUT_S = 0.25   # tentativo breve e non bloccante: o si e' il coordinatore, o il recupero e' disabilitato
+_COORDINATORS: dict = {}               # percorso della coda -> _Coordinator (uno per processo e per coda)
+_COORDINATORS_GUARD = threading.Lock()
+
+
+class _Coordinator:
+    """COORDINATORE CANONICO del recupero dei task orfani (decisione D). Un solo processo alla volta, per coda, puo' recuperare: il ruolo e' un
+    lock di processo (`IdentityLock`, lock del sistema operativo + identita' del possessore: nessun recupero per sola anzianita', vitalita'
+    ignota = non acquisibile). Chi non lo tiene NON recupera: il recupero e' DISABILITATO (fail-closed), mai «provato lo stesso».
+    LIMITE DICHIARATO: garantisce l'esclusivita' del RECUPERO, non la sicurezza di piu' scrittori concorrenti sul file JSON (il RLock locale
+    protegge solo i thread di questo processo; la coda multi-processo transazionale resta fuori scope)."""
+
+    def __init__(self, queue_path):
+        self.path = str(queue_path) + ".coordinator"
+        self.lock = None
+        self.held = False
+        self.reason = "COORDINATOR_NOT_ACQUIRED"
+
+    def acquire(self):
+        if self.held:
+            return True
+        from orchestrator_v1.core import identity_lock as _il
+        lock = _il.IdentityLock(self.path, timeout=COORDINATOR_ACQUIRE_TIMEOUT_S, label="canonical-coordinator")
+        try:
+            lock.__enter__()
+        except TimeoutError:                       # tenuto da un altro processo vivo o con vitalita' ignota (include l'acquisizione tardiva)
+            self.reason = "COORDINATOR_HELD_BY_OTHER_OR_UNVERIFIABLE"
+            return False
+        except OSError as exc:                     # filesystem senza collegamenti fisici, percorso non scrivibile...
+            self.reason = "COORDINATOR_LOCK_UNAVAILABLE_" + type(exc).__name__
+            return False
+        self.lock, self.held, self.reason = lock, True, None
+        import atexit
+        atexit.register(self.release)
+        return True
+
+    def release(self):
+        lock, self.lock, self.held = self.lock, None, False
+        if lock is None:
+            return
+        try:
+            lock.__exit__(None, None, None)
+        except Exception:                          # noqa: BLE001 - all'uscita il sistema operativo libera comunque il lock; il file puo' restare: DEAD = recuperabile
+            pass
+
+
+def coordinator_for(queue_path):
+    key = os.path.abspath(str(queue_path))
+    with _COORDINATORS_GUARD:
+        return _COORDINATORS.setdefault(key, _Coordinator(key))
+
+
 class TaskQueue:
+    last_recovery = None                     # esito dell'ultimo tentativo di recupero (decisione D)
+
     def __init__(self, path=None):
         self.path = path or os.path.join(RUNTIME_STATE_DIR, "task_queue_v1.json")
         self._lock = threading.RLock()
@@ -523,6 +577,13 @@ class TaskQueue:
                 raise AssertionError(f"task {task_id} claimed by another dispatcher")
             if token and (not claim or claim.get("token") != token):
                 raise AssertionError(f"invalid or expired dispatch claim for {task_id}")
+            if token and claim:                      # F-RL-28: la scadenza e' validata anche qui (non solo alla riassegnazione)
+                try:
+                    expired = datetime.fromisoformat(claim["lease_expires_at"]) <= datetime.now(timezone.utc)
+                except (KeyError, TypeError, ValueError):
+                    expired = True                   # scadenza assente o illeggibile: fail-closed
+                if expired:
+                    raise AssertionError(f"invalid or expired dispatch claim for {task_id}")
             return record
 
     def release_claim(self, task_id, token, *, retry_after_seconds=None, error=None):
@@ -545,7 +606,15 @@ class TaskQueue:
             return True
 
     def recover_orphaned_running(self, owner_id):
-        """Classify ambiguous in-flight work fail-closed after a restart."""
+        """Classify ambiguous in-flight work fail-closed after a restart.
+
+        Decisione D: SOLO il coordinatore canonico recupera. Chi non lo ottiene (tenuto da un altro processo vivo, vitalita' ignota,
+        lock non disponibile) NON recupera: restituisce [] e `last_recovery` dice perche' (recupero DISABILITATO, non tentato lo stesso)."""
+        coordinator = coordinator_for(self.path)
+        if not coordinator.acquire():
+            self.last_recovery = {"enabled": False, "reason": coordinator.reason, "recovered": 0}
+            return []
+        self.last_recovery = {"enabled": True, "reason": None}
         with self._lock:
             data = self._load()
             recovered = []
@@ -561,6 +630,7 @@ class TaskQueue:
                 recovered.append(record["task_id"])
             if recovered:
                 self._save(data)
+            self.last_recovery["recovered"] = len(recovered)
             return recovered
 
 

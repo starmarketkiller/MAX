@@ -254,7 +254,7 @@ def _model_resident(model_name):
 def _lease_deferral(error):
     """A resource lease is retryable. It is not a broken model."""
     text = str(error or "")
-    if text.startswith("RESOURCE_LEASED_") or text == "LEASE_UNREADABLE_FAIL_CLOSED":
+    if text.startswith(("RESOURCE_LEASED_", "LEASE_OWNER_UNVERIFIABLE_", "LEASE_LEGACY_", "LEASE_UNREADABLE")):   # decisione C: ogni diniego del lease e' un rinvio
         return {"ok": False, "error": text, "status": 503}
     return None
 

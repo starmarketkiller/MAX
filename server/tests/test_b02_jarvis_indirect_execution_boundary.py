@@ -173,16 +173,29 @@ def test_idempotent_replay_does_not_create_or_execute_a_second_task(sentinel, tm
             changed, idempotency_scope=scope, idempotency_key="replay-1",
             action="jarvis_task", action_params={"request_class": "TASK_REQUEST"})
 
+    # Ricomposizione 01: il contratto ACCEPT_ONLY_V2 (Direct Development) valida RESULT_PACKET_V1, vincola il task_id del pacchetto a quello del manifest
+    # e sigilla l'impronta su manifest+pacchetto. Il replay legittimo e' quindi a contenuto IDENTICO; un task_id diverso con la stessa chiave e' una richiesta diversa.
+    from core.result_packet import build_result_packet, now_iso
     proposal = dict(manifest)
     proposal["task_id"] = new_task_id()
+    packet = build_result_packet(
+        task_id=proposal["task_id"], executor="fixture", start_time=now_iso(), end_time=now_iso(), files_read=[], files_changed=[], tools_or_commands=[],
+        artifacts_created=[], tests_ran=False, tests_passed=0, tests_failed=0, verifier_ran=False, verifier_passed=False, verifier_errors=[], commit=None,
+        push_status="NOT_APPLICABLE", decision="PROPOSAL_AWAITING_APPROVAL", confidence="UNKNOWN", limitations=[], unresolved_issues=[],
+        suggested_next_tasks=[], escalation_needed=False)
     proposal_record, proposal_created = service.queue.submit_accept_only_proposal(
-        proposal, idempotency_scope=scope, idempotency_key="proposal-1",
-        result_packet={"decision": "PROPOSAL"})
+        proposal, idempotency_scope=scope, idempotency_key="proposal-1", result_packet=packet)
     proposal_id = proposal_record["task_id"]
     again, again_created = service.queue.submit_accept_only_proposal(
-        {**proposal, "task_id": new_task_id()}, idempotency_scope=scope,
-        idempotency_key="proposal-1", result_packet={"decision": "PROPOSAL"})
+        dict(proposal), idempotency_scope=scope, idempotency_key="proposal-1", result_packet=dict(packet))
     assert proposal_created is True and again_created is False and again["task_id"] == proposal_id
+    other_id = new_task_id()
+    with pytest.raises(AssertionError):                      # stesso key, task_id diverso = richiesta diversa (protezione DD preservata)
+        service.queue.submit_accept_only_proposal(
+            {**proposal, "task_id": other_id}, idempotency_scope=scope, idempotency_key="proposal-1", result_packet={**packet, "task_id": other_id})
+    with pytest.raises(AssertionError, match="RESULT_PACKET_V1 non valido"):          # un pacchetto non valido resta rifiutato
+        service.queue.submit_accept_only_proposal(
+            {**proposal, "task_id": new_task_id()}, idempotency_scope=scope, idempotency_key="proposal-2", result_packet={"decision": "PROPOSAL"})
     owner = service.handle(_message("approva", message_id="m-approve",
                                     metadata={"task_id": proposal_id, "approval_action": "APPROVE"}))
     assert owner["status"] == "PROPOSAL_ACCEPTED"
