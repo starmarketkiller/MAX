@@ -90,14 +90,27 @@ def test_legacy_lock_without_token_or_creation_time_still_works(tmp_path, monkey
     monkeypatch.setenv("NEXUS_HEAVY_LOCK", str(p))
     monkeypatch.delenv(rl.HOLDER_ENV, raising=False)
     assert rl.lease_state(p)["state"] == "ACTIVE" and not rl.model_load_allowed()[0]
+    # Ricomposizione 01 (decisione C): il lock storico (senza token) NON autentica nessuno col solo PID, nemmeno il PID coincidente nell'ambiente.
     monkeypatch.setenv(rl.HOLDER_ENV, str(os.getpid()))
-    assert rl.model_load_allowed() == (True, "LEASE_HOLDER")
+    ok, why = rl.model_load_allowed()
+    assert ok is False and why.startswith("LEASE_LEGACY_PID_ONLY_NOT_AUTHENTICATED")
 
 
 # ---- scadenza non alterabile
 def test_expiry_uses_the_recorded_start_not_the_file_mtime(tmp_path):
     old = _v2(tmp_path, started_epoch=int(time.time()) - rl.MAX_LEASE_AGE_SECONDS - 60)
     os.utime(old, None)                                   # mtime "fresco": non deve rinnovare il lease
+    st = rl.lease_state(old)
+    assert st["age_seconds"] > rl.MAX_LEASE_AGE_SECONDS   # l'eta' viene dall'avvio REGISTRATO, non dall'mtime
+    # Ricomposizione 01 (F-RL-27): un titolare VIVO con identita' confermata resta ACTIVE anche oltre 12 h (over_age); non e' piu' STALE per sola eta'.
+    assert st["state"] == "ACTIVE" and st.get("over_age") is True
+
+
+def test_expiry_by_age_alone_never_frees_an_alive_owner_but_a_confirmed_dead_one_is_stale(tmp_path, monkeypatch):
+    from orchestrator_v1.core import identity_lock as il
+    old = _v2(tmp_path, started_epoch=int(time.time()) - rl.MAX_LEASE_AGE_SECONDS - 60)
+    assert rl.lease_state(old)["state"] == "ACTIVE"
+    monkeypatch.setattr(il, "owner_state", lambda held: ("DEAD", None))
     assert rl.lease_state(old)["state"] == "STALE"
 
 
@@ -110,8 +123,11 @@ def test_recent_start_with_old_mtime_stays_active(tmp_path):
 
 def test_expiry_is_judged_with_the_injected_clock(tmp_path):
     p = _v2(tmp_path, started_epoch=1_000_000)
-    assert rl.lease_state(p, now=1_000_000 + rl.MAX_LEASE_AGE_SECONDS)["state"] == "ACTIVE"
-    assert rl.lease_state(p, now=1_000_000 + rl.MAX_LEASE_AGE_SECONDS + 1)["state"] == "STALE"
+    at = rl.lease_state(p, now=1_000_000 + rl.MAX_LEASE_AGE_SECONDS)
+    after = rl.lease_state(p, now=1_000_000 + rl.MAX_LEASE_AGE_SECONDS + 1)
+    assert at["state"] == "ACTIVE" and "over_age" not in at
+    assert after["state"] == "ACTIVE" and after.get("over_age") is True            # F-RL-27: oltre il limite il titolare vivo e' segnalato, non liberato
+    assert after["age_seconds"] == at["age_seconds"] + 1                           # l'orologio iniettato governa l'eta'
 
 
 # ---- acquisizione atomica con contenuto completo
