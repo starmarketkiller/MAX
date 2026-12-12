@@ -197,7 +197,9 @@ def publish(path: Path, payload: dict) -> bool:
 
 
 GUARD_TIMEOUT_S = 5.0
+CLEANUP_TIMEOUT_S = 2.0         # Round R F10: limite SEPARATO e dichiarato del rilascio di un'acquisizione tardiva (non il residuo della deadline originale)
 _GUARD_THREADS: dict = {}
+_LATE_LEFTOVERS: dict = {}      # percorso -> token del NOSTRO residuo lasciato da un rilascio tardivo fallito (osservabile: `late_leftovers()`)
 
 
 def _os_lock(fd: int) -> None:
@@ -375,6 +377,51 @@ def recover_if_dead(lock_path: Path, *, deadline: float | None = None) -> bool:
         release_reaper(reap, mine)
 
 
+class LateAcquisitionError(TimeoutError):
+    """Round R F10: l'acquisizione e' riuscita DOPO la deadline, quindi la proprieta' NON e' concessa. L'eccezione dice la VERITA' sul rilascio:
+    `cleanup_removed` (True solo se il lock non c'e' piu' per merito del nostro rilascio o perche' non c'era), `residual` (none | own_leftover |
+    foreign | invalid), `cleanup_limit_s` (il limite SEPARATO usato per il rilascio: l'attesa totale e' al piu' timeout + cleanup_limit_s).
+    Un residuo proprio NON e' recuperabile da altri processi finche' questo processo e' vivo (e' il comportamento corretto: un lock di un
+    possessore vivo non si toglie); lo recupera questo stesso processo alla prossima acquisizione, o chiunque dopo la sua morte."""
+
+    def __init__(self, label: str, name: str, cleanup_removed: bool, residual: str, cleanup_limit_s: float):
+        self.label, self.name = label, name
+        self.cleanup_removed, self.residual, self.cleanup_limit_s = cleanup_removed, residual, cleanup_limit_s
+        if cleanup_removed:
+            msg = "%s lock acquired after the deadline: ownership refused, lock removed (residual=none): %s" % (label, name)
+        else:
+            msg = ("%s lock acquired after the deadline: ownership refused, cleanup FAILED, NOT released (residual=%s, cleanup limit %.1fs): %s"
+                   % (label, residual, cleanup_limit_s, name))
+        super().__init__(msg)
+
+
+def late_leftovers() -> dict:
+    """Residui NOSTRI di rilasci tardivi falliti ANCORA presenti sul disco (percorso -> token): lo stato osservabile del residuo."""
+    out = {}
+    for p, tok in list(_LATE_LEFTOVERS.items()):
+        st, held = holder_status(Path(p))
+        if st == VALID and held["token"] == tok:
+            out[p] = tok
+        else:
+            _LATE_LEFTOVERS.pop(p, None)
+    return out
+
+
+def _late_release(path: Path, token: str, label: str) -> LateAcquisitionError:
+    """Rilascia l'acquisizione tardiva con un limite SEPARATO (CLEANUP_TIMEOUT_S), ne controlla l'esito e lo classifica leggendo il disco."""
+    limit = CLEANUP_TIMEOUT_S
+    ok = remove_if_token(path, token, timeout=limit, deadline=time.monotonic() + limit)
+    if ok:
+        return LateAcquisitionError(label, path.name, True, "none", limit)
+    st, held = holder_status(path)
+    if st == ABSENT:
+        return LateAcquisitionError(label, path.name, True, "none", limit)      # sparito nel frattempo (altrui rimozione di un morto, ecc.)
+    if st == VALID and held["token"] == token:
+        _LATE_LEFTOVERS[str(path)] = token
+        return LateAcquisitionError(label, path.name, False, "own_leftover", limit)
+    return LateAcquisitionError(label, path.name, False, "foreign" if st == VALID else "invalid", limit)
+
+
 class IdentityLock:
     """Sezione critica tra thread e processi: `with IdentityLock(path, timeout=..., label=...):`. TimeoutError se non si ottiene."""
 
@@ -398,9 +445,8 @@ class IdentityLock:
                 if _expired(deadline):                            # Round Q F10: scaduta PRIMA di tentare (anche se l'attesa e' finita nel lock di thread)
                     raise TimeoutError("%s lock busy: %s" % (self.label, self.path.name))
                 if publish(self.path, payload):
-                    if _expired(deadline):                        # Round Q F10: acquisizione riuscita DOPO la scadenza = fallimento, e si rilascia
-                        remove_if_token(self.path, self.token)
-                        raise TimeoutError("%s lock acquired after the deadline (released): %s" % (self.label, self.path.name))
+                    if _expired(deadline):                        # Round Q F10: acquisizione riuscita DOPO la scadenza = fallimento
+                        raise _late_release(self.path, self.token, self.label)    # Round R F10: esito del rilascio controllato e dichiarato
                     break
                 if recover_if_dead(self.path, deadline=deadline):
                     continue                                       # progresso reale: si riprova (la deadline e' rivalutata al giro dopo)

@@ -6,7 +6,10 @@ bisogno di riavviare il servizio. La credenziale:
   * non si ricava dall'ambiente, da etichette o da metadati: chi la costruisce la passa esplicitamente (la FONTE del segreto e' una decisione dell'owner, qui non fissata);
   * non mostra mai il segreto (repr/str), non si copia e non si serializza;
   * senza credenziale il servizio resta BLOCCATO (nessun ripiego su `owner`).
-Nessuna attivazione produttiva: nessun modulo la costruisce da solo."""
+Nessuna attivazione produttiva: nessun modulo la costruisce da solo (regola statica verificata da test_round_r_delegation_qualification).
+LIMITE DICHIARATO (Round R): e' un segreto AL PORTATORE. Chi possiede l'oggetto possiede la delega: NON e' un deposito autenticato del servizio
+ne' un'identita' del processo. Il deposito/l'autenticazione del servizio e la fonte del segreto sono una decisione dell'Owner e vanno attestati
+prima di qualunque attivazione."""
 from __future__ import annotations
 
 from typing import Iterable
