@@ -138,7 +138,8 @@ class DesktopSurface:
         self.clicked = True
         acknowledge_reading(
             self.service, self.message,
-            [item["task_id"] for item in self.projection.get("items") or []],
+            [item["task_id"] for item in self.projection.get("items") or []
+             if item.get("technical_receipt") == "RESULT_DELIVERED"],
             attested=True, actor="owner")
 
     def close(self):

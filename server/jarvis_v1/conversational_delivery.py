@@ -175,8 +175,34 @@ def read_delivered_notice(service, message):
             "task_id": eligible[0]["task_id"], "owner_acknowledged": False, "model_calls": 0}
 
 
+def assess_review_required(service, record):
+    """Read-only review projection; never an attestation of delivery or approval."""
+    packet = record.get("result_packet") or {}
+    verifier = packet.get("verifier") or {}
+    # Only an explicitly unverified successful worker completion is admitted.
+    # Failed verifications and other states retain their existing handling.
+    if (record.get("state") != "COMPLETED"
+            or packet.get("decision") != "COMPLETED"
+            or packet.get("confidence") != "UNKNOWN"
+            or verifier.get("ran") is not False
+            or verifier.get("passed") is not False
+            or not _events(service, record.get("task_id"), "TASK_COMPLETED")):
+        return None
+    identity = _identity(service, record)
+    params = record.get("action_params") or {}
+    if not identity or str(params.get("user_id") or "") != identity[1]:
+        return None
+    # Do not expose arbitrary producer output as verified, or invent a result.
+    return {"task_id": record["task_id"], "conversation_id": identity[0],
+            "user_id": identity[1], "review_status": "REVIEW_REQUIRED",
+            "summary": "REVIEW_REQUIRED: esecuzione dichiarata completata; verifica indipendente non eseguita.",
+            "confidence": "UNKNOWN", "verifier_passed": False,
+            "persisted": True, "presented": True, "technical_receipt": None,
+            "owner_acknowledged": False}
+
+
 def present_conversation(service, message):
-    """List every verified result of this conversation. It does not pick one.
+    """List verified results and separate review-required status records.
 
     This is the conversational projection, not a rendered desktop or Control
     Center screen. owner_acknowledged stays false: nothing here attests that
@@ -198,6 +224,9 @@ def present_conversation(service, message):
     for record in records:
         assessment = assess_notice(service, record)
         if not assessment["eligible"] or assessment["conversation_id"] != conversation_id:
+            review = assess_review_required(service, record)
+            if review and review["conversation_id"] == conversation_id and review["user_id"] == user_id:
+                items.append(review)
             continue
         receipts = _events(service, assessment["task_id"], "RESULT_DELIVERED")
         shown = _summary_of(receipts) == assessment["summary"]
