@@ -1,0 +1,9 @@
+{
+  "attempt": "JARVIS-LOCAL-01",
+  "category": "classification",
+  "model_calls": 0,
+  "expected_class": "FOLLOW_UP",
+  "recorded_class": "FOLLOW_UP",
+  "task_created": false,
+  "functional": "PASS"
+}

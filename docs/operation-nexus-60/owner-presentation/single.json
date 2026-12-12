@@ -1,0 +1,67 @@
+{
+  "task_ids": [
+    "TASK_6BF8ED62F0AC"
+  ],
+  "held_before_receipt": [
+    "evt_dd72969d8852466e"
+  ],
+  "pending_after_receipt": [],
+  "question_status": "COMPLETED",
+  "question_summary": "Risposta verificata: answer=323",
+  "presented": {
+    "consumer": "conversational_projection",
+    "visualized": false,
+    "status": "PRESENTED",
+    "reason": "PRESENTED",
+    "items": [
+      {
+        "task_id": "TASK_6BF8ED62F0AC",
+        "summary": "Risposta verificata: answer=323",
+        "persisted": true,
+        "presented": true,
+        "technical_receipt": "RESULT_DELIVERED",
+        "owner_acknowledged": false
+      }
+    ],
+    "owner_acknowledged": false,
+    "model_calls": 0
+  },
+  "restarted": {
+    "consumer": "conversational_projection",
+    "visualized": false,
+    "status": "PRESENTED",
+    "reason": "PRESENTED",
+    "items": [
+      {
+        "task_id": "TASK_6BF8ED62F0AC",
+        "summary": "Risposta verificata: answer=323",
+        "persisted": true,
+        "presented": true,
+        "technical_receipt": "RESULT_DELIVERED",
+        "owner_acknowledged": false
+      }
+    ],
+    "owner_acknowledged": false,
+    "model_calls": 0
+  },
+  "outsider": {
+    "consumer": "conversational_projection",
+    "visualized": false,
+    "status": "RESULT_UNAVAILABLE",
+    "reason": "IDENTITY",
+    "items": [],
+    "owner_acknowledged": false,
+    "model_calls": 0
+  },
+  "counts_before_replay": {
+    "NOTIFICATION_SENT": 1,
+    "RESULT_DELIVERED": 1
+  },
+  "counts_after_replay": {
+    "NOTIFICATION_SENT": 1,
+    "RESULT_DELIVERED": 1
+  },
+  "last_result": "Risposta verificata: answer=323",
+  "visualized": false,
+  "owner_acknowledged": false
+}

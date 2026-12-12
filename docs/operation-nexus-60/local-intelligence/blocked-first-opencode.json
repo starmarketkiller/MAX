@@ -1,0 +1,15 @@
+{
+  "configuration": "PROJECT_LOCAL",
+  "global_config_unchanged": true,
+  "reachability": "REACHABLE",
+  "model_identified": true,
+  "models_exit": 0,
+  "models_tail": "ollama-local/ministral-3:3b\n",
+  "inference": {
+    "executed": false,
+    "functional": "NOT_EXECUTED",
+    "status": "BLOCKED",
+    "reason": "claude pytest pid 17444"
+  },
+  "rollback": "OPENCODE_CONFIG was process-local; the global file was not written"
+}

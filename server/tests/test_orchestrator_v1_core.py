@@ -151,7 +151,9 @@ def test_orchestrator_deterministic_task_completes():
               action_params={"paths": ["contracts/task-manifest.schema.json"]})
     rec = orch.process_task("TASK_DET_TEST")
     assert rec["state"] == "COMPLETED"
-    assert rec["result_packet"]["confidence"] == "HIGH"
+    assert rec["result_packet"]["confidence"] == "UNKNOWN"
+    assert rec["result_packet"]["verifier"] == {"ran": False, "passed": False, "errors": []}
+    assert rec["result_packet"]["limitations"]
 
 
 def test_orchestrator_approval_boundary_blocks_real_file_writes(monkeypatch):

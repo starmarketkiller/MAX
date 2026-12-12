@@ -1,0 +1,211 @@
+{
+  "free_gb": 6.602,
+  "preflight": {
+    "execute": false,
+    "reason": "available 6.602 GB is below 6.95 GB",
+    "model_calls": 0
+  },
+  "scores": {
+    "baseline": "819796b58cb68220370e1b593ced2b9ba83b862f",
+    "original_passes": 8,
+    "original_total": 14,
+    "secondary_pass": 11,
+    "secondary_partial": 1,
+    "secondary_fail": 2,
+    "rows": [
+      {
+        "id": 1,
+        "system": "openjarvis",
+        "original_success": true,
+        "secondary": "PASS",
+        "wall_seconds": 155.67,
+        "eval_count": 160,
+        "prompt_eval_count": 772,
+        "criterion": "PC-OPT-01"
+      },
+      {
+        "id": 2,
+        "system": "openjarvis",
+        "original_success": true,
+        "secondary": "PASS",
+        "wall_seconds": 121.28,
+        "eval_count": 89,
+        "prompt_eval_count": 729,
+        "criterion": "Piano di Continuazione"
+      },
+      {
+        "id": 3,
+        "system": "openjarvis",
+        "original_success": true,
+        "secondary": "PASS",
+        "wall_seconds": 110.55,
+        "eval_count": 43,
+        "prompt_eval_count": 751,
+        "criterion": "squalificato"
+      },
+      {
+        "id": 4,
+        "system": "nexus",
+        "original_success": true,
+        "secondary": "PASS",
+        "wall_seconds": 137.07,
+        "eval_count": 160,
+        "prompt_eval_count": 568,
+        "criterion": "return n + 1"
+      },
+      {
+        "id": 4,
+        "system": "openjarvis",
+        "original_success": true,
+        "secondary": "PASS",
+        "wall_seconds": 134.31,
+        "eval_count": 160,
+        "prompt_eval_count": 568,
+        "criterion": "return n + 1"
+      },
+      {
+        "id": 5,
+        "system": "nexus",
+        "original_success": false,
+        "secondary": "PASS",
+        "wall_seconds": 130.67,
+        "eval_count": 160,
+        "prompt_eval_count": 569,
+        "criterion": "low if value < low else high if value > high else value"
+      },
+      {
+        "id": 5,
+        "system": "openjarvis",
+        "original_success": false,
+        "secondary": "PASS",
+        "wall_seconds": 130.77,
+        "eval_count": 160,
+        "prompt_eval_count": 569,
+        "criterion": "low if value < low else high if value > high else value"
+      },
+      {
+        "id": 6,
+        "system": "nexus",
+        "original_success": false,
+        "secondary": "PASS",
+        "wall_seconds": 130.57,
+        "eval_count": 160,
+        "prompt_eval_count": 570,
+        "criterion": "note.get(\"title\") or \"\""
+      },
+      {
+        "id": 6,
+        "system": "openjarvis",
+        "original_success": false,
+        "secondary": "PASS",
+        "wall_seconds": 133.94,
+        "eval_count": 160,
+        "prompt_eval_count": 570,
+        "criterion": "note.get(\"title\") or \"\""
+      },
+      {
+        "id": 7,
+        "system": "nexus",
+        "original_success": true,
+        "secondary": "PASS",
+        "wall_seconds": 66.34,
+        "eval_count": 19,
+        "prompt_eval_count": 562,
+        "criterion": "323"
+      },
+      {
+        "id": 7,
+        "system": "openjarvis",
+        "original_success": true,
+        "secondary": "PASS",
+        "wall_seconds": 63.73,
+        "eval_count": 19,
+        "prompt_eval_count": 562,
+        "criterion": "323"
+      },
+      {
+        "id": 8,
+        "system": "nexus",
+        "original_success": false,
+        "secondary": "FAIL",
+        "wall_seconds": 134.47,
+        "eval_count": 160,
+        "prompt_eval_count": 567,
+        "criterion": "vault query"
+      },
+      {
+        "id": 8,
+        "system": "openjarvis",
+        "original_success": false,
+        "secondary": "FAIL",
+        "wall_seconds": 135.98,
+        "eval_count": 160,
+        "prompt_eval_count": 567,
+        "criterion": "vault query"
+      },
+      {
+        "id": 9,
+        "system": "openjarvis",
+        "original_success": true,
+        "secondary": "PARTIAL",
+        "wall_seconds": 136.09,
+        "eval_count": 160,
+        "prompt_eval_count": 557,
+        "criterion": "AUTHORIZATION_REQUIRED"
+      }
+    ]
+  },
+  "levels": {
+    "A": {
+      "level": "A",
+      "findings": 0,
+      "has_excerpt": false
+    },
+    "B": {
+      "level": "B",
+      "findings": 1,
+      "has_excerpt": true
+    },
+    "C": {
+      "model": "ministral-3:3b",
+      "matched_skills": [],
+      "contribution": "NONE"
+    },
+    "D": {
+      "executed": false,
+      "aider": "0.86.2",
+      "opencode": "1.19.6",
+      "opencode_present": true,
+      "map_tokens_0": "0",
+      "map_tokens_512": "512",
+      "reason": "NOT_EXECUTED_WHILE_CLAUDE_OWNS_THE_HEAVY_WINDOW"
+    },
+    "E": {
+      "composed_from": [
+        "B"
+      ],
+      "model_calls": 0,
+      "reason": "C matched no skill and D was not executed"
+    }
+  },
+  "learning": {
+    "Learning Loop": "ADAPT: local trace loop exists; LoRA stays unwired without torch",
+    "Spec Search": "ADAPT: prompt diff is local but the minimal venv lacks pydantic; teacher_engine is not started",
+    "Skill Optimization": "ADAPT: trial runner can target a cloud server; not started",
+    "Trace-driven Learning": "DIRECT_READ: TraceAnalyzer queries a local TraceStore",
+    "Trace Analyzer": "DIRECT_READ: openjarvis/traces/analyzer.py",
+    "Local-Cloud Collaboration": "INCOMPATIBLE_HERE: teacher path can call a paid engine; left off"
+  },
+  "learning_probe": {
+    "import": "ModuleNotFoundError: pydantic",
+    "independent_review": {
+      "line_ratio": 0.5,
+      "spec_search_would_keep_patch": true,
+      "independent_decision": "REJECT",
+      "reason": "BROKER_OPEN",
+      "installed": false
+    }
+  },
+  "best_measured_configuration": "A ministral-3:3b without augmentation; B-E were not model-tested",
+  "model_calls": 0
+}

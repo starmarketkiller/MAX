@@ -251,6 +251,14 @@ def _model_resident(model_name):
     return False
 
 
+def _lease_deferral(error):
+    """A resource lease is retryable. It is not a broken model."""
+    text = str(error or "")
+    if text.startswith("RESOURCE_LEASED_") or text == "LEASE_UNREADABLE_FAIL_CLOSED":
+        return {"ok": False, "error": text, "status": 503}
+    return None
+
+
 def guard_desktop_reply(question: str, reply: str) -> str:
     """Correct two replies the small model does not keep stable.
 
@@ -304,6 +312,9 @@ def chat(text, history, *, channel=None, model=None, timeout=None, call_local_mo
     if not call.get("success"):
         if str(call.get("error") or "").startswith("MODEL_NOT_INSTALLED"):
             return _model_failure(call)
+        deferred = _lease_deferral(call.get("error"))
+        if deferred:
+            return deferred
         code = classify_chat_failure(str(call.get("error") or ""),
                                      probe_reachable=probe_reachable,
                                      probe_resident=probe_resident)
@@ -371,6 +382,9 @@ def interpret(text, context_packet, *, model=None, timeout=None, call_local_mode
     except Exception as exc:  # noqa: BLE001 - never leak an unhandled error to the caller
         return {"ok": False, "error": f"MODEL_CALL_FAILED: {type(exc).__name__}", "status": 502}
     if not call.get("success"):
+        deferred = _lease_deferral(call.get("error"))
+        if deferred:
+            return deferred
         return _model_failure(call)
     parsed = ollama_worker.try_parse_json(call.get("response_text") or "")
     if not isinstance(parsed, dict):

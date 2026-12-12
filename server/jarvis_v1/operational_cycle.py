@@ -124,7 +124,7 @@ class OperationalCycle:
             if spec.get("stop_after") == "received":
                 return {**state, "mission_id": spec["mission_id"], "outcome": "INTERRUPTED",
                         "executed_now": False, "model_calls": 0}
-        knowledge = _knowledge(spec["knowledge_path"], principal=self._cycle_principal())
+        knowledge = _knowledge(spec["knowledge_path"], spec.get("objective"), principal=self._cycle_principal())
         state.update(knowledge_binding(knowledge))
         if "knowledge" not in state["steps"]:
             state["steps"].append("knowledge")
@@ -313,8 +313,12 @@ def _review(path: str, expected: str, consumed: dict) -> str:
 
 
 def _blocked(objective: str) -> bool:
-    text = objective.lower()
-    return "holdout" in text or "vault" in text
+    """Keep the existing holdout/vault block, then apply the same authorization as one_request."""
+    text = (objective or "").lower()
+    if "holdout" in text or "vault" in text:
+        return True
+    from jarvis_v1.one_request import _allowed
+    return not _allowed(objective)
 
 
 def _manifest(spec: dict) -> dict:

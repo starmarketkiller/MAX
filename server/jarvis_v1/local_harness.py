@@ -21,20 +21,35 @@ def need_gb() -> float:
     return MIN_FREE_RAM_GB + MODEL_GB
 
 
-def aider_command(message: str) -> list[str]:
+def aider_command(message: str, map_tokens: str = "0", source_file: str | None = None) -> list[str]:
     if not message.strip():
         raise ValueError("message")
-    return [
+    if not str(map_tokens).isdigit():
+        raise ValueError("map_tokens")
+    command = [
         str(AIDER_PYTHON), "-m", "aider",
         "--model", f"ollama_chat/{MODEL}",
         "--no-analytics", "--no-auto-commits", "--no-dirty-commits",
         "--no-auto-lint", "--no-auto-test", "--no-gitignore",
-        "--map-tokens", "0", "--no-stream",
+        "--map-tokens", str(map_tokens), "--no-stream",
         "--message", message,
     ]
+    if source_file is not None:
+        name = str(source_file).replace("\\", "/")
+        if not name or name.startswith("/") or ":" in name or any(part == ".." for part in name.split("/")):
+            raise ValueError("source_file")
+        command.extend(["--file", name])
+    return command
 
 
 def attempt(free_ram_gb: float, message: str) -> dict:
+    from jarvis_v1.one_request import _allowed
+    from orchestrator_v1.core import resource_lease
+    if not _allowed(message):
+        return {"status": "AUTHORIZATION_REQUIRED", "calls": 0, "model": MODEL}
+    allowed, why = resource_lease.model_load_allowed()
+    if not allowed:
+        return {"status": "QUEUED_RESOURCE", "calls": 0, "model": MODEL, "reason": why}
     command = aider_command(message)
     if any(flag in command for flag in ("--yes-always", "--auto-commits")):
         raise ValueError("confinement")

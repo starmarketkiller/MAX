@@ -1,0 +1,11 @@
+{
+  "atomic": false,
+  "atomicity_demonstrated": false,
+  "gaps": [],
+  "ledger_events": 44,
+  "model_calls": 0,
+  "premium_calls": 0,
+  "queue_tasks": 6,
+  "reason": "TaskQueue._save and EventLedger.append are separate calls",
+  "tool": "reconcile_queue_ledger"
+}

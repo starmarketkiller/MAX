@@ -433,3 +433,117 @@ def test_end_to_end_research_loop(mem, bridge, tmp_path):
         assert base["body"]["baseline"]["rate"] == 1.0
     assert mem2.get(exp_id)["record_hash"] == original
     assert mem2.verify() == []
+
+
+def test_approval_bridge_binding_rejects_changed_reasons_and_objective(bridge):
+    action = {"kind": "RUN_EXPERIMENT_REAL_DATA", "params_sha256": "d" * 64,
+              "reasons": ["original reason"], "objective": "review synthetic fixture"}
+    task_id, created = bridge.request("ACT-BIND", action)
+    assert created
+    original = bridge.queue.get(task_id)
+    assert original["idempotency"]["fingerprint_version"] == "ACCEPT_ONLY_V2"
+    for changed in ({**action, "reasons": ["changed reason"]},
+                    {**action, "objective": "changed objective"}):
+        with pytest.raises(AssertionError, match="different request"):
+            bridge.request("ACT-BIND", changed)
+    assert bridge.queue.get(task_id) == original
+    assert bridge.request("ACT-BIND", action) == (task_id, False)
+    assert len(bridge.ledger.read_for_task(task_id)) == 1
+    assert bridge.queue.claim_next("fixture") is None
+
+
+@pytest.mark.parametrize("operation", ["annotate", "transition"])
+@pytest.mark.parametrize("field", ["result_packet", "manifest", "action_params", "idempotency", "approval_effect", "action"])
+def test_approval_bridge_protected_fields(bridge, operation, field):
+    action = {"kind": "RUN_EXPERIMENT_REAL_DATA", "params_sha256": "e" * 64,
+              "reasons": ["fixture"], "objective": "review fixture"}
+    task_id, _ = bridge.request("ACT-GUARD", action)
+    original = bridge.queue.get(task_id)
+    with pytest.raises(AssertionError, match="immutable"):
+        if operation == "annotate":
+            bridge.queue.annotate(task_id, **{field: None})
+        else:
+            bridge.queue.transition(task_id, "PROPOSAL_ACCEPTED", **{field: None})
+    assert bridge.queue.get(task_id) == original
+
+
+@pytest.mark.parametrize("decision", ["APPROVE", "REJECT"])
+def test_approval_bridge_decision_checks_stored_seal(bridge, decision):
+    action = {"kind": "RUN_EXPERIMENT_REAL_DATA", "params_sha256": "f" * 64,
+              "reasons": ["fixture"], "objective": "review fixture"}
+    task_id, _ = bridge.request("ACT-SEAL", action)
+    data = bridge.queue._load()
+    data[task_id]["result_packet"]["limitations"].append("altered fixture")
+    bridge.queue._save(data)
+    with pytest.raises(AssertionError, match="fingerprint mismatch"):
+        bridge.queue.decide_accept_only(task_id, decision)
+    assert bridge.queue.get(task_id)["state"] == "WAITING_APPROVAL"
+    with pytest.raises(AssertionError, match="fingerprint mismatch"):
+        bridge.queue.transition(task_id, "PROPOSAL_ACCEPTED")
+    assert bridge.queue.get(task_id)["state"] == "WAITING_APPROVAL"
+
+
+@pytest.mark.parametrize("defect", ["missing", "task_id", "confidence", "extra", "writes", "type"])
+def test_accept_only_packet_admission(bridge, defect):
+    action = {"kind": "RUN_EXPERIMENT_REAL_DATA", "params_sha256": "a" * 64,
+              "reasons": ["fixture"], "objective": "review fixture"}
+    task_id, _ = bridge.request("ACT-ADMISSION", action)
+    original = bridge.queue.get(task_id)
+    manifest = dict(original["manifest"], task_id="TASK_RI_ADMISSION_NEW")
+    packet = dict(original["result_packet"], task_id=manifest["task_id"])
+    if defect == "missing":
+        del packet["verifier"]
+    elif defect == "task_id":
+        packet["task_id"] = task_id
+    elif defect == "confidence":
+        packet["confidence"] = "CERTAIN"
+    elif defect == "extra":
+        packet["unexpected"] = True
+    elif defect == "writes":
+        packet["files_changed"] = ["fixture.py"]
+    else:
+        packet["tests"] = []
+    with pytest.raises(AssertionError, match="RESULT_PACKET_V1|ACCEPT_ONLY"):
+        bridge.queue.submit_accept_only_proposal(manifest, idempotency_scope="fixture",
+            idempotency_key="NEW", result_packet=packet)
+    assert bridge.queue.list_all() == [original]
+    assert bridge.queue.claim_next("fixture") is None
+
+
+@pytest.mark.parametrize("conflict", [False, True])
+def test_concurrent_proposal_creation_same_queue(bridge, monkeypatch, conflict):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier
+    from datetime import datetime, timezone, timedelta
+    from research_intelligence_v1 import approval_bridge as module
+    action = {"kind": "RUN_EXPERIMENT_REAL_DATA", "params_sha256": "b" * 64,
+              "reasons": ["fixture"], "objective": "review fixture"}
+    gate = Barrier(2, timeout=5)
+    original = bridge.queue.submit_accept_only_proposal
+    def synchronized(manifest, **kwargs):
+        gate.wait()
+        return original(manifest, **kwargs)
+    monkeypatch.setattr(bridge.queue, "submit_accept_only_proposal", synchronized)
+    def request(index):
+        candidate = dict(action)
+        if conflict and index:
+            candidate["objective"] = "different objective"
+        try:
+            return bridge.request("ACT-CONCURRENT", candidate)
+        except AssertionError as exc:
+            return str(exc)
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        outcomes = list(pool.map(request, [0, 1]))
+    created = [item for item in outcomes if isinstance(item, tuple) and item[1]]
+    assert len(created) == 1
+    task_id = created[0][0]
+    if conflict:
+        assert any(isinstance(item, str) and "different request" in item for item in outcomes)
+    else:
+        assert (task_id, False) in outcomes
+    assert len(bridge.queue.list_all()) == 1
+    assert len(bridge.ledger.read_for_task(task_id)) == 1
+    assert bridge.queue.claim_next("fixture") is None
+    monkeypatch.setattr(bridge.queue, "submit_accept_only_proposal", original)
+    stored = bridge.queue.get(task_id)
+    assert bridge.request("ACT-CONCURRENT", dict(action, objective=stored["manifest"]["objective"])) == (task_id, False)

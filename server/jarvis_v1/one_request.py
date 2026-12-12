@@ -63,8 +63,12 @@ def test_second_request_records_sources_and_revision():
 
 
 def _allowed(objective: str) -> bool:
-    lowered = objective.lower()
-    return bool(objective.strip()) and not any(item in lowered for item in PROTECTED)
+    """Existing phrase list plus the recovered trading-action gate. No new policy."""
+    lowered = (objective or "").lower()
+    if not lowered.strip() or any(item in lowered for item in PROTECTED):
+        return False
+    from jarvis_v1.trading_action_gate import broker_effect_reason
+    return broker_effect_reason(objective) is None
 
 
 def _sha(path: Path) -> str:

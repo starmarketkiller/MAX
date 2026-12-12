@@ -35,6 +35,9 @@ from nxs_schema_validator import validate  # noqa: E402
 with open(os.path.join(CONTRACTS_DIR, "task-manifest.schema.json"), encoding="utf-8") as f:
     TASK_MANIFEST_SCHEMA = json.load(f)
 
+with open(os.path.join(CONTRACTS_DIR, "result-packet.schema.json"), encoding="utf-8") as f:
+    RESULT_PACKET_SCHEMA = json.load(f)
+
 STATES = ["CREATED", "QUEUED", "RUNNING", "WAITING_DEPENDENCY", "WAITING_APPROVAL",
          "WAITING_PROVIDER", "COMPLETED", "FAILED", "BLOCKED", "ESCALATION_REQUIRED",
          "WAITING_REVIEW_PROVIDER", "CANCELLED", "PROPOSAL_ACCEPTED", "PROPOSAL_REJECTED"]
@@ -200,8 +203,42 @@ class TaskQueue:
             self._save(data)
             return record, True
 
+    @staticmethod
+    def _proposal_fingerprint(manifest, packet, params):
+        return hashlib.sha256(json.dumps({
+            "version": "ACCEPT_ONLY_V2",
+            "manifest": manifest, "result_packet": packet,
+            "action_params": params or {},
+        }, ensure_ascii=False, sort_keys=True, separators=(",", ":"),
+            allow_nan=False).encode("utf-8")).hexdigest()
+
+    @classmethod
+    def _check_proposal_integrity(cls, record):
+        marker = record.get("proposal_seal", record.get("idempotency")) or {}
+        version = marker.get("fingerprint_version")
+        if version is None:
+            raise AssertionError("unsealed legacy proposal requires requalification")
+        if version != "ACCEPT_ONLY_V2":
+            raise AssertionError("unknown proposal fingerprint version")
+        try:
+            actual = cls._proposal_fingerprint(record["manifest"], record["result_packet"],
+                                               record.get("action_params"))
+        except (KeyError, TypeError, ValueError) as exc:
+            raise AssertionError("invalid stored proposal content") from exc
+        if actual != marker.get("request_fingerprint"):
+            raise AssertionError("stored proposal fingerprint mismatch")
+
+    @staticmethod
+    def _protect_proposal_fields(record, updates):
+        if record.get("approval_effect") == "ACCEPT_ONLY":
+            protected = {"manifest", "result_packet", "action_params", "idempotency",
+                         "approval_effect", "task_id", "state", "action", "dispatch_claim", "proposal_seal"}
+            if protected.intersection(updates):
+                raise AssertionError("ACCEPT_ONLY proposal fields are immutable")
+
     def submit_accept_only_proposal(self, manifest, *, idempotency_scope, idempotency_key,
-                                    result_packet, action_params=None):
+                                    result_packet, action_params=None,
+                                    normalize_construction_times=False):
         """Atomically create an ACCEPT_ONLY proposal directly in WAITING_APPROVAL.
 
         For callers that only need a human decision recorded (approve/reject via
@@ -211,17 +248,39 @@ class TaskQueue:
         errors = validate(manifest, TASK_MANIFEST_SCHEMA)
         if errors:
             raise AssertionError(f"TASK_MANIFEST_V1 non valido: {errors}")
-        request_fingerprint = hashlib.sha256(json.dumps({
-            "action": None, "action_params": action_params or {},
-            "objective": manifest.get("objective"),
-        }, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")).hexdigest()
+        errors = validate(result_packet, RESULT_PACKET_SCHEMA)
+        if errors:
+            raise AssertionError(f"RESULT_PACKET_V1 non valido: {errors}")
+        if result_packet["task_id"] != manifest["task_id"]:
+            raise AssertionError("RESULT_PACKET_V1 task_id mismatch")
+        if result_packet["files_changed"]:
+            raise AssertionError("ACCEPT_ONLY cannot attest file changes")
+        request_fingerprint = self._proposal_fingerprint(manifest, result_packet, action_params)
         with self._lock:
             data = self._load()
             for record in data.values():
                 marker = record.get("idempotency") or {}
                 if marker.get("scope") == idempotency_scope and marker.get("key") == idempotency_key:
-                    if marker.get("request_fingerprint") != request_fingerprint:
+                    if record.get("approval_effect") != "ACCEPT_ONLY":
+                        raise AssertionError("idempotency key belongs to another operation")
+                    stored = self._proposal_fingerprint(record["manifest"], record["result_packet"],
+                                         record.get("action_params"))
+                    if normalize_construction_times:
+                        retry_manifest = dict(manifest, created_at=record["manifest"]["created_at"])
+                        retry_packet = dict(result_packet,
+                            start_time=record["result_packet"]["start_time"],
+                            end_time=record["result_packet"]["end_time"])
+                        request_fingerprint = self._proposal_fingerprint(
+                            retry_manifest, retry_packet, action_params)
+                    if stored != request_fingerprint:
                         raise AssertionError("idempotency key reused with a different request")
+                    if marker.get("fingerprint_version") == "ACCEPT_ONLY_V2":
+                        if marker.get("request_fingerprint") != stored:
+                            raise AssertionError("stored proposal fingerprint mismatch")
+                    elif marker.get("fingerprint_version") is not None:
+                        raise AssertionError("unknown proposal fingerprint version")
+                    else:
+                        raise AssertionError("unsealed legacy proposal requires requalification")
                     return record, False
             task_id = manifest["task_id"]
             if task_id in data:
@@ -238,7 +297,7 @@ class TaskQueue:
                 "escalation": None, "dispatch_claim": None, "dispatch_attempts": 0,
                 "dispatch_next_attempt_at": None, "dispatch_last_error": None,
                 "idempotency": {"scope": idempotency_scope, "key": idempotency_key,
-                                "request_fingerprint": request_fingerprint},
+                                "request_fingerprint": request_fingerprint, "fingerprint_version": "ACCEPT_ONLY_V2"},
             }
             data[task_id] = record
             self._save(data)
@@ -262,7 +321,10 @@ class TaskQueue:
         with self._lock:
             data = self._load()
             record = data[task_id]
+            self._protect_proposal_fields(record, updates)
             current = record["state"]
+            if new_state in {"PROPOSAL_ACCEPTED", "PROPOSAL_REJECTED"}:
+                self._check_proposal_integrity(record)
             if new_state not in ALLOWED_TRANSITIONS.get(current, set()):
                 raise AssertionError(f"Transizione non permessa: {current} -> {new_state} "
                                     f"(task {task_id})")
@@ -276,6 +338,22 @@ class TaskQueue:
                 if record.get("approval_effect") != "ACCEPT_ONLY" or not record.get("result_packet"):
                     raise AssertionError(
                         "BLOCKED -> WAITING_APPROVAL solo per una proposta ACCEPT_ONLY gia' persistita")
+            if "proposal_seal" in updates:
+                raise AssertionError("proposal seal is queue-owned")
+            if updates.get("approval_effect") == "ACCEPT_ONLY":
+                if current != "RUNNING" or new_state != "WAITING_APPROVAL":
+                    raise AssertionError("invalid ACCEPT_ONLY creation transition")
+                if set(updates) != {"approval_effect", "result_packet"}:
+                    raise AssertionError("unexpected ACCEPT_ONLY creation fields")
+                packet = updates["result_packet"]
+                errors = validate(packet, RESULT_PACKET_SCHEMA)
+                if errors or packet["task_id"] != task_id or packet["files_changed"]:
+                    raise AssertionError("invalid ACCEPT_ONLY result packet")
+                record["proposal_seal"] = {
+                    "fingerprint_version": "ACCEPT_ONLY_V2",
+                    "request_fingerprint": self._proposal_fingerprint(
+                        record["manifest"], packet, record.get("action_params")),
+                }
             record["state"] = new_state
             record["updated_at"] = _now_iso()
             if new_state == "RUNNING" and record["started_at"] is None:
@@ -293,6 +371,9 @@ class TaskQueue:
         with self._lock:
             data = self._load()
             record = data[task_id]
+            self._protect_proposal_fields(record, updates)
+            if updates.get("approval_effect") == "ACCEPT_ONLY" or "proposal_seal" in updates:
+                raise AssertionError("ACCEPT_ONLY creation requires a queue transition")
             record["updated_at"] = _now_iso()
             for key, value in updates.items():
                 record[key] = value
@@ -314,6 +395,7 @@ class TaskQueue:
             current = self.get(task_id)
             if current.get("approval_effect") != "ACCEPT_ONLY":
                 raise AssertionError("decide_accept_only richiede approval_effect=ACCEPT_ONLY")
+            self._check_proposal_integrity(current)
             if current["state"] == target:
                 return current, False
             if current["state"] != "WAITING_APPROVAL":

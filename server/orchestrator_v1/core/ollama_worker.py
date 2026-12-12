@@ -98,7 +98,8 @@ def model_is_installed(model, names):
 
 
 def call_local_model(prompt, model=DEFAULT_MODEL, num_ctx=8192, timeout=180, json_mode=False,
-                     ensure_single_resident=True):
+                     ensure_single_resident=True, keep_alive=None, temperature=None,
+                     num_predict=None, think=None):
     """Un SINGOLO tentativo (nessun retry qui - vedi core/retry_escalation.py).
     Ritorna sempre un dict, mai solleva un'eccezione di rete non gestita
     (un timeout/errore di connessione e' un ESITO, non un crash del
@@ -123,8 +124,16 @@ def call_local_model(prompt, model=DEFAULT_MODEL, num_ctx=8192, timeout=180, jso
     if ensure_single_resident:
         _unload_other_models(model)
 
-    payload = {"model": model, "prompt": prompt, "stream": False, "options": {"num_ctx": num_ctx},
-               "keep_alive": DEFAULT_KEEP_ALIVE}
+    options = {"num_ctx": num_ctx}
+    if temperature is not None:
+        options["temperature"] = temperature
+    if num_predict is not None:
+        options["num_predict"] = num_predict
+    payload = {"model": model, "prompt": prompt, "stream": False,
+               "keep_alive": DEFAULT_KEEP_ALIVE if keep_alive is None else keep_alive,
+               "options": options}
+    if think is not None:
+        payload["think"] = think
     if json_mode:
         payload["format"] = "json"
 
@@ -141,6 +150,10 @@ def call_local_model(prompt, model=DEFAULT_MODEL, num_ctx=8192, timeout=180, jso
                "error": str(data.get("error") or f"OLLAMA_HTTP_{resp.status_code}"),
                "wall_seconds": round(wall, 2), "model": model}
 
+    if resp.status_code >= 400 or data.get("error"):
+        return {"success": False, "response_text": None,
+               "error": data.get("error") or f"HTTP_{resp.status_code}",
+               "wall_seconds": round(wall, 2), "model": model}
     eval_count = data.get("eval_count")
     eval_duration_ns = data.get("eval_duration")
     tps = (eval_count / (eval_duration_ns / 1e9)) if eval_count and eval_duration_ns else None
@@ -148,7 +161,8 @@ def call_local_model(prompt, model=DEFAULT_MODEL, num_ctx=8192, timeout=180, jso
     return {"success": True, "response_text": data.get("response", ""), "error": None,
            "wall_seconds": round(wall, 2), "model": model,
            "tokens_per_second": round(tps, 2) if tps else None,
-           "eval_count": eval_count}
+           "eval_count": eval_count,
+           "prompt_eval_count": data.get("prompt_eval_count")}
 
 
 def is_ollama_reachable(timeout=5):

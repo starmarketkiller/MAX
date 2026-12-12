@@ -1,0 +1,16 @@
+{
+  "binary_present": true,
+  "binary_version": "1.19.6",
+  "cloud_called": false,
+  "config_keys": [
+    "$schema"
+  ],
+  "configuration": "ABSENT",
+  "connectivity": "REACHABLE",
+  "functional_success": "NOT_EXECUTED",
+  "model_calls": 0,
+  "ollama_module_present": false,
+  "package_version": "1.19.6",
+  "premium_calls": 0,
+  "tool": "inspect_opencode_provider"
+}

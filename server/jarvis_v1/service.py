@@ -59,6 +59,9 @@ from . import task_handoff
 from . import vault_context
 from .capability_graph import build_capability_graph
 from .capability_match import match_request
+from .local_cognitive import (
+    ACTION as LOCAL_COGNITIVE_ACTION, LocalCognitiveHandler, is_conversation_result_question,
+    local_manifest, recognize_local_case)
 from .local_operations import is_complex_mistral_request
 from .task_result_view import build_task_result
 from .authenticated_scope import resolve_authenticated_scope
@@ -437,6 +440,7 @@ class JarvisService:
             self.orchestrator.register_local_handler(template_id, bounded_handler)
         self.orchestrator.register_local_handler("jarvis_task", MissionInventoryHandler())
         self.orchestrator.register_local_handler("cursor_cli_offline", CursorCliOfflineHandler())
+        self.orchestrator.register_local_handler(LOCAL_COGNITIVE_ACTION, LocalCognitiveHandler())
         # NEXUS TASK #0009 - cache process-local (stessa disciplina gia'
         # dichiarata per self.conversations): un WORK_PRODUCT_V1 va calcolato
         # una sola volta per task_id, mai ricalcolato/ri-escalato a ogni
@@ -479,6 +483,98 @@ class JarvisService:
 
     def set_multi_stage_executor(self, executor):
         self.multi_stage_executor = executor
+
+    def queue_local_cognitive(self, message, case_id):
+        """Queue one registered local case. The model call stays in the dispatcher."""
+        task_id = new_task_id()
+        self.ledger.append("USER_MESSAGE_RECEIVED", task_id,
+                           {"message_id": message["message_id"], "channel": message["channel"],
+                            "request_class": "LOCAL_COGNITIVE", "case_id": case_id},
+                           actor="jarvis_gateway")
+        manifest = local_manifest(task_id, case_id)
+        manifest["created_by"] = f"jarvis:{message['user_id']}"
+        self.orchestrator.submit(
+            manifest, action=LOCAL_COGNITIVE_ACTION,
+            action_params={"case_id": case_id, "request_class": "LOCAL_COGNITIVE",
+                           "source_message_id": message["message_id"],
+                           "conversation_id": message["conversation_id"],
+                           "user_id": str(message["user_id"])})
+        self.conversation_store.update(message["conversation_id"], last_task_id=task_id,
+                                       user_id=str(message["user_id"]))
+        record = self.queue.get(task_id)
+        return self._response(
+            message, "TASK_ACK", f"Task {task_id} created.", task_id=task_id,
+            status=record["state"],
+            details={"case_id": case_id, "action": LOCAL_COGNITIVE_ACTION,
+                     "approval_required": "AUTO", "model_called_by_handle": False})
+
+    def _missions_in_conversation(self, message):
+        """Tasks bound to this conversation and this authenticated user.
+
+        The newest task in the queue is not a candidate. A task from another
+        conversation stays there.
+        """
+        conversation_id = message["conversation_id"]
+        user_id = str(message["user_id"])
+        found = []
+        for record in self.queue.list_all():
+            params = record.get("action_params") or {}
+            if params.get("conversation_id") != conversation_id:
+                continue
+            task_user = params.get("user_id")
+            if task_user is not None and str(task_user) != user_id:
+                continue
+            found.append(record)
+        return found
+
+    def conversation_result(self, message):
+        """Read the one mission of this conversation. No model call and no new task."""
+        conversation_id = message["conversation_id"]
+        user_id = str(message["user_id"])
+        state = self.conversation_store.freshness(conversation_id)
+        if state == "stale":
+            return self._response(
+                message, "ANSWER", "Il contesto di questa conversazione è scaduto.",
+                status="RESULT_UNAVAILABLE",
+                details={"view": "CONVERSATION_RESULT", "reason": "STALE", "model_calls": 0})
+        if state != "active":
+            return self._response(
+                message, "ANSWER", "In questa conversazione non c'è un contesto attivo.",
+                status="RESULT_UNAVAILABLE",
+                details={"view": "CONVERSATION_RESULT", "reason": "MISSING", "model_calls": 0})
+        stored_user = str(self.conversation_store.get(conversation_id).get("user_id") or "")
+        if stored_user != user_id:
+            return self._response(
+                message, "ANSWER", "Questa identità non è autorizzata su questa conversazione.",
+                status="RESULT_UNAVAILABLE",
+                details={"view": "CONVERSATION_RESULT", "reason": "IDENTITY", "model_calls": 0})
+        missions = self._missions_in_conversation(message)
+        if len(missions) != 1:
+            return self._response(
+                message, "CLARIFICATION_REQUIRED",
+                f"In questa conversazione ci sono {len(missions)} missioni. Non ne scelgo una.",
+                status="AMBIGUOUS",
+                details={"view": "CONVERSATION_RESULT", "reason": "AMBIGUOUS",
+                         "mission_count": len(missions), "model_calls": 0})
+        record = missions[0]
+        task_state = record["state"]
+        if task_state in ("QUEUED", "RUNNING", "WAITING_DEPENDENCY", "WAITING_APPROVAL"):
+            return self._response(
+                message, "TASK_STATUS",
+                f"La missione è ancora {task_state}. Non creo un'altra missione.",
+                task_id=record["task_id"], status=task_state,
+                details={"view": "CONVERSATION_RESULT", "reason": "IN_PROGRESS", "model_calls": 0})
+        if task_state != "COMPLETED":
+            return self._response(
+                message, "TASK_STATUS",
+                f"La missione è {task_state}. Non ho un risultato verificato da leggere.",
+                task_id=record["task_id"], status=task_state,
+                details={"view": "CONVERSATION_RESULT", "reason": "NOT_VERIFIED", "model_calls": 0})
+        message = {**message, "metadata": {**(message.get("metadata") or {}), "task_id": record["task_id"]}}
+        response = self.task_result(message)
+        response.setdefault("details", {})["model_calls"] = 0
+        response["details"]["view"] = "CONVERSATION_RESULT"
+        return response
 
     def delegate_to_ministral(self, template_id, *, goal, relevant_paths,
                               created_by="jarvis:claude_supervisor", conversation_id=None,
@@ -565,6 +661,10 @@ class JarvisService:
         }
 
     def handle(self, message: dict) -> dict:
+        # A result question is resolved before purge_stale(), so an expired
+        # conversation is still visible as stale instead of disappearing.
+        if message.get("input_type") == "TEXT" and is_conversation_result_question(message.get("text") or ""):
+            return self.conversation_result(message)
         # NATURAL_CONVERSATION_V3: bounded conversational memory - opportunistic,
         # cheap cleanup rather than a background scheduler this module doesn't have.
         self.conversation_store.purge_stale()
@@ -599,6 +699,9 @@ class JarvisService:
             return self.mission_control(message)
         if (message.get("text") or "").strip().startswith("/"):
             return self._dispatch_classifier(message)
+        local_case = recognize_local_case(message.get("text") or "")
+        if local_case:
+            return self.queue_local_cognitive(message, local_case)
         # JARVIS_EXECUTIVE_CONVERSATION_V4 (A): a pending TASK_DRAFT
         # confirmation is resolved BEFORE normal classify()-based routing -
         # a bare "sì"/"no" reply has no intent signal of its own and would
@@ -2680,8 +2783,7 @@ class JarvisService:
         if record.get("approval_effect") == "ACCEPT_ONLY" and (
                 (action == "APPROVE" and record["state"] == "PROPOSAL_ACCEPTED")
                 or (action == "REJECT" and record["state"] == "PROPOSAL_REJECTED")):
-            return self._response(message, "APPROVAL", f"{task_id}: {record['state']}",
-                                  task_id=task_id, status=record["state"])
+            return self._decide_accept_only(message, task_id, record, action)
         if not self._state_matches(record, message):
             return self._response(message, "ERROR", "La card non è più valida: aggiorna lo stato.",
                                   task_id=task_id, status=record["state"])

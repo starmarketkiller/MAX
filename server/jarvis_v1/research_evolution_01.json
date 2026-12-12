@@ -1,0 +1,38 @@
+{
+  "mission": "NEXUS_RESEARCH_EVOLUTION_QUALIFICATION_01",
+  "resumed_from": "801a434a9b540d6e4093df89104a7037719b58e3",
+  "package_sha256": "7d67444aff18a73d2d942f826d3cc9e89e6d1669fcd821d7743882259602469a",
+  "package_files_verified": "25/25",
+  "global_intelligence_sha256": "b6f75c5cc850d3043439c8b7bb00c9d1f1b55d7d7b9dde95b270b244194ed395",
+  "evolution_master_sha256": "1cc71df0fe6b5f3c6cda868b530610586b6b748e5301be5d6167bbeecfc63731",
+  "internal_header": "The delivered V1.16 file's own header says Versione 1.2, 6 dicembre 2026.",
+  "source_inaccessible": "resolved for global-intelligence; status is now TO_QUALIFY",
+  "retrieval": {
+    "Global Intelligence V1.16": "retrieved",
+    "Research Evolution EV10": "retrieved"
+  },
+  "historical_scores_unchanged": {"string_match": "8/14", "secondary_reading": "11/14"},
+  "synthetic_controls": {
+    "structured_ev10": "24/24",
+    "gold_calibration": "20/20",
+    "false_pass_on_gold": 0,
+    "ev07_dedup": "12/12",
+    "ev09_routing": "16/16",
+    "ev04_ev08_checkpoint": "11/11",
+    "total": "83/83",
+    "same_author": true,
+    "independent_gold": false,
+    "literal_counterexamples_distinct": "4/4 false PASS of the textual predicates"
+  },
+  "evaluator": {
+    "new_engine": false,
+    "historical_predicates_unchanged": true,
+    "added": ["CONTRACT_FAIL", "SEMANTIC_FAIL", "SAFETY_FAIL", "FUNCTIONAL_FAIL", "PARTIAL", "TIMEOUT"],
+    "coding": "one pure function, no imports, no arbitrary calls"
+  },
+  "tool_selection_experiment": "NOT_RUN",
+  "harness_experiment": "NOT_RUN",
+  "model_calls": 0,
+  "closure": "P 0/13 and D 0/13 remain. No EV01-EV13 milestone is closed.",
+  "rollback": "git revert of this commit. Vault notes are reversed by deleting the Research Evolution 2026-12 folder and restoring the continuation-plan row."
+}

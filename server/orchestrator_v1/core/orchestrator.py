@@ -178,6 +178,15 @@ class Orchestrator:
             # per QUALUNQUE tier, non solo per Ministral. Gap trovato durante NEXUS TASK
             # #0003 (la prima azione TIER0 di questo Core a scrivere davvero un file reale)
             # e corretto qui, nel Core, non nel singolo task.
+            # A successful worker action is not an independent verification.
+            # The legacy worker envelope cannot attest the six confidence signals.
+            confidence, _ = compute_confidence(
+                verifier_ran=False, verifier_passed=False, tests_ran=False,
+                tests_passed=0, tests_failed=0,
+                expected_artifacts=record["manifest"]["expected_artifacts"],
+                artifacts_created=[], schema_valid=False, provenance_ok=False,
+                contradicts_canonical=False)
+            evidence_limit = "Worker reported success; independent verification not established."
             touches_real_repo = bool(result["files_changed"])
             approval = record["manifest"]["approval_required"]
             if touches_real_repo and approval != "AUTO":
@@ -189,12 +198,11 @@ class Orchestrator:
                     task_id=task_id, executor="deterministic_worker", start_time=start,
                     end_time=now_iso(), files_read=result["files_read"], files_changed=[],
                     tools_or_commands=result["tools_or_commands"],
-                    artifacts_created=result["files_changed"], tests_ran=True, tests_passed=1,
-                    tests_failed=0, verifier_ran=True, verifier_passed=True, verifier_errors=[],
+                    artifacts_created=result["files_changed"], tests_ran=False, tests_passed=0,
+                    tests_failed=0, verifier_ran=False, verifier_passed=False, verifier_errors=[],
                     commit=None, push_status="NOT_APPLICABLE",
-                    decision="PATCH_READY_AWAITING_APPROVAL", confidence="MEDIUM",
-                    limitations=["modifica verificata ma non applicata - in attesa di "
-                               "approvazione"], unresolved_issues=[],
+                    decision="PATCH_READY_AWAITING_APPROVAL", confidence=confidence,
+                    limitations=[evidence_limit, "Worker reports file changes; approval remains required."], unresolved_issues=[],
                     suggested_next_tasks=["approvare la modifica proposta"],
                     escalation_needed=False)
                 self.queue.transition(task_id, "WAITING_APPROVAL", result_packet=packet,
@@ -207,11 +215,11 @@ class Orchestrator:
                 end_time=now_iso(), files_read=result["files_read"],
                 files_changed=result["files_changed"],
                 tools_or_commands=result["tools_or_commands"], artifacts_created=[],
-                tests_ran=(action == "run_pytest"),
-                tests_passed=1 if (action == "run_pytest" and result["success"]) else 0,
-                tests_failed=0, verifier_ran=True, verifier_passed=True, verifier_errors=[],
+                tests_ran=False,
+                tests_passed=0,
+                tests_failed=0, verifier_ran=False, verifier_passed=False, verifier_errors=[],
                 commit=None, push_status="NOT_APPLICABLE", decision="COMPLETED",
-                confidence="HIGH", limitations=[], unresolved_issues=[],
+                confidence=confidence, limitations=[evidence_limit, "Test counts not attested by worker envelope."], unresolved_issues=[],
                 suggested_next_tasks=[], escalation_needed=False)
             updates = {"result_packet": packet}
             if action == "consult_mission_plan":

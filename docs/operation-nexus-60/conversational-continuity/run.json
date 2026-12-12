@@ -1,0 +1,48 @@
+{
+  "workspace": "C:\\Users\\User\\ClaudeWork\\NEXUS_JARVIS_OPERATIONAL_01\\runtime\\operation-nexus-60-continuity",
+  "attempt": "JARVIS-CONV-01",
+  "measured_at": "2026-12-10 22:57:29 Europe/Rome",
+  "base_oid": "cd1eff6b1c1e0a066ce585ff8e92d0c42c9015ab",
+  "source_sha256": "233381a1be0a0e588de7750fb4cb578f6a30d4b9ed259ce42e0cb5480543e372",
+  "persisted": {
+    "attempt": "JARVIS-CONV-01",
+    "source_queue_sha256": "0c7b9c43ff60140c7fa388440e2c69cdc86e607d5346e3db1b307c54f20c9f7f",
+    "product_task_id": "TASK_6BF8ED62F0AC",
+    "same_conversation": {
+      "summary": "Risposta verificata: answer=323",
+      "status": "COMPLETED",
+      "finished_summary": "Risposta verificata: answer=323",
+      "tasks_before": 1,
+      "tasks_after": 1,
+      "model_calls": 0
+    },
+    "restarted_instance": {
+      "summary": "Risposta verificata: answer=323",
+      "status": "COMPLETED"
+    },
+    "ambiguous_real_conversation": {
+      "status": "AMBIGUOUS",
+      "summary": "In questa conversazione ci sono 3 missioni. Non ne scelgo una.",
+      "mission_count": 3
+    }
+  },
+  "notice": {
+    "attempt": "JARVIS-CONV-01",
+    "candidate": "completamento della missione nella conversazione di origine",
+    "generated": true,
+    "delivery_channel": "LEDGER",
+    "telegram_called": false,
+    "receipt": true,
+    "permanent_service": false
+  },
+  "preserved": {
+    "frl19_remaining_after_stop": [],
+    "frl19_resumed_steps": 0,
+    "ram_violation_min_free_gb": 3.965,
+    "ram_violation_attempt": "local-intelligence Aider clamp"
+  },
+  "source_queue_unchanged": true,
+  "model_calls": 0,
+  "premium_calls": 0,
+  "manual_interventions": 0
+}

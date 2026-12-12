@@ -1,0 +1,44 @@
+{
+  "executors": {
+    "claude_code": {
+      "authentication": "FILE_PRESENT",
+      "authorization": "NOT_IN_PERIMETER",
+      "invoked": false,
+      "presence": true,
+      "qualification": "NOT_QUALIFIED",
+      "reachability": "NOT_PROBED"
+    },
+    "codex": {
+      "authentication": "NOT_READ",
+      "authorization": "NOT_IN_PERIMETER",
+      "invoked": false,
+      "presence": false,
+      "qualification": "NOT_QUALIFIED",
+      "reachability": "NOT_PROBED"
+    },
+    "cursor_cli": {
+      "authentication": "NOT_READ",
+      "authorization": "NOT_IN_PERIMETER",
+      "invoked": false,
+      "presence": true,
+      "qualification": "NOT_QUALIFIED",
+      "reachability": "NOT_PROBED"
+    },
+    "ollama": {
+      "authentication": "NOT_APPLICABLE",
+      "authorization": "LOCAL_MODEL_KEPT",
+      "invoked": false,
+      "presence": true,
+      "qualification": "NOT_QUALIFIED_AS_DISPATCH_EXECUTOR",
+      "reachability": "REACHABLE"
+    }
+  },
+  "lease": "FREE",
+  "lease_taken": false,
+  "metatester": 2,
+  "model_calls": 0,
+  "premium_calls": 0,
+  "premium_invoked": false,
+  "teamviewer_service": 1,
+  "tool": "probe_executor_availability"
+}

@@ -61,9 +61,11 @@ class ApprovalBridge:
             push_status="NOT_APPLICABLE", decision="PROPOSAL_AWAITING_APPROVAL", confidence="UNKNOWN",
             limitations=["approval records consent only; execution stays manual"] + action["reasons"],
             unresolved_issues=[], suggested_next_tasks=["approve or reject"], escalation_needed=False)
+        manifest = self._manifest(task_id, action)
         record, created = self.queue.submit_accept_only_proposal(
-            self._manifest(task_id, action), idempotency_scope=SCOPE, idempotency_key=action_record_id,
-            result_packet=packet, action_params={"kind": action["kind"], "params_sha256": action["params_sha256"]})
+            manifest, idempotency_scope=SCOPE, idempotency_key=action_record_id,
+            result_packet=packet, action_params={"kind": action["kind"], "params_sha256": action["params_sha256"]},
+            normalize_construction_times=True)
         if created:
             self.ledger.append("APPROVAL_REQUIRED", record["task_id"],
                                {"reason": action["objective"], "approval_effect": "ACCEPT_ONLY",

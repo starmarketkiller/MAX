@@ -1,0 +1,6 @@
+{
+  "status": "BLOCKED",
+  "reason": "claude pytest pid 17444,10104",
+  "model_calls": 0,
+  "functional": "NOT_EXECUTED"
+}

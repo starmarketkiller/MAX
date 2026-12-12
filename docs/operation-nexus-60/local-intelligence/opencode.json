@@ -1,0 +1,18 @@
+{
+  "configuration": "PROJECT_LOCAL",
+  "global_config_unchanged": true,
+  "reachability": "REACHABLE",
+  "model_identified": true,
+  "models_exit": 0,
+  "models_tail": "ollama-local/ministral-3:3b\n",
+  "inference": {
+    "executed": true,
+    "exit": 0,
+    "functional": "PASS",
+    "cloud_called": false,
+    "elapsed_s": 129.508,
+    "min_free_gb": 4.229,
+    "output_tail": "zC5bn\",\"sessionID\":\"ses_d9e3c7687ffepQUhQcUPzksdlF\",\"type\":\"text\",\"text\":\"323\",\"time\":{\"start\":1796936660212,\"end\":1796936660776}}}\n{\"type\":\"step_finish\",\"timestamp\":1796936660894,\"sessionID\":\"ses_d9e3c7687ffepQUhQcUPzksdlF\",\"part\":{\"id\":\"prt_261c577460013wy7jp63j2IHQp\",\"reason\":\"stop\",\"messageID\":\"msg_261c38e4c001FgMGSiDWuzC5bn\",\"sessionID\":\"ses_d9e3c7687ffepQUhQcUPzksdlF\",\"type\":\"step-finish\",\"tokens\":{\"total\":2055,\"input\":2047,\"output\":4,\"reasoning\":0,\"cache\":{\"write\":0,\"read\":4}},\"cost\":0}}\n"
+  },
+  "rollback": "OPENCODE_CONFIG was process-local; the global file was not written"
+}

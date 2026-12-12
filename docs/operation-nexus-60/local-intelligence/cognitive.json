@@ -1,0 +1,30 @@
+{
+  "status": "COMPLETED",
+  "tier": "TIER1_LOCAL_CHEAP",
+  "model": "ministral-3:3b",
+  "model_calls": 1,
+  "success": true,
+  "answer": 323,
+  "functional": "PASS",
+  "prompt_eval_count": 580,
+  "eval_count": 9,
+  "wall_seconds": 30.24,
+  "elapsed_s": 30.434,
+  "min_free_gb": 4.37,
+  "watcher_events": 10,
+  "watcher_approved": false,
+  "ledger_types": [
+    "TASK_CREATED",
+    "TASK_QUEUED",
+    "TASK_CLAIMED",
+    "TASK_EXECUTION_STARTED",
+    "TASK_STARTED",
+    "TOOL_USED",
+    "TEST_PASSED",
+    "TASK_COMPLETED",
+    "TASK_CLAIM_RELEASED",
+    "DISPATCHER_STOPPED"
+  ],
+  "packet_decision": "COMPLETED",
+  "premium_calls": 0
+}

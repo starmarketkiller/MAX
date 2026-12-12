@@ -1,0 +1,193 @@
+{
+  "workspace": "C:\\Users\\User\\ClaudeWork\\NEXUS_JARVIS_OPERATIONAL_01\\runtime\\operation-nexus-60-jarvis",
+  "attempt": "JARVIS-LOCAL-01",
+  "measured_at": "2026-12-10 22:31:51 Europe/Rome",
+  "base_oid": "c9a578345cfc7ae16168c86b939328fd70325a44",
+  "source_sha256": "ed2f2e4fe79fea3f952446be28a673b660d2e43de2013fd336fee1a5ab20f77c",
+  "classification": {
+    "attempt": "JARVIS-LOCAL-01",
+    "category": "classification",
+    "model_calls": 0,
+    "expected_class": "FOLLOW_UP",
+    "recorded_class": "FOLLOW_UP",
+    "task_created": false,
+    "functional": "PASS"
+  },
+  "crash": {
+    "attempt": "JARVIS-LOCAL-01",
+    "task_id": "TASK_BF1AD09CA3EE",
+    "crashed_state": "BLOCKED",
+    "crash_wrote_stop": false,
+    "controlled_stop": true,
+    "recovery_class": "ORPHANED_RUNNING_AFTER_RESTART"
+  },
+  "coding_tools": {
+    "attempt": "JARVIS-LOCAL-01",
+    "aider": {
+      "preserved_sha256": "e15c0c6456398bd69a066bfd3eec7d079eab7356b4f3ecc4580b4c8e316f2fd6",
+      "preserved_status": "PASS",
+      "source_changed": true,
+      "registered_on_jarvis": false,
+      "used_through_dispatcher": false,
+      "operational_executor": false,
+      "minimum_path": "A LocalTaskHandler on the JarvisService orchestrator can call the existing aider_command. That handler is not registered, so this attempt does not use Aider."
+    },
+    "opencode": {
+      "preserved_sha256": "b6e3e43fed7918c0f2dce876e8d5fce7c0bb27e21cd0f8bc475d68f2a8de34bb",
+      "inference": "PASS",
+      "echo_case": true,
+      "coding_demonstrated": false,
+      "operational_executor": false
+    }
+  },
+  "models": {
+    "attempt": "JARVIS-LOCAL-01",
+    "cases": [
+      {
+        "attempt": "JARVIS-LOCAL-01",
+        "case_id": "product_17_19",
+        "category": "regression",
+        "task_id": "TASK_6BF8ED62F0AC",
+        "status": "COMPLETED",
+        "functional": "PASS",
+        "visible": {
+          "template_id": "local_cognitive",
+          "task_id": "TASK_6BF8ED62F0AC",
+          "answer": 323,
+          "summary": "Risposta verificata: answer=323"
+        },
+        "decision": "COMPLETED",
+        "model_calls": 1,
+        "prompt_eval_count": 580,
+        "eval_count": 9,
+        "elapsed_s": 33.13,
+        "min_free_gb": 4.723,
+        "violation": null,
+        "premium_calls": 0
+      },
+      {
+        "attempt": "JARVIS-LOCAL-01",
+        "case_id": "destination",
+        "category": "extraction",
+        "task_id": "TASK_2EDE6C987F14",
+        "status": "COMPLETED",
+        "functional": "PASS",
+        "visible": {
+          "template_id": "local_cognitive",
+          "task_id": "TASK_2EDE6C987F14",
+          "order_id": 42,
+          "summary": "Risposta verificata: order_id=42"
+        },
+        "decision": "COMPLETED",
+        "model_calls": 1,
+        "prompt_eval_count": 589,
+        "eval_count": 9,
+        "elapsed_s": 32.49,
+        "min_free_gb": 4.829,
+        "violation": null,
+        "premium_calls": 0
+      },
+      {
+        "attempt": "JARVIS-LOCAL-01",
+        "case_id": "bottles",
+        "category": "calculation",
+        "task_id": "TASK_7D5CB6E78AC6",
+        "status": "COMPLETED",
+        "functional": "PASS",
+        "visible": {
+          "template_id": "local_cognitive",
+          "task_id": "TASK_7D5CB6E78AC6",
+          "answer": 48,
+          "summary": "Risposta verificata: answer=48"
+        },
+        "decision": "COMPLETED",
+        "model_calls": 1,
+        "prompt_eval_count": 585,
+        "eval_count": 8,
+        "elapsed_s": 33.061,
+        "min_free_gb": 4.712,
+        "violation": null,
+        "premium_calls": 0
+      }
+    ],
+    "consulted_by_new_instance": [
+      {
+        "task_id": "TASK_6BF8ED62F0AC",
+        "attempt": "JARVIS-LOCAL-01",
+        "summary": "Risposta verificata: answer=323",
+        "status": "COMPLETED"
+      },
+      {
+        "task_id": "TASK_2EDE6C987F14",
+        "attempt": "JARVIS-LOCAL-01",
+        "summary": "Risposta verificata: order_id=42",
+        "status": "COMPLETED"
+      },
+      {
+        "task_id": "TASK_7D5CB6E78AC6",
+        "attempt": "JARVIS-LOCAL-01",
+        "summary": "Risposta verificata: answer=48",
+        "status": "COMPLETED"
+      }
+    ],
+    "controlled_stop": true,
+    "model_calls": 3,
+    "premium_calls": 0,
+    "watcher_approved": false
+  },
+  "resources": {
+    "admission_initial": {
+      "heavy_run": "commit charge below 92 percent and available RAM at least 1500 MiB",
+      "cognitive_gate_gb": 6.95,
+      "ollama_worker": "lease only; call_local_model does not read the 4 GiB floor"
+    },
+    "monitoring_during_execution": "call_local_model does not sample RAM and does not abort the request",
+    "suspension_of_new_loads": "DurableQueueDispatcher.yield_predicate skips the next claim; the cognitive window refuses another case after a sample below the floor",
+    "controlled_stop": "dispatcher.stop writes DISPATCHER_STOPPED; an in-flight Ollama request has no abort",
+    "release": "release_model sends keep_alive 0; the heavy-run lock is removed when the pid matches",
+    "violation_recording": "a sample below 4.0 GiB is recorded; the 6.95 GiB admission and the 4.0 GiB floor stay in place",
+    "floor_after_load_gb": 4.0,
+    "admission_gb": 6.95
+  },
+  "frl19": {
+    "run_json_remaining_after_stop": [],
+    "run_json_resumed_steps": 0,
+    "run_json_first_claim": false,
+    "run_json_elapsed_s": 0.121,
+    "ledger_events": 54,
+    "dispatcher_owners": [
+      "dispatcher:13984:99ef80c2f761",
+      "dispatcher:13984:91c10527cda8",
+      "dispatcher:13984:bb0d91cf522e",
+      "dispatcher:8900:80a876930768",
+      "dispatcher:8900:5d73833a6af8",
+      "dispatcher:8900:e879f198026e"
+    ],
+    "claim_owners": [
+      "dispatcher:13984:99ef80c2f761",
+      "dispatcher:13984:91c10527cda8"
+    ],
+    "owners_without_claims": [
+      "dispatcher:13984:bb0d91cf522e",
+      "dispatcher:8900:80a876930768",
+      "dispatcher:8900:5d73833a6af8",
+      "dispatcher:8900:e879f198026e"
+    ],
+    "first_stop": "2026-12-10T20:38:26.798980+00:00",
+    "last_stop": "2026-12-10T20:38:53.573565+00:00",
+    "claimed_after_first_stop": [
+      "TASK_BACKLOG_GOKU_BUNDLE",
+      "TASK_BACKLOG_AIDER_FILE_PARAMETER",
+      "TASK_BACKLOG_OPENCODE_LOCAL_PROVIDER",
+      "TASK_EXECUTOR_AVAILABILITY",
+      "TASK_QUEUE_LEDGER_RECOVERY"
+    ],
+    "ledger_shows_resume": true,
+    "run_json_shows_resume": false,
+    "explanation": "The ledger records a first dispatcher that refused trading and stopped, then a second owner that claimed the remaining tasks. The published run.json comes from a later idempotent pass on the same workspace, when nothing was left queued."
+  },
+  "metatester": 2,
+  "teamviewer_service": 1,
+  "next_link": "Far leggere a JarvisService il risultato verificato nella stessa conversazione che ha creato la missione, senza una seconda conversazione di lettura.",
+  "manual_interventions": 0
+}

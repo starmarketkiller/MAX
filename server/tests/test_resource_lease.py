@@ -77,3 +77,20 @@ def test_generate_payload_has_finite_keep_alive(tmp_path, monkeypatch):
     monkeypatch.setattr(ollama_worker.requests, "post", post)
     ollama_worker.call_local_model("ciao", ensure_single_resident=False)
     assert seen["payload"]["keep_alive"] not in (None, -1, "-1", 0)
+
+
+# --- Test di Cursor (AO08 d7dc00a2), conservati senza modifiche: stesso modulo, stessi contratti (FREE, illeggibile = fail-closed, interruttore operatore) ---
+def test_missing_lock_is_free(tmp_path):
+    assert resource_lease.lease_state(tmp_path / "absent.lock")["state"] == "FREE"
+    assert resource_lease.model_load_allowed(tmp_path / "absent.lock") == (True, "LEASE_FREE")
+
+
+def test_unreadable_lock_refuses_a_model_load(tmp_path):
+    path = tmp_path / "lock"
+    path.write_text("{", encoding="utf-8")
+    assert resource_lease.model_load_allowed(path) == (False, "LEASE_UNREADABLE_FAIL_CLOSED")
+
+
+def test_operator_switch_is_explicit(monkeypatch, tmp_path):
+    monkeypatch.setenv("NEXUS_RESOURCE_LEASE_DISABLED", "1")
+    assert resource_lease.model_load_allowed(tmp_path / "absent.lock")[1] == "LEASE_DISABLED_BY_OPERATOR"

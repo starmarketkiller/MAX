@@ -1,0 +1,12 @@
+{
+  "aider_executed": false,
+  "bare_command_includes_file": false,
+  "coding_demonstrated": false,
+  "configuration": "PASS",
+  "corrected_command_includes_file": true,
+  "model_calls": 0,
+  "parent_path_rejected": true,
+  "premium_calls": 0,
+  "radar_file_flag": "average.py",
+  "tool": "verify_aider_file_parameter"
+}
