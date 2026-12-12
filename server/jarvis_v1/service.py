@@ -2071,8 +2071,7 @@ class JarvisService:
         if record.get("approval_effect") == "ACCEPT_ONLY" and (
                 (action == "APPROVE" and record["state"] == "PROPOSAL_ACCEPTED")
                 or (action == "REJECT" and record["state"] == "PROPOSAL_REJECTED")):
-            return self._response(message, "APPROVAL", f"{task_id}: {record['state']}",
-                                  task_id=task_id, status=record["state"])
+            return self._decide_accept_only(message, task_id, record, action)
         if not self._state_matches(record, message):
             return self._response(message, "ERROR", "La card non è più valida: aggiorna lo stato.",
                                   task_id=task_id, status=record["state"])

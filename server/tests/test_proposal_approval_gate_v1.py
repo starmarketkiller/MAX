@@ -250,3 +250,25 @@ def test_orphaned_accept_only_with_packet_is_not_requeued(tmp_path, monkeypatch)
     claimed = service.queue.claim_next("worker-2")
     assert claimed["task_id"] == "TASK_OLD_CRASH"
     service.queue.release_claim("TASK_OLD_CRASH", claimed["dispatch_claim"]["token"])
+
+
+@pytest.mark.parametrize("decision,terminal,event", [("APPROVE","PROPOSAL_ACCEPTED","APPROVAL_GRANTED"), ("REJECT","PROPOSAL_REJECTED","APPROVAL_REJECTED")])
+def test_sealed_card_retry_checks_integrity(tmp_path, monkeypatch, decision, terminal, event):
+    service, calls = _service(tmp_path, monkeypatch)
+    from core.result_packet import build_result_packet, now_iso
+    task_id = "TASK_SEALED_CARD"
+    packet = build_result_packet(task_id=task_id, executor="fixture", start_time=now_iso(), end_time=now_iso(), files_read=[], files_changed=[], tools_or_commands=[], artifacts_created=[], tests_ran=False, tests_passed=0, tests_failed=0, verifier_ran=False, verifier_passed=False, verifier_errors=[], commit=None, push_status="NOT_APPLICABLE", decision="PROPOSAL_AWAITING_APPROVAL", confidence="UNKNOWN", limitations=[], unresolved_issues=[], suggested_next_tasks=[], escalation_needed=False)
+    service.queue.submit_accept_only_proposal(_manifest(task_id), idempotency_scope="test", idempotency_key="sealed", result_packet=packet)
+    gateway = JarvisGateway(service)
+    def respond(label):
+        return gateway.handle(_message(label, task_id=task_id, action=decision, expected_state="WAITING_APPROVAL"))
+    assert respond("first")["status"] == terminal
+    assert respond("repeat")["response_type"] == "APPROVAL"
+    data = service.queue._load()
+    data[task_id]["result_packet"]["limitations"].append("tampered")
+    service.queue._save(data)
+    assert respond("tampered")["response_type"] == "ERROR"
+    assert service.queue.get(task_id)["state"] == terminal
+    assert len(_of_type(service, task_id, event)) == 1
+    assert calls["n"] == 0
+    assert service.queue.claim_next("fixture") is None
