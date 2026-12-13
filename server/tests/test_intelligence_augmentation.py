@@ -39,12 +39,32 @@ def test_screen_skills_do_not_match_and_harness_is_not_launched():
     assert plans["opencode_present"] is True
 
 
-def test_recovered_researches_are_retrieved_from_the_canonical_vault():
-    from jarvis_v1.vault_context import build_context_pack
-    intelligence = build_context_pack("Global Intelligence V1.16")
-    evolution = build_context_pack("Research Evolution EV10")
+def test_recovered_researches_are_retrieved_from_the_synthetic_vault(tmp_path, monkeypatch):
+    import time
+    import pytest
+    from jarvis_v1 import vault_context as vc, service_delegation as sd, principal_admission as pa
+    from jarvis_v1.service_credential import ServiceCredential
+    d = tmp_path / "vault" / "04-System"
+    d.mkdir(parents=True)
+    (d / "Global Intelligence V1.16.md").write_text("# Global Intelligence V1.16", encoding="utf-8")
+    (d / "Research Evolution V2.2.md").write_text("# Research Evolution EV10", encoding="utf-8")
+    monkeypatch.setattr(vc, "ROOT", tmp_path)
+    monkeypatch.setenv("NEXUS_KNOWLEDGE_ROOT", str(tmp_path))
+    owner = pa.admit_from_session("synthetic", lambda _: {
+        "sub": pa.configured_owner_user(), "jti": "research-test", "exp": time.time() + 600
+    }, kinds=["vault"])
+    store = sd.DelegationStore(tmp_path / "delegations.json")
+    issued = sd.issue(store, owner, service_id="research-test", kinds=["vault"], ttl_s=300)
+    principal = ServiceCredential(store, issued.secret, kinds=["vault"]).admit()
+    intelligence = vc.build_context_pack("Global Intelligence V1.16", principal=principal)
+    evolution = vc.build_context_pack("Research Evolution EV10", principal=principal)
     assert any("Global Intelligence V1.16" in note["source"] for note in intelligence["notes"])
     assert any("Research Evolution V2.2" in note["source"] for note in evolution["notes"])
+    sd.revoke(store, owner, issued.delegation_id)
+    with pytest.raises(vc.SourceDenied):
+        vc.build_context_pack("Research Evolution EV10", principal=principal)
+    with pytest.raises(vc.SourceDenied):
+        vc.build_context_pack("Research Evolution EV10")
 
 
 def test_structured_reference_keeps_contract_semantic_and_safety_apart():

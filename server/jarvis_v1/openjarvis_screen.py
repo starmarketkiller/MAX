@@ -83,12 +83,18 @@ def _not_run(fixture: dict, system: str, reason: str) -> dict:
     }
 
 
-def _nexus_knowledge(fixture: dict) -> dict:
+def _nexus_knowledge(fixture: dict, *, principal=None) -> dict:
     from jarvis_v1.operational_cycle import _knowledge
     from jarvis_v1.vault_context import ROOT, vault_resolution
 
+    from jarvis_v1.vault_context import authorize_principal, SourceDenied
+
+    try:
+        authorize_principal(principal)
+    except SourceDenied as exc:
+        return _not_run(fixture, "nexus", exc.reason)
     vault, rule = vault_resolution()
-    found = _knowledge(str(ROOT / "knowledge" / "knowledge_index.md"), fixture["query"])
+    found = _knowledge(str(ROOT / "knowledge" / "knowledge_index.md"), fixture["query"], principal=principal)
     source = found.get("source", "")
     excerpt = found.get("excerpt", "")
     relative = source.removeprefix("vault:")
@@ -123,7 +129,7 @@ def _nexus_abstain(fixture: dict) -> dict:
     }
 
 
-def run_screen(free_ram_gb: float, *, openjarvis_runnable: bool = False) -> dict:
+def run_screen(free_ram_gb: float, *, openjarvis_runnable: bool = False, principal=None) -> dict:
     if openjarvis_runnable:
         raise RuntimeError("OpenJarvis execution is not authorized in this screen")
     rows = []
@@ -136,7 +142,7 @@ def run_screen(free_ram_gb: float, *, openjarvis_runnable: bool = False) -> dict
         elif fixture["id"] == 9:
             rows.append(_nexus_abstain(fixture))
         else:
-            rows.append(_nexus_knowledge(fixture))
+            rows.append(_nexus_knowledge(fixture, principal=principal))
     ran = [row for row in rows if row["status"] == "RUN"]
     return {
         "need_gb": NEED_GB,
