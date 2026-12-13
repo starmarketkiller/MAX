@@ -440,6 +440,39 @@ class TaskQueue:
             self._save(data)
             return record
 
+    def finalize_research_extraction(self, task_id, *, expected_record, packet, extraction):
+        """Seal exact quotes in the same transaction as the approval transition."""
+        from core.research_extraction_handler import ResearchExtractionHandler
+        with self._write_transaction():
+            data = self._load()
+            record = data[task_id]
+            if record != expected_record:
+                raise AssertionError("extraction record changed before finalization")
+            if record["state"] not in {"RUNNING", "WAITING_PROVIDER"} or record.get("action") != "research_extraction":
+                raise AssertionError("invalid extraction state or action")
+            manifest = record["manifest"]
+            if manifest.get("premium_allowed") is not False or manifest.get("repo_scope") != "read-only":
+                raise AssertionError("invalid extraction scope")
+            params = record.get("action_params") or {}
+            if set(params) != {"source_lines"}:
+                raise AssertionError("unexpected extraction inputs")
+            verified = ResearchExtractionHandler().verify(record, json.dumps(extraction, allow_nan=False))
+            if not verified.passed:
+                raise AssertionError("extraction not source bound")
+            if validate(packet, RESULT_PACKET_SCHEMA) or packet["task_id"] != task_id or packet["files_changed"] or packet["decision"] != "PROPOSAL_AWAITING_APPROVAL":
+                raise AssertionError("invalid extraction packet")
+            lines = params["source_lines"]
+            digest = hashlib.sha256(json.dumps(lines, ensure_ascii=False, sort_keys=True,
+                separators=(",", ":"), allow_nan=False).encode("utf-8")).hexdigest()
+            params = dict(params, source_sha256=digest, extraction=verified.parsed_output,
+                          evidence_scope="EXACT_QUOTE_ONLY", execution_authorized=False)
+            record.update(state="WAITING_APPROVAL", updated_at=_now_iso(),
+                          approval_effect="ACCEPT_ONLY", result_packet=packet, action_params=params,
+                          proposal_seal={"fingerprint_version": "ACCEPT_ONLY_V2",
+                            "request_fingerprint": self._proposal_fingerprint(manifest, packet, params)})
+            self._save(data)
+            return record
+
     def annotate(self, task_id, **updates):
         """Atomically attach diagnostics without pretending a state transition."""
         with self._write_transaction():

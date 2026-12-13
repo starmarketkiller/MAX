@@ -364,6 +364,9 @@ class Orchestrator:
         else:
             vr = handler.verify(record, call["response_text"])
             if vr.passed:
+                if record.get("action") == "research_extraction":
+                    return self._finalize_research_extraction(record, vr, executor=decision.executor,
+                                                               tool_label=tool_label)
                 apply_result = handler.apply(record, vr)
                 self.ledger.append("TEST_PASSED", task_id, {"handler": record["action"]})
                 if apply_result.files_changed:
@@ -486,6 +489,25 @@ class Orchestrator:
             already_tried_stronger_local=(decision.tier == "TIER2_LOCAL_STRONG"))
         return self._escalate(task_id, record, target, classification, errors)
 
+    def _finalize_research_extraction(self, record, verified, *, executor, tool_label):
+        """Shared local/bridge return gate for source-bound proposals only."""
+        task_id = record["task_id"]
+        packet = build_result_packet(
+            task_id=task_id, executor=executor, start_time=record.get("started_at") or now_iso(),
+            end_time=now_iso(), files_read=[], files_changed=[], tools_or_commands=[tool_label],
+            artifacts_created=[], tests_ran=False, tests_passed=0, tests_failed=0,
+            verifier_ran=True, verifier_passed=True, verifier_errors=[], commit=None,
+            push_status="NOT_APPLICABLE", decision="PROPOSAL_AWAITING_APPROVAL",
+            confidence="UNKNOWN", limitations=["Exact source quotes only; provenance and relevance not certified."],
+            unresolved_issues=["Independent review required."], suggested_next_tasks=[],
+            escalation_needed=False)
+        saved = self.queue.finalize_research_extraction(task_id, expected_record=record,
+                    packet=packet, extraction=verified.parsed_output)
+        self.ledger.append("APPROVAL_REQUIRED", task_id, {
+            "approval_effect": "ACCEPT_ONLY", "source_sha256": saved["action_params"]["source_sha256"],
+            "execution_authorized": False})
+        return saved
+
     def accept_local_bridge_result(self, task_id, *, executor, response_text,
                                    verification, bridge_id):
         """Validate a bounded client receipt and finalize it through the usual gate."""
@@ -505,6 +527,9 @@ class Orchestrator:
             raise AssertionError("local bridge verifier receipt rejected: " +
                                  "; ".join(verified.errors))
         parsed = verified.parsed_output
+        if record.get("action") == "research_extraction":
+            return self._finalize_research_extraction(record, verified, executor=executor,
+                                                       tool_label="local_agent_bridge_v1")
         if not hasattr(handler, "verify_bridge_submission"):
             apply_result = handler.apply(record, verified)
             if apply_result.touches_real_repo_files:
