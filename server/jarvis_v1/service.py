@@ -453,6 +453,44 @@ class JarvisService:
         self.capability_resolver = None
         self.multi_stage_executor = None
 
+    def read_research_extraction(self, task_id, *, principal):
+        """Authenticated read-only review projection; never dispatches or approves."""
+        from copy import deepcopy
+        from jarvis_v1.task_authorization import authorize_task_access
+        from jarvis_v1.principal_admission import AdmittedPrincipal, PROOF_SESSION
+        from core.research_extraction_handler import ResearchExtractionHandler
+        import hashlib
+        import json
+        if not isinstance(principal, AdmittedPrincipal) or principal.proof_kind != PROOF_SESSION:
+            raise PermissionError("authenticated session required")
+        principal.check()
+        if "research_extraction" not in principal.requested_kinds:
+            raise PermissionError("research extraction scope required")
+        scope = resolve_authenticated_scope(principal.subject_id)
+        if scope.tenant_id != principal.tenant_id or scope.owner != principal.subject:
+            raise PermissionError("session scope mismatch")
+        record = self.queue.get(task_id)
+        if not authorize_task_access(self.queue, record, scope).allowed:
+            raise PermissionError("task access denied")
+        if (record.get("action") != "research_extraction" or
+                record.get("approval_effect") != "ACCEPT_ONLY" or
+                record.get("state") not in {"WAITING_APPROVAL", "PROPOSAL_ACCEPTED"}):
+            raise ValueError("not a reviewable extraction")
+        self.queue._check_proposal_integrity(record)
+        params = record["action_params"]
+        digest = hashlib.sha256(json.dumps(params["source_lines"], ensure_ascii=False,
+            sort_keys=True, separators=(",", ":"), allow_nan=False).encode("utf-8")).hexdigest()
+        if digest != params.get("source_sha256") or params.get("execution_authorized") is not False:
+            raise ValueError("invalid extraction binding")
+        if not ResearchExtractionHandler().verify(record, json.dumps(params["extraction"])).passed:
+            raise ValueError("invalid extraction quotes")
+        principal.check()
+        if self.queue.get(task_id) != record:
+            raise ValueError("extraction changed during read")
+        return {"task_id": task_id, "review_state": record["state"],
+                "source_sha256": digest, "extraction": deepcopy(params["extraction"]),
+                "execution_authorized": False, "independent_review": "NOT_ATTESTED"}
+
     def set_dispatcher_status_provider(self, provider):
         """Attach a read-only runtime status projection without owning dispatcher logic."""
         self.dispatcher_status_provider = provider
