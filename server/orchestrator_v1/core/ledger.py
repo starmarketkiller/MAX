@@ -82,6 +82,25 @@ class EventLedger:
                 os.fsync(f.fileno())
         return event
 
+    def append_once(self, event_type, task_id, payload, actor="orchestrator_v1_core", *, dedupe_key, legacy_match=None):
+        """Append unless an equivalent event already exists. Returns (event, created).
+
+        Equivalent = same task and event type carrying the same payload.dedupe_key, or accepted by `legacy_match` (events
+        written before the key existed). The check and the append share one exclusive section across threads AND processes,
+        so concurrent callers (a retry, a reconciler in another process) leave exactly one event. Cost: one ledger read."""
+        from orchestrator_v1.core.identity_lock import IdentityLock
+        if not isinstance(dedupe_key, str) or not dedupe_key:
+            raise ValueError("dedupe_key required")
+        with self._lock:
+            with IdentityLock(self.path + ".once", timeout=10.0, label="ledger-append-once"):
+                for existing in self.read_all():
+                    if existing.get("task_id") != task_id or existing.get("event_type") != event_type:
+                        continue
+                    if ((existing.get("payload") or {}).get("dedupe_key") == dedupe_key
+                            or (legacy_match is not None and legacy_match(existing))):
+                        return existing, False
+                return self.append(event_type, task_id, {**payload, "dedupe_key": dedupe_key}, actor=actor), True
+
     def _inspect_tail_unlocked(self):
         """Inspect only the final record before append, avoiding O(ledger size)."""
         if not os.path.exists(self.path) or os.path.getsize(self.path) == 0:

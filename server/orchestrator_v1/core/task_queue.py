@@ -513,6 +513,43 @@ class TaskQueue:
                 proposal_decision={"action": action, "decided_at": _now_iso()})
             return updated, True
 
+    def decide_accept_only_bound(self, task_id, action, receipt):
+        """Atomically accept or reject an ACCEPT_ONLY proposal AND persist the review receipt that justifies it.
+
+        Same state machine as decide_accept_only, but the decision cannot exist without its receipt: both are written in one
+        queue transaction. A repeat with the same receipt is a no-op; a different receipt, or a decision recorded without
+        one, is refused (a recorded decision is never rewritten). The receipt must be bound to this proposal's seal.
+        Returns (record, changed). Execution is never authorized."""
+        from core.review_receipt import validate_receipt, proposal_fingerprint
+        if action not in {"APPROVE", "REJECT"}:
+            raise AssertionError(f"decisione proposta sconosciuta: {action}")
+        try:
+            validate_receipt(receipt)
+        except ValueError as exc:
+            raise AssertionError(f"invalid review receipt: {exc}") from exc
+        if receipt["verdict"] != action:
+            raise AssertionError("receipt verdict does not match the decision")
+        target = "PROPOSAL_ACCEPTED" if action == "APPROVE" else "PROPOSAL_REJECTED"
+        with self._write_transaction():
+            current = self.get(task_id)
+            if current.get("approval_effect") != "ACCEPT_ONLY":
+                raise AssertionError("decide_accept_only_bound richiede approval_effect=ACCEPT_ONLY")
+            self._check_proposal_integrity(current)
+            if receipt["task_id"] != task_id or receipt["proposal_fingerprint"] != proposal_fingerprint(current):
+                raise AssertionError("receipt not bound to this proposal")
+            if current["state"] == target:
+                stored = current.get("review_receipt")
+                if isinstance(stored, dict) and stored.get("receipt_digest") == receipt["receipt_digest"]:
+                    return current, False
+                raise AssertionError("decision already recorded with a different receipt")
+            if current["state"] != "WAITING_APPROVAL":
+                raise AssertionError(f"Transizione non permessa: {current['state']} -> {target} (task {task_id})")
+            updated = self.transition(
+                task_id, target, review_receipt=json.loads(json.dumps(receipt)),
+                proposal_decision={"action": action, "decided_at": _now_iso(),
+                                   "receipt_digest": receipt["receipt_digest"]})
+            return updated, True
+
     def record_delivery_once(self, task_id, delivery_key, *, metadata=None):
         """Persist an outbound-delivery key exactly once.
 

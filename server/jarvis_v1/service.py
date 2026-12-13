@@ -491,6 +491,21 @@ class JarvisService:
                 "source_sha256": digest, "extraction": deepcopy(params["extraction"]),
                 "execution_authorized": False, "independent_review": "NOT_ATTESTED"}
 
+    def build_research_review_package(self, task_id, *, principal, commit=None):
+        """Authenticated requester -> source-bound review package (read-only; never dispatches or approves)."""
+        from jarvis_v1 import research_review
+        return research_review.build_review_package(self, task_id, principal=principal, commit=commit)
+
+    def apply_research_review(self, task_id, receipt, *, reviewer=None):
+        """Record the decision a bound review receipt justifies. Never authorizes execution."""
+        from jarvis_v1 import research_review
+        return research_review.apply_review(self, task_id, receipt, reviewer=reviewer)
+
+    def reconcile_proposal_events(self, *, apply=True):
+        """Repair the window between a durable queue write and its ledger event (idempotent, append-only)."""
+        from core.decision_reconciler import reconcile
+        return reconcile(self.queue, self.ledger, apply=apply)
+
     def set_dispatcher_status_provider(self, provider):
         """Attach a read-only runtime status projection without owning dispatcher logic."""
         self.dispatcher_status_provider = provider
@@ -2668,13 +2683,16 @@ class JarvisService:
         except AssertionError as exc:
             return self._response(message, "ERROR", str(exc), task_id=task_id,
                                   status=record["state"])
-        if changed:
-            event = "APPROVAL_GRANTED" if action == "APPROVE" else "APPROVAL_REJECTED"
-            self.ledger.append(event, task_id, {
-                "message_id": message["message_id"],
-                "approval_effect": "ACCEPT_ONLY",
-                "resulting_state": updated["state"],
-            }, actor="jarvis_gateway")
+        # Repair on repeat: the queue decision is durable before the ledger event, so a repeat after an interrupted
+        # attempt must still leave exactly one event (append_once deduplicates across threads and processes).
+        from core.review_receipt import decision_event_key, legacy_decision_match
+        event = "APPROVAL_GRANTED" if action == "APPROVE" else "APPROVAL_REJECTED"
+        self.ledger.append_once(event, task_id, {
+            "message_id": message["message_id"],
+            "approval_effect": "ACCEPT_ONLY",
+            "resulting_state": updated["state"],
+        }, actor="jarvis_gateway", dedupe_key=decision_event_key(updated),
+            legacy_match=legacy_decision_match(task_id, updated["state"]))
         self.conversation_store.update(message["conversation_id"], last_task_id=task_id,
                                        last_action=action or None, user_id=str(message["user_id"]))
         return self._response(message, "APPROVAL", f"{task_id}: {updated['state']}",

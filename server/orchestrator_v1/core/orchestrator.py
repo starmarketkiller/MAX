@@ -503,9 +503,14 @@ class Orchestrator:
             escalation_needed=False)
         saved = self.queue.finalize_research_extraction(task_id, expected_record=record,
                     packet=packet, extraction=verified.parsed_output)
-        self.ledger.append("APPROVAL_REQUIRED", task_id, {
-            "approval_effect": "ACCEPT_ONLY", "source_sha256": saved["action_params"]["source_sha256"],
-            "execution_authorized": False})
+        from core.review_receipt import proposal_fingerprint, required_event_key, legacy_required_match
+        source_sha = saved["action_params"]["source_sha256"]
+        # Finalization is durable above; append_once keeps a repeated or reconciled attempt to exactly one event.
+        self.ledger.append_once("APPROVAL_REQUIRED", task_id, {
+            "approval_effect": "ACCEPT_ONLY", "source_sha256": source_sha,
+            "execution_authorized": False},
+            dedupe_key=required_event_key(task_id, proposal_fingerprint(saved)),
+            legacy_match=legacy_required_match(task_id, source_sha))
         return saved
 
     def accept_local_bridge_result(self, task_id, *, executor, response_text,
