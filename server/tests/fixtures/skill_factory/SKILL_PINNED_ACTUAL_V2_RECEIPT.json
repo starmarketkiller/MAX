@@ -1,0 +1,175 @@
+{
+  "passed": 12,
+  "total": 12,
+  "payload_bytes": 124013,
+  "cases": [
+    {
+      "case": "actual_v2",
+      "result": {
+        "status": "PASS",
+        "reason": "BYTE_INTEGRITY_ONLY",
+        "files": 7,
+        "verifier_sha256": "358fafc5565d8e6ec3c0e0ae9597d7b4409b2ea7a5aa451eae0774fc1512beb1",
+        "execution_authorized": false,
+        "import_authorized": false,
+        "independent_review": false,
+        "scientific_validation": false
+      },
+      "matched": true
+    },
+    {
+      "case": "repeat",
+      "result": {
+        "status": "PASS",
+        "reason": "BYTE_INTEGRITY_ONLY",
+        "files": 7,
+        "verifier_sha256": "358fafc5565d8e6ec3c0e0ae9597d7b4409b2ea7a5aa451eae0774fc1512beb1",
+        "execution_authorized": false,
+        "import_authorized": false,
+        "independent_review": false,
+        "scientific_validation": false
+      },
+      "matched": true
+    },
+    {
+      "case": "wrong_pin",
+      "result": {
+        "status": "FAIL",
+        "reason": "MANIFEST_DIGEST",
+        "files": 0,
+        "verifier_sha256": "358fafc5565d8e6ec3c0e0ae9597d7b4409b2ea7a5aa451eae0774fc1512beb1",
+        "execution_authorized": false,
+        "import_authorized": false,
+        "independent_review": false,
+        "scientific_validation": false
+      },
+      "matched": true
+    },
+    {
+      "case": "missing_source",
+      "result": {
+        "status": "FAIL",
+        "reason": "INVENTORY",
+        "files": 0,
+        "verifier_sha256": "358fafc5565d8e6ec3c0e0ae9597d7b4409b2ea7a5aa451eae0774fc1512beb1",
+        "execution_authorized": false,
+        "import_authorized": false,
+        "independent_review": false,
+        "scientific_validation": false
+      },
+      "matched": true
+    },
+    {
+      "case": "extra",
+      "result": {
+        "status": "FAIL",
+        "reason": "INVENTORY",
+        "files": 0,
+        "verifier_sha256": "358fafc5565d8e6ec3c0e0ae9597d7b4409b2ea7a5aa451eae0774fc1512beb1",
+        "execution_authorized": false,
+        "import_authorized": false,
+        "independent_review": false,
+        "scientific_validation": false
+      },
+      "matched": true
+    },
+    {
+      "case": "tamper_rl-intake-01.md",
+      "result": {
+        "status": "FAIL",
+        "reason": "PAYLOAD_DIGEST",
+        "files": 0,
+        "verifier_sha256": "358fafc5565d8e6ec3c0e0ae9597d7b4409b2ea7a5aa451eae0774fc1512beb1",
+        "execution_authorized": false,
+        "import_authorized": false,
+        "independent_review": false,
+        "scientific_validation": false
+      },
+      "matched": true
+    },
+    {
+      "case": "tamper_rl-intake-02.md",
+      "result": {
+        "status": "FAIL",
+        "reason": "PAYLOAD_DIGEST",
+        "files": 0,
+        "verifier_sha256": "358fafc5565d8e6ec3c0e0ae9597d7b4409b2ea7a5aa451eae0774fc1512beb1",
+        "execution_authorized": false,
+        "import_authorized": false,
+        "independent_review": false,
+        "scientific_validation": false
+      },
+      "matched": true
+    },
+    {
+      "case": "tamper_rl-intake-03.md",
+      "result": {
+        "status": "FAIL",
+        "reason": "PAYLOAD_DIGEST",
+        "files": 0,
+        "verifier_sha256": "358fafc5565d8e6ec3c0e0ae9597d7b4409b2ea7a5aa451eae0774fc1512beb1",
+        "execution_authorized": false,
+        "import_authorized": false,
+        "independent_review": false,
+        "scientific_validation": false
+      },
+      "matched": true
+    },
+    {
+      "case": "tamper_rl-intake-04.md",
+      "result": {
+        "status": "FAIL",
+        "reason": "PAYLOAD_DIGEST",
+        "files": 0,
+        "verifier_sha256": "358fafc5565d8e6ec3c0e0ae9597d7b4409b2ea7a5aa451eae0774fc1512beb1",
+        "execution_authorized": false,
+        "import_authorized": false,
+        "independent_review": false,
+        "scientific_validation": false
+      },
+      "matched": true
+    },
+    {
+      "case": "tamper_rl-intake-05.md",
+      "result": {
+        "status": "FAIL",
+        "reason": "PAYLOAD_DIGEST",
+        "files": 0,
+        "verifier_sha256": "358fafc5565d8e6ec3c0e0ae9597d7b4409b2ea7a5aa451eae0774fc1512beb1",
+        "execution_authorized": false,
+        "import_authorized": false,
+        "independent_review": false,
+        "scientific_validation": false
+      },
+      "matched": true
+    },
+    {
+      "case": "tamper_rl-intake-06.md",
+      "result": {
+        "status": "FAIL",
+        "reason": "PAYLOAD_DIGEST",
+        "files": 0,
+        "verifier_sha256": "358fafc5565d8e6ec3c0e0ae9597d7b4409b2ea7a5aa451eae0774fc1512beb1",
+        "execution_authorized": false,
+        "import_authorized": false,
+        "independent_review": false,
+        "scientific_validation": false
+      },
+      "matched": true
+    },
+    {
+      "case": "tamper_SOURCE_V1.31.md",
+      "result": {
+        "status": "FAIL",
+        "reason": "PAYLOAD_DIGEST",
+        "files": 0,
+        "verifier_sha256": "358fafc5565d8e6ec3c0e0ae9597d7b4409b2ea7a5aa451eae0774fc1512beb1",
+        "execution_authorized": false,
+        "import_authorized": false,
+        "independent_review": false,
+        "scientific_validation": false
+      },
+      "matched": true
+    }
+  ]
+}

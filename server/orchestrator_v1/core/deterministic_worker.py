@@ -484,6 +484,26 @@ ACTIONS["probe_executor_availability"] = probe_executor_availability
 ACTIONS["reconcile_queue_ledger"] = reconcile_queue_ledger
 
 
+def verify_skill_receipt(receipt_path, receipt_sha256, evidence_dir=None):
+    """Skill Factory receipt check. Structural evidence only: success stays False."""
+    r = _base_result()
+    server = os.path.join(ROOT, "server")
+    if server not in sys.path:
+        sys.path.insert(0, server)
+    from jarvis_v1 import skill_receipt_runtime as runtime
+    out = runtime.verify_receipt_file(receipt_path, receipt_sha256, evidence_dir=evidence_dir)
+    r["output"] = out
+    r["files_read"] = [receipt_path]
+    r["files_changed"] = [p for p, s in out.get("evidence_files", {}).items() if s == "CREATED"]
+    if out.get("status") == "RECEIPT_VERIFIED":
+        r["errors"].append("REVIEW_REQUIRED: offline evidence only")
+    else:
+        r["errors"].append("BLOCKED: " + str(out.get("reason")))
+    return r
+
+
+ACTIONS["verify_skill_receipt"] = verify_skill_receipt
+
 def execute(action, params):
     if action not in ACTIONS:
         r = _base_result()
