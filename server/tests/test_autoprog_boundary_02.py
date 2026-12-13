@@ -28,6 +28,8 @@ elif mode == "wrong":
     open("average.py", "wb").write(b"def average(xs):\n    return 0\n")
 elif mode == "binary":
     open("average.py", "wb").write(b"def average(xs):\n    return 1\x00\n")
+elif mode == "badutf":
+    open("average.py", "wb").write(b"def average(xs):\n    return '\xff\xfe'\n")
 elif mode == "create": open("notes.txt", "w").write("x")
 elif mode == "delete_plain": os.remove("helper.py")
 elif mode == "delete":
@@ -309,6 +311,16 @@ def test_green_application_with_failing_test_is_test_fail(env):
 
 def test_binary_patch_is_rejected(env):
     assert verdict(env, "binary")[1]["verdict"] == "PATCH_REJECTED"
+
+
+def test_non_utf8_patch_is_rejected(env):
+    rep, res = verdict(env, "badutf")
+    assert res["verdict"] == "PATCH_REJECTED" and "utf-8" in res["reason"]
+
+
+def test_a_modified_readonly_file_is_never_listed_as_applied(env):
+    rep = run(env, "edit_ro")
+    assert rep["applied"] == [] and "MODIFIED_READONLY:readonly.txt" in rep["violations"]
 
 
 def test_violation_beats_everything(env):
