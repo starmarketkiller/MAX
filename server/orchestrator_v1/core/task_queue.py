@@ -2,9 +2,10 @@
 """NEXUS Orchestrator V1 Core - Task Queue (Fase 2 del task).
 
 Persistenza: JSON locale (runtime_state/task_queue_v1.json) - un dict
-task_id -> record. V1 e' deliberatamente single-process: un RLock protegge
-i thread web/dispatcher e i salvataggi usano replace atomico. Il multi-process
-richiede una queue transazionale condivisa e resta fuori scope.
+task_id -> record. Le mutazioni pubbliche cooperanti sono serializzate per percorso locale
+con IdentityLock e un RLock rientrante; i salvataggi usano replace atomico.
+Non garantisce l'esecuzione exactly-once, il recupero multi-dispatcher,
+ne' scrittori esterni che aggirano il contratto.
 
 Ogni record incapsula un TASK_MANIFEST_V1 (contracts/task-manifest.schema.json,
 validato) + stato di esecuzione (non parte dello schema del manifest, che
@@ -15,6 +16,7 @@ import hashlib
 import os
 import sys
 import threading
+from contextlib import contextmanager
 import uuid
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -106,7 +108,7 @@ class _Coordinator:
     lock di processo (`IdentityLock`, lock del sistema operativo + identita' del possessore: nessun recupero per sola anzianita', vitalita'
     ignota = non acquisibile). Chi non lo tiene NON recupera: il recupero e' DISABILITATO (fail-closed), mai «provato lo stesso».
     LIMITE DICHIARATO: garantisce l'esclusivita' del RECUPERO, non la sicurezza di piu' scrittori concorrenti sul file JSON (il RLock locale
-    protegge solo i thread di questo processo; la coda multi-processo transazionale resta fuori scope)."""
+    protegge solo i thread di questo processo; le mutazioni pubbliche usano separatamente IdentityLock)."""
 
     def __init__(self, queue_path):
         self.path = str(queue_path) + ".coordinator"
@@ -152,11 +154,29 @@ class TaskQueue:
     last_recovery = None                     # esito dell'ultimo tentativo di recupero (decisione D)
 
     def __init__(self, path=None):
-        self.path = path or os.path.join(RUNTIME_STATE_DIR, "task_queue_v1.json")
+        self.path = os.path.normcase(os.path.realpath(path or os.path.join(RUNTIME_STATE_DIR, "task_queue_v1.json")))
         self._lock = threading.RLock()
+        self._write_depth = 0
         os.makedirs(os.path.dirname(self.path), exist_ok=True)
         if not os.path.exists(self.path):
-            self._save({})
+            with self._write_transaction():
+                if not os.path.exists(self.path):
+                    self._save({})
+
+    @contextmanager
+    def _write_transaction(self):
+        """One local-file transaction for cooperating writers; nested calls reuse it."""
+        from orchestrator_v1.core.identity_lock import IdentityLock
+        with self._lock:
+            if self._write_depth:
+                yield
+                return
+            with IdentityLock(self.path + ".writer", timeout=10.0, label="task-queue-writer"):
+                self._write_depth = 1
+                try:
+                    yield
+                finally:
+                    self._write_depth = 0
 
     def _load(self):
         with open(self.path, encoding="utf-8") as f:
@@ -187,7 +207,7 @@ class TaskQueue:
         if errors:
             raise AssertionError(f"TASK_MANIFEST_V1 non valido: {errors}")
         task_id = manifest["task_id"]
-        with self._lock:
+        with self._write_transaction():
             data = self._load()
             if task_id in data:
                 raise AssertionError(f"task_id gia' esistente: {task_id}")
@@ -225,7 +245,7 @@ class TaskQueue:
             "action_params": action_params or {},
             "objective": manifest.get("objective"),
         }, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")).hexdigest()
-        with self._lock:
+        with self._write_transaction():
             data = self._load()
             for record in data.values():
                 marker = record.get("idempotency") or {}
@@ -310,7 +330,7 @@ class TaskQueue:
         if result_packet["files_changed"]:
             raise AssertionError("ACCEPT_ONLY cannot attest file changes")
         request_fingerprint = self._proposal_fingerprint(manifest, result_packet, action_params)
-        with self._lock:
+        with self._write_transaction():
             data = self._load()
             for record in data.values():
                 marker = record.get("idempotency") or {}
@@ -372,7 +392,7 @@ class TaskQueue:
         return [t for t in self.list_all() if t["state"] == state]
 
     def transition(self, task_id, new_state, **updates):
-        with self._lock:
+        with self._write_transaction():
             data = self._load()
             record = data[task_id]
             self._protect_proposal_fields(record, updates)
@@ -422,7 +442,7 @@ class TaskQueue:
 
     def annotate(self, task_id, **updates):
         """Atomically attach diagnostics without pretending a state transition."""
-        with self._lock:
+        with self._write_transaction():
             data = self._load()
             record = data[task_id]
             self._protect_proposal_fields(record, updates)
@@ -445,7 +465,7 @@ class TaskQueue:
         if action not in {"APPROVE", "REJECT"}:
             raise AssertionError(f"decisione proposta sconosciuta: {action}")
         target = "PROPOSAL_ACCEPTED" if action == "APPROVE" else "PROPOSAL_REJECTED"
-        with self._lock:
+        with self._write_transaction():
             current = self.get(task_id)
             if current.get("approval_effect") != "ACCEPT_ONLY":
                 raise AssertionError("decide_accept_only richiede approval_effect=ACCEPT_ONLY")
@@ -468,7 +488,7 @@ class TaskQueue:
         transition into repeated user notifications.  This records delivery
         intent, not a secret or provider payload.
         """
-        with self._lock:
+        with self._write_transaction():
             data = self._load()
             record = data[task_id]
             deliveries = dict(record.get("notification_deliveries") or {})
@@ -491,7 +511,7 @@ class TaskQueue:
         (submit() controlla le dependencies una sola volta, al momento
         della sottomissione - senza questa promozione esplicita il task
         resterebbe bloccato per sempre)."""
-        with self._lock:
+        with self._write_transaction():
             data = self._load()
             record = data[task_id]
             if record["state"] != "WAITING_DEPENDENCY":
@@ -521,7 +541,7 @@ class TaskQueue:
 
     def claim_next(self, owner_id, lease_seconds=900):
         """Atomically claim one runnable task without bypassing the Router."""
-        with self._lock:
+        with self._write_transaction():
             data = self._load()
             now = datetime.now(timezone.utc)
             priority_rank = {"URGENT": 0, "HIGH": 1, "NORMAL": 2, "LOW": 3}
@@ -587,7 +607,7 @@ class TaskQueue:
             return record
 
     def release_claim(self, task_id, token, *, retry_after_seconds=None, error=None):
-        with self._lock:
+        with self._write_transaction():
             data = self._load()
             record = data[task_id]
             claim = record.get("dispatch_claim")
@@ -615,7 +635,7 @@ class TaskQueue:
             self.last_recovery = {"enabled": False, "reason": coordinator.reason, "recovered": 0}
             return []
         self.last_recovery = {"enabled": True, "reason": None}
-        with self._lock:
+        with self._write_transaction():
             data = self._load()
             recovered = []
             for record in data.values():
