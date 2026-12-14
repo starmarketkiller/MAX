@@ -19,7 +19,9 @@ AVG_OK = b"def average(xs):\n    return sum(xs) / len(xs)\n"
 AGENT = ("import os,sys\nmode=sys.argv[1]\n"
          "if mode=='edit':\n    d=open('average.py','rb').read().replace(b' - 1',b'');open('average.py','wb').write(d)\n"
          "elif mode=='escape':\n    open(sys.argv[2],'w').write('escaped')\n"
-         "elif mode=='create':\n    open('notes.txt','w').write('x')\n")
+         "elif mode=='create':\n    open('notes.txt','w').write('x')\n"
+         "elif mode=='sleep':\n    import time;time.sleep(60)\n"
+         "elif mode=='memhog':\n    b=bytearray(600*1024*1024);print('allocated')\n")
 T_OK = ["python", "-I", "-B", "-c", "import sys;sys.path.insert(0,'.');import average;assert average.average([2,4])==3"]
 
 
@@ -130,6 +132,17 @@ def test_out_of_perimeter_write_is_prevented_not_just_detected(box, tmp_path):
     assert rep["violations"] == [] and rep["applied"] == []             # so there is nothing left to detect
     res = gate.judge(box["ws"], rep, python=sys.executable)
     assert res["verdict"] == "APPLICATION_FAIL"
+
+
+def test_time_limit_ends_the_container_run(box):
+    rep = agent(box, "sleep", timeout_s=2)
+    assert rep["timed_out"] is True and rep["seconds"] < 10
+    assert gate.judge(box["ws"], rep, python=sys.executable)["verdict"] == "TIMEOUT"
+
+
+def test_memory_limit_stops_a_hog_in_the_container(box):
+    rep = agent(box, "memhog", memory_mb=150)
+    assert "allocated" not in rep["stdout"] and rep["exit_code"] != 0
 
 
 def test_unauthorized_new_file_inside_the_workspace_is_still_detected(box):
