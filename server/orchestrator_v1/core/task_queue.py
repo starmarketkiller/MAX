@@ -152,6 +152,8 @@ def coordinator_for(queue_path):
 
 class TaskQueue:
     last_recovery = None                     # esito dell'ultimo tentativo di recupero (decisione D)
+    DECISION_MODES = ("LEGACY_UNBOUND", "RECEIPT_BOUND")
+    decision_mode = "LEGACY_UNBOUND"          # stamped on each NEW ACCEPT_ONLY proposal; RECEIPT_BOUND makes the bound receipt mandatory
 
     def __init__(self, path=None):
         self.path = os.path.normcase(os.path.realpath(path or os.path.join(RUNTIME_STATE_DIR, "task_queue_v1.json")))
@@ -302,11 +304,53 @@ class TaskQueue:
         if actual != marker.get("request_fingerprint"):
             raise AssertionError("stored proposal fingerprint mismatch")
 
+    def _stamp_mode(self):
+        if self.decision_mode not in self.DECISION_MODES:
+            raise AssertionError("unknown decision mode")
+        return self.decision_mode
+
     @staticmethod
-    def _protect_proposal_fields(record, updates):
+    def _check_decision(record, target, updates):
+        """Every path into PROPOSAL_ACCEPTED/REJECTED passes here (transition is the only writer of that state).
+
+        A receipt that is present is always validated and bound to this seal, and its reviewer may not be the creator.
+        In RECEIPT_BOUND mode a receipt is mandatory and a SYNTHETIC one can never approve. LEGACY_UNBOUND without a
+        receipt stays possible but is never presented as a bound decision."""
+        from core.review_receipt import validate_receipt, proposal_fingerprint
+        mode = record.get("decision_mode") or "LEGACY_UNBOUND"
+        if mode not in TaskQueue.DECISION_MODES:
+            raise AssertionError("unknown decision mode")
+        receipt, decision = updates.get("review_receipt"), updates.get("proposal_decision")
+        if receipt is None:
+            if mode == "RECEIPT_BOUND":
+                raise AssertionError("RECEIPT_BOUND proposal: a bound receipt is required")
+            if isinstance(decision, dict) and decision.get("receipt_digest"):
+                raise AssertionError("decision claims a receipt that is not attached")
+            return
+        try:
+            validate_receipt(receipt)
+        except ValueError as exc:
+            raise AssertionError(f"invalid review receipt: {exc}") from exc
+        action = "APPROVE" if target == "PROPOSAL_ACCEPTED" else "REJECT"
+        if (receipt["verdict"] != action or not isinstance(decision, dict) or decision.get("action") != action
+                or decision.get("receipt_digest") != receipt["receipt_digest"]):
+            raise AssertionError("receipt does not justify this decision")
+        if receipt["task_id"] != record["task_id"] or receipt["proposal_fingerprint"] != proposal_fingerprint(record):
+            raise AssertionError("receipt not bound to this proposal")
+        created_by = str((record.get("manifest") or {}).get("created_by") or "")
+        if created_by and created_by.split(":")[-1] == receipt["reviewer"]["subject_id"]:
+            raise AssertionError("self approval refused")
+        if mode == "RECEIPT_BOUND" and action == "APPROVE" and receipt["review_kind"] != "PRINCIPAL":
+            raise AssertionError("a synthetic review cannot approve a RECEIPT_BOUND proposal")
+
+    @staticmethod
+    def _protect_proposal_fields(record, updates, deciding=False):
         if record.get("approval_effect") == "ACCEPT_ONLY":
             protected = {"manifest", "result_packet", "action_params", "idempotency",
-                         "approval_effect", "task_id", "state", "action", "dispatch_claim", "proposal_seal"}
+                         "approval_effect", "task_id", "state", "action", "dispatch_claim", "proposal_seal",
+                         "decision_mode"}
+            if not deciding:                       # decision and receipt are written only by the decision itself, once
+                protected |= {"review_receipt", "proposal_decision"}
             if protected.intersection(updates):
                 raise AssertionError("ACCEPT_ONLY proposal fields are immutable")
 
@@ -366,7 +410,7 @@ class TaskQueue:
                 "action": None, "action_params": action_params or {},
                 "executor": None, "retry_count": 0, "created_at": now,
                 "updated_at": now, "started_at": None, "completed_at": None,
-                "result_packet": result_packet, "approval_effect": "ACCEPT_ONLY",
+                "result_packet": result_packet, "approval_effect": "ACCEPT_ONLY", "decision_mode": self._stamp_mode(),
                 "provenance": {"source": "orchestrator_v1_core", "created_by": manifest.get("created_by")},
                 "escalation": None, "dispatch_claim": None, "dispatch_attempts": 0,
                 "dispatch_next_attempt_at": None, "dispatch_last_error": None,
@@ -395,10 +439,12 @@ class TaskQueue:
         with self._write_transaction():
             data = self._load()
             record = data[task_id]
-            self._protect_proposal_fields(record, updates)
+            deciding = new_state in {"PROPOSAL_ACCEPTED", "PROPOSAL_REJECTED"}
+            self._protect_proposal_fields(record, updates, deciding=deciding)
             current = record["state"]
-            if new_state in {"PROPOSAL_ACCEPTED", "PROPOSAL_REJECTED"}:
+            if deciding:
                 self._check_proposal_integrity(record)
+                self._check_decision(record, new_state, updates)
             if new_state not in ALLOWED_TRANSITIONS.get(current, set()):
                 raise AssertionError(f"Transizione non permessa: {current} -> {new_state} "
                                     f"(task {task_id})")
@@ -428,6 +474,7 @@ class TaskQueue:
                     "request_fingerprint": self._proposal_fingerprint(
                         record["manifest"], packet, record.get("action_params")),
                 }
+                record["decision_mode"] = self._stamp_mode()
             record["state"] = new_state
             record["updated_at"] = _now_iso()
             if new_state == "RUNNING" and record["started_at"] is None:
@@ -468,6 +515,7 @@ class TaskQueue:
                           evidence_scope="EXACT_QUOTE_ONLY", execution_authorized=False)
             record.update(state="WAITING_APPROVAL", updated_at=_now_iso(),
                           approval_effect="ACCEPT_ONLY", result_packet=packet, action_params=params,
+                          decision_mode=self._stamp_mode(),
                           proposal_seal={"fingerprint_version": "ACCEPT_ONLY_V2",
                             "request_fingerprint": self._proposal_fingerprint(manifest, packet, params)})
             self._save(data)
@@ -503,6 +551,8 @@ class TaskQueue:
             if current.get("approval_effect") != "ACCEPT_ONLY":
                 raise AssertionError("decide_accept_only richiede approval_effect=ACCEPT_ONLY")
             self._check_proposal_integrity(current)
+            if (current.get("decision_mode") or "LEGACY_UNBOUND") == "RECEIPT_BOUND":
+                raise AssertionError("RECEIPT_BOUND proposal: use decide_accept_only_bound")
             if current["state"] == target:
                 return current, False
             if current["state"] != "WAITING_APPROVAL":
@@ -510,7 +560,7 @@ class TaskQueue:
                     f"Transizione non permessa: {current['state']} -> {target} (task {task_id})")
             updated = self.transition(
                 task_id, target,
-                proposal_decision={"action": action, "decided_at": _now_iso()})
+                proposal_decision={"action": action, "decided_at": _now_iso(), "decision_basis": "LEGACY_UNBOUND"})
             return updated, True
 
     def decide_accept_only_bound(self, task_id, action, receipt):
@@ -547,7 +597,8 @@ class TaskQueue:
             updated = self.transition(
                 task_id, target, review_receipt=json.loads(json.dumps(receipt)),
                 proposal_decision={"action": action, "decided_at": _now_iso(),
-                                   "receipt_digest": receipt["receipt_digest"]})
+                                   "receipt_digest": receipt["receipt_digest"], "review_kind": receipt["review_kind"],
+                                   "independence": receipt["independence"]})
             return updated, True
 
     def record_delivery_once(self, task_id, delivery_key, *, metadata=None):

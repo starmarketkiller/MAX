@@ -161,6 +161,20 @@ def test_authorized_edit_passes_with_tests_run_inside_the_container(box):
     Path(box["ws"]["root"], "average.py").write_bytes(AVG_BAD)           # restore for the other tests (still writable)
 
 
+def test_judge_really_hands_the_tests_to_the_container_runner(box):
+    calls = []
+    inner = sb.test_runner(box)
+
+    def spy(workspace, argv):
+        calls.append(list(argv))
+        return inner(workspace, argv)
+
+    rep = agent(box, "edit")
+    res = gate.judge(box["ws"], rep, python=sys.executable, tests=[T_OK], runner=spy)
+    assert res["verdict"] == "PASS" and len(calls) == 1 and calls[0] == T_OK       # the runner, not the same-user boundary, ran it
+    Path(box["ws"]["root"], "average.py").write_bytes(AVG_BAD)
+
+
 def test_a_failing_test_inside_the_container_is_test_fail(box):
     rep = agent(box, "edit")
     bad = ["python", "-I", "-B", "-c", "import sys;sys.exit(3)"]
