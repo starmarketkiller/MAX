@@ -227,6 +227,19 @@ def test_a_receipt_with_a_valid_digest_but_another_fingerprint_is_refused_by_the
     assert snapshot(svc, task) == before
 
 
+def test_a_receipt_bound_to_another_fingerprint_is_refused_by_the_generic_transition_too(legacy):
+    from core.review_receipt import receipt_digest
+    svc, task = legacy
+    receipt, _ = approve_by(svc, task)
+    other = dict(receipt, proposal_fingerprint="b" * 64)
+    other["receipt_digest"] = receipt_digest(other)
+    before = snapshot(svc, task)
+    with pytest.raises(AssertionError, match="not bound"):
+        svc.queue.transition(task, "PROPOSAL_ACCEPTED", review_receipt=other,
+                             proposal_decision={"action": "APPROVE", "receipt_digest": other["receipt_digest"]})
+    assert snapshot(svc, task) == before
+
+
 def test_a_receipt_cannot_justify_the_opposite_decision_through_the_generic_transition(legacy):
     svc, task = legacy
     receipt, _ = approve_by(svc, task)                              # APPROVE receipt
