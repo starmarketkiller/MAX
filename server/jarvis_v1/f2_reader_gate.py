@@ -35,6 +35,30 @@ def next_activity(delivery_state: str) -> str:
     return "hold"
 
 
+def classify_link(delivery_state: str, *, transport: str) -> dict:
+    """Name the F2 link. A local seal is preparation. A fixture stays synthetic.
+
+    No caller on this path has a native transport, so real_transport stays
+    false even when transport is the word native.
+    """
+    if transport == "synthetic":
+        kind = "SYNTHETIC_FIXTURE"
+        reason = "synthetic fixture; not an operational channel"
+    elif transport == "native":
+        kind = "PREPARATION"
+        reason = "native transport is not wired; nothing was sent"
+    else:
+        kind = "PREPARATION"
+        reason = "local reader seal; power-loss and cross-boot F2 stay open"
+    return {
+        "kind": kind,
+        "real_transport": False,
+        "f2_closed": False,
+        "delivery_state": delivery_state,
+        "reason": reason,
+    }
+
+
 def _replace(path: Path, payload: bytes) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.NamedTemporaryFile(dir=path.parent, prefix=".f2-replace-", delete=False) as stream:

@@ -54,6 +54,8 @@ class DurableQueueDispatcher:
     def start(self):
         if self.running:
             return False
+        from .startup_reconcile import observe
+        self.reconciliation = observe(self.queue, self.ledger, "startup")
         self._stop.clear()
         orphaned = self.queue.recover_orphaned_running(self.owner_id)
         for task_id in orphaned:

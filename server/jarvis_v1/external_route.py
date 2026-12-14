@@ -104,6 +104,27 @@ def packet(*, mission_id: str, attempt_id: str, objective: str, role: str,
     }
 
 
+def vegeta_transport(attempt_id: str, *, fixture: bool = False) -> dict:
+    """Classify the VEGETA link. The manual packet is preparation, not a send."""
+    prepared = vegeta_packet(attempt_id)
+    if fixture:
+        return {
+            "kind": "SYNTHETIC_FIXTURE",
+            "sent": False,
+            "native_transport": False,
+            "channel": prepared["channel"],
+            "packet": prepared,
+        }
+    return {
+        "kind": "PREPARATION",
+        "sent": False,
+        "native_transport": False,
+        "channel": prepared["channel"],
+        "invocation": "manual-handoff",
+        "packet": prepared,
+    }
+
+
 def vegeta_packet(attempt_id: str) -> dict:
     """Optional supervisor. The workflow does not wait for a reply."""
     return packet(

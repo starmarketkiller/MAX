@@ -461,6 +461,8 @@ class Orchestrator:
         below must hold or this fails closed with no state change at all -
         same discipline as every other guard in this module (AssertionError,
         no silent partial effect)."""
+        from .startup_reconcile import observe
+        self.last_reconciliation = observe(self.queue, self.ledger, "resume")
         record = self.queue.get(task_id)
         if record["state"] != "BLOCKED":
             raise AssertionError(f"resume requires BLOCKED, got {record['state']}")
