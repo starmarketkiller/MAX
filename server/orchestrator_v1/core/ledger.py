@@ -48,6 +48,8 @@ class EventLedger:
     Every other malformed record is corruption and is reported explicitly.
     """
 
+    append_lock_timeout = 10.0           # one cross-process section for EVERY writer; TimeoutError (fail closed) beyond it
+
     def __init__(self, path=None):
         self.path = path or os.path.join(RUNTIME_STATE_DIR, "event_ledger_v1.jsonl")
         self._lock = threading.RLock()
@@ -65,7 +67,10 @@ class EventLedger:
         errors = validate(event, NEXUS_EVENT_SCHEMA)
         if errors:
             raise AssertionError(f"Evento non valido contro NEXUS_EVENT_V1: {errors}")
-        with self._lock:
+        from orchestrator_v1.core.identity_lock import IdentityLock
+        # Tail inspection, fragment repair and the append are ONE critical section across threads AND processes: without it two
+        # processes seeing the same crash fragment truncate each other's fresh event away. Lock order is always .once -> .append.
+        with self._lock, IdentityLock(self.path + ".append", timeout=self.append_lock_timeout, label="ledger-append"):
             incomplete_offset, needs_separator = self._inspect_tail_unlocked()
             if incomplete_offset is not None:
                 with open(self.path, "r+b") as f:
