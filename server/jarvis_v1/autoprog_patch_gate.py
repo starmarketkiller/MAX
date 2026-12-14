@@ -19,7 +19,8 @@ def _canonical(obj):
     return json.dumps(obj, sort_keys=True, separators=(",", ":"), ensure_ascii=True).encode("ascii")
 
 
-def judge(workspace, report, *, python, expect_sha256=None, expect_unchanged=False, tests=(), test_timeout_s=60):
+def judge(workspace, report, *, python, expect_sha256=None, expect_unchanged=False, tests=(), test_timeout_s=60, runner=None):
+    """runner(workspace, argv) -> report lets the tests run under another boundary (A03: AppContainer). Default: same-user Job Object."""
     """Return a deterministic result. The first failing check decides; later checks are not run."""
     root = workspace["root"]
     result = {"verdict": None, "reason": None, "applied": list(report["applied"]), "tests": [],
@@ -53,7 +54,7 @@ def judge(workspace, report, *, python, expect_sha256=None, expect_unchanged=Fal
         return done("APPLICATION_FAIL", "applied content differs from the expected hash")
     after_ws = rebaseline(workspace)
     for argv in tests:
-        rep = run_confined(after_ws, argv, timeout_s=test_timeout_s)
+        rep = runner(after_ws, argv) if runner else run_confined(after_ws, argv, timeout_s=test_timeout_s)
         result["tests"].append({"argv": [str(a) for a in argv][1:], "exit_code": rep["exit_code"],
                                 "violations": rep["violations"], "timed_out": rep["timed_out"]})
         if rep["violations"] or rep["timed_out"] or rep["exit_code"] != 0:
