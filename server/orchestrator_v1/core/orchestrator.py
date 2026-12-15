@@ -390,7 +390,7 @@ class Orchestrator:
             self.ledger.append("TOOL_USED", task_id, {"tool": tool_name,
                               "model": call["model"], "wall_seconds": call.get("wall_seconds")})
         tool_label = call.get("tool_label") or ("ollama:" + str(call.get("model") or "local"))
-        if not call["success"] and resource_lease.is_denial(call.get("error")):
+        if not call["success"] and (resource_lease.is_denial(call.get("error")) or ollama_worker.is_admission_denial(call.get("error"))):
             return self._defer_for_resource(task_id, call["error"])
 
         if not call["success"]:

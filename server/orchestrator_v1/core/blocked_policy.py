@@ -64,11 +64,12 @@ class NonBlockingPolicy:
                 value = (data.get(task) or {}).get("state") == state
             elif need == RESOURCE_MODEL_LOAD:
                 # Canonical lease, not a caller probe: the same answer the model call itself will get. Fail closed on anything but True.
+                # WF-04: the lease AND the model admission (resident state + RAM) that the call itself applies.
                 try:
-                    from . import resource_lease
+                    from core import ollama_worker          # the module the orchestrator itself calls through
                 except ImportError:
-                    import resource_lease
-                value = resource_lease.model_load_allowed()[0] is True
+                    from . import ollama_worker
+                value = ollama_worker.model_admission(ollama_worker.DEFAULT_MODEL)[0] is True
             elif self.probe is not None:
                 value = self.probe(need) is True
         except Exception:

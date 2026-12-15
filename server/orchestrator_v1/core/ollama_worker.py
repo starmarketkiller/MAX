@@ -16,6 +16,7 @@ parametro a caso):
 - nessun fallback cloud automatico (se Ollama non risponde, il chiamante
   riceve un errore esplicito, mai un tentativo silenzioso su un provider
   premium)."""
+import ctypes
 import json
 import os
 import time
@@ -38,14 +39,95 @@ KNOWN_MODELS = ["qwen2.5:3b-instruct", "qwen2.5:7b-instruct", "qwen3:4b", "minis
                "gemma3:4b"]
 
 
+# --- Resource admission (WF-04 / Mission 4) -------------------------------------------------------
+# One choke point for every caller of call_local_model. The canonical lease (resource_lease) stays the
+# only governor; this adds what it never checked: who is resident, and whether the RAM is there.
+AUTHORIZED_RESIDENTS_ENV = "NEXUS_AUTHORIZED_RESIDENT_MODELS"   # comma list, set by the party that loaded them
+# Measured admission gate of the original cognitive window (jarvis_v1.cognitive_window.NEED_GB). No generic
+# fallback: a model without a recorded requirement is refused, never admitted on a guess.
+MODEL_NEED_GB = {"ministral-3:3b": 6.95}
+_LOADED_BY_US = set()    # models this process loaded: the only ones it may ever unload
+
+
+def free_ram_gb():
+    try:
+        class Status(ctypes.Structure):
+            _fields_ = [("dwLength", ctypes.c_ulong), ("dwMemoryLoad", ctypes.c_ulong),
+                        ("ullTotalPhys", ctypes.c_ulonglong), ("ullAvailPhys", ctypes.c_ulonglong),
+                        ("ullTotalPageFile", ctypes.c_ulonglong), ("ullAvailPageFile", ctypes.c_ulonglong),
+                        ("ullTotalVirtual", ctypes.c_ulonglong), ("ullAvailVirtual", ctypes.c_ulonglong),
+                        ("ullAvailExtendedVirtual", ctypes.c_ulonglong)]
+        status = Status()
+        status.dwLength = ctypes.sizeof(Status)
+        if not ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(status)):
+            return None
+        return round(status.ullAvailPhys / (1024 ** 3), 3)
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def resident_models(timeout=3):
+    """(names, error) from /api/ps. A failure is not an empty list."""
+    try:
+        response = requests.get(f"{OLLAMA_BASE}/api/ps", timeout=timeout)
+        if response.status_code != 200:
+            return None, f"OLLAMA_PS_HTTP_{response.status_code}"
+        rows = response.json().get("models")
+    except Exception as exc:  # noqa: BLE001
+        return None, f"OLLAMA_PS_UNAVAILABLE: {type(exc).__name__}"
+    if not isinstance(rows, list):
+        return None, "OLLAMA_PS_NOT_A_LIST"
+    return [r["name"] for r in rows if isinstance(r, dict) and isinstance(r.get("name"), str)], None
+
+
+def authorized_residents():
+    named = {n.strip() for n in os.environ.get(AUTHORIZED_RESIDENTS_ENV, "").split(",") if n.strip()}
+    return set(_LOADED_BY_US) | named
+
+
+def model_admission(model, *, residents=None, free_gb=None):
+    """(allowed, reason). Lease first, then resident state, then RAM. Never unloads, never waits.
+
+    The model already resident is admitted without RAM (nothing to load). A resident that is not ours and
+    not named as authorized is EXTERNAL: it is never unloaded, it is only reported when it is the reason
+    the RAM is short. Every uncertainty is a denial with a distinct reason."""
+    allowed, reason = resource_lease.model_load_allowed()
+    if not allowed:
+        return False, reason
+    if residents is None:
+        residents, error = resident_models()
+        if error:
+            return False, "RESOURCE_STATE_UNREADABLE_" + error
+    if model in residents:
+        return True, "RESIDENT_TARGET"
+    need = MODEL_NEED_GB.get(model)
+    if need is None:
+        return False, f"RESOURCE_RAM_REQUIREMENT_UNKNOWN_{model}"
+    free = free_ram_gb() if free_gb is None else free_gb
+    if free is None:
+        return False, "RESOURCE_RAM_UNMEASURABLE"
+    if free < need:
+        external = sorted(set(residents) - authorized_residents())
+        own = sorted(set(residents) & authorized_residents())
+        who = (f"_EXTERNAL_RESIDENT_{','.join(external)}" if external else "") + \
+              (f"_OWN_RESIDENT_{','.join(own)}" if own else "")
+        return False, f"RESOURCE_RAM_INSUFFICIENT_{free}GB_NEED_{need}GB{who}"
+    return True, "ADMITTED"
+
+
+def is_admission_denial(reason):
+    return str(reason or "").startswith(("RESOURCE_RAM_", "RESOURCE_STATE_UNREADABLE_"))
+
+
 def _unload_other_models(keep_model):
-    for m in KNOWN_MODELS:
+    """Unload only models THIS process loaded. A model loaded by another agent is never touched."""
+    for m in sorted(_LOADED_BY_US):
         if m == keep_model:
             continue
         try:
-            requests.post(f"{OLLAMA_BASE}/api/generate", json={"model": m, "keep_alive": 0},
-                         timeout=15)
-        except Exception:  # noqa: BLE001 - best-effort, il modello potrebbe non essere caricato
+            requests.post(f"{OLLAMA_BASE}/api/generate", json={"model": m, "keep_alive": 0}, timeout=15)
+            _LOADED_BY_US.discard(m)
+        except Exception:  # noqa: BLE001 - best-effort
             pass
 
 
@@ -56,6 +138,8 @@ def release_model(model):
     """Scarico controllato di UN modello (keep_alive 0). Best-effort, esito esplicito."""
     try:
         r = requests.post(f"{OLLAMA_BASE}/api/generate", json={"model": model, "keep_alive": 0}, timeout=15)
+        if r.status_code < 400:
+            _LOADED_BY_US.discard(model)
         return {"released": r.status_code < 400, "model": model}
     except Exception as exc:  # noqa: BLE001
         return {"released": False, "model": model, "error": type(exc).__name__}
@@ -109,9 +193,9 @@ def call_local_model(prompt, model=DEFAULT_MODEL, num_ctx=8192, timeout=180, jso
     A model that is not already installed returns MODEL_NOT_INSTALLED before
     /api/generate. Nothing in this function downloads or substitutes a model.
     """
-    allowed, lease_reason = resource_lease.model_load_allowed()
+    allowed, lease_reason = model_admission(model)
     if not allowed:
-        # Missione pesante in corso: nessuna chiamata a Ollama, quindi nessun (ri)caricamento del modello.
+        # Lease held, RAM short, requirement unknown or state unreadable: no call to Ollama, so no (re)load.
         return {"success": False, "response_text": None, "error": lease_reason,
                "wall_seconds": 0, "model": model}
     names, listing_error = list_installed_models(timeout=min(5, max(1, int(timeout or 1))))
@@ -154,6 +238,7 @@ def call_local_model(prompt, model=DEFAULT_MODEL, num_ctx=8192, timeout=180, jso
         return {"success": False, "response_text": None,
                "error": data.get("error") or f"HTTP_{resp.status_code}",
                "wall_seconds": round(wall, 2), "model": model}
+    _LOADED_BY_US.add(model)
     eval_count = data.get("eval_count")
     eval_duration_ns = data.get("eval_duration")
     tps = (eval_count / (eval_duration_ns / 1e9)) if eval_count and eval_duration_ns else None
