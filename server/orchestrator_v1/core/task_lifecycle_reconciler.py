@@ -41,10 +41,31 @@ def _any(_event):
     return True        # any original event of this type for this task already says "it happened": never add a second one
 
 
-def reconcile_lifecycle(queue, ledger, *, apply=True):
-    """Return a report. With apply=False nothing is written (dry run)."""
+def _age_seconds(record, now):
+    """Seconds since the task was created, or None when the timestamp is absent or unreadable (never guessed)."""
+    from datetime import datetime, timezone
+    raw = record.get("created_at")
+    if not isinstance(raw, str):
+        return None
+    try:
+        stamp = datetime.fromisoformat(raw.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    if stamp.tzinfo is None:
+        stamp = stamp.replace(tzinfo=timezone.utc)
+    return (now - stamp).total_seconds()
+
+
+def reconcile_lifecycle(queue, ledger, *, apply=True, min_age_seconds=0.0, now=None):
+    """Return a report. With apply=False nothing is written (dry run).
+
+    min_age_seconds is an OPERATIONAL grace period, not a fact about the system: the original submit persists the task and appends its events a moment
+    later, and it appends with a plain append. A task younger than the grace period (or with an unreadable age) is reported as `deferred` and left alone, so
+    a submit still in flight in another process cannot end up with a duplicate TASK_CREATED. 0 keeps the previous behaviour."""
+    from datetime import datetime, timezone
+    now = now or datetime.now(timezone.utc)
     report = {"checked": 0, "present": [], "appended": [], "missing": [], "unrecoverable": [], "malformed": [], "orphan_events": [],
-              "applied": bool(apply)}
+              "deferred": [], "applied": bool(apply)}
     events = ledger.read_all()
     by_task = {}
     for event in events:
@@ -60,6 +81,11 @@ def reconcile_lifecycle(queue, ledger, *, apply=True):
             continue
         task_id, state = record["task_id"], record["state"]
         known.add(task_id)
+        if min_age_seconds > 0:
+            age = _age_seconds(record, now)
+            if age is None or age < min_age_seconds:
+                report["deferred"].append(task_id)
+                continue
         report["checked"] += 1
         have = by_task.get(task_id, set())
         specs = [("TASK_CREATED", created_key(task_id),
