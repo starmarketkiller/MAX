@@ -23,6 +23,9 @@ def created_key(task_id):
     return "lifecycle-created:" + task_id
 
 
+def completed_key(task_id): return "lifecycle-completed:" + task_id
+
+
 def placement_key(task_id, event_type):
     return "lifecycle-placement:%s:%s" % (task_id, event_type)
 
@@ -96,6 +99,9 @@ def reconcile_lifecycle(queue, ledger, *, apply=True, min_age_seconds=0.0, now=N
                           {"reason": "dependencies pending" if placement == "TASK_BLOCKED" else "", "reconciled": True}))
         elif state in _BEYOND_PLACEMENT and not ({"TASK_QUEUED", "TASK_BLOCKED"} & have):
             report["unrecoverable"].append({"task_id": task_id, "event_type": "TASK_QUEUED|TASK_BLOCKED", "state": state})
+        if state == "COMPLETED":
+            # The completion event follows the durable state (orchestrator): a COMPLETED record PROVES the completion, so a missing event is rebuilt from it.
+            specs.append(("TASK_COMPLETED", completed_key(task_id), {"reconciled": True, "reconstructed_from": "queue_state_COMPLETED"}))
         for event_type, key, payload in specs:
             item = {"task_id": task_id, "event_type": event_type}
             if event_type in have:

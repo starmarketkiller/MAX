@@ -146,18 +146,28 @@ class Orchestrator:
                           "executor": decision.executor, "reason": decision.reason})
 
         if decision.tier == "TIER0_DETERMINISTIC":
-            return self._run_deterministic(task_id, record, decision)
+            return self._run_deterministic(task_id, record, decision, claim_token=claim_token)
         if decision.tier in ("TIER1_LOCAL_CHEAP", "TIER2_LOCAL_STRONG"):
             return self._run_local(task_id, record, decision)
         # ESCALATION_REQUIRED diretta dal router (nessun tentativo locale possibile)
         return self._escalate(task_id, record, decision.executor, "ROUTER_DIRECT_ESCALATION", [])
 
     # ---- TIER 0 ------------------------------------------------------
-    def _run_deterministic(self, task_id, record, decision):
+    def _claim_lost_after_effect(self, task_id, action):
+        """The action already ran but the dispatch claim is gone (released, replaced or expired): the result must not be recorded as a completion by a
+        non-owner. Fail closed like the dispatcher's own ambiguous-execution path; the effects that happened stay on the record."""
+        self.queue.transition(task_id, "BLOCKED", dispatch_last_error="CLAIM_LOST_DURING_EXECUTION",
+                              recovery={"classification": "CLAIM_LOST_AFTER_EFFECT", "action": "BLOCKED_FAIL_CLOSED", "tool": action})
+        self.ledger.append("TASK_BLOCKED", task_id, {"reason": "dispatch claim lost during execution; completion not recorded; manual review required",
+                                                     "classification": "CLAIM_LOST_AFTER_EFFECT"})
+        return self.queue.get(task_id)
+
+    def _run_deterministic(self, task_id, record, decision, claim_token=None):
         start = now_iso()
         action = record["action"]
         params = record["action_params"]
-        tool_payload = {"tool": action, "params_keys": list(params)}
+        # TOOL_USED is written BEFORE the call: it records the intent to use the tool, not its outcome (Convergence 02).
+        tool_payload = {"tool": action, "params_keys": list(params), "phase": "INTENT_BEFORE_EXECUTION"}
         if action == "consult_mission_plan":
             tool_payload["provenance"] = "local_deterministic"
         self.ledger.append("TOOL_USED", task_id, tool_payload)
@@ -173,6 +183,10 @@ class Orchestrator:
             self.ledger.append("FILE_CHANGED", task_id, {"files": result["files_changed"]})
 
         if result["success"]:
+            try:                       # the claim was asserted once before the action; re-validate it where the RESULT is recorded
+                self.queue.assert_claim(task_id, claim_token)
+            except AssertionError:
+                return self._claim_lost_after_effect(task_id, action)
             # Approval boundary (§14): un'azione deterministica che scrive un file REALE
             # del repository deve rispettare la stessa regola di un'azione locale - vale
             # per QUALUNQUE tier, non solo per Ministral. Gap trovato durante NEXUS TASK
@@ -209,7 +223,6 @@ class Orchestrator:
                                      approval_effect="REQUEUE")
                 return self.queue.get(task_id)
 
-            self.ledger.append("TASK_COMPLETED", task_id, {"action": action})
             packet = build_result_packet(
                 task_id=task_id, executor="deterministic_worker", start_time=start,
                 end_time=now_iso(), files_read=result["files_read"],
@@ -225,6 +238,9 @@ class Orchestrator:
             if action == "consult_mission_plan":
                 updates["plan_result"] = result.get("output")
             self.queue.transition(task_id, "COMPLETED", **updates)
+            # A completion event is a fact: it follows the durable state. If the process stops in between, the state is true and the event can be
+            # rebuilt from it (task_lifecycle_reconciler); the reverse order announced a completion that might never have happened.
+            self.ledger.append("TASK_COMPLETED", task_id, {"action": action})
             return self.queue.get(task_id)
 
         if action == "consult_mission_plan":
