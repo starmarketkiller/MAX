@@ -51,7 +51,8 @@ class EventLedger:
     append_lock_timeout = 10.0           # one cross-process section for EVERY writer; TimeoutError (fail closed) beyond it
 
     def __init__(self, path=None):
-        self.path = path or os.path.join(RUNTIME_STATE_DIR, "event_ledger_v1.jsonl")
+        # One canonical str: the lock-file names below are built by suffix concatenation, which fails on pathlib.Path.
+        self.path = os.fspath(path) if path else os.path.join(RUNTIME_STATE_DIR, "event_ledger_v1.jsonl")
         self._lock = threading.RLock()
         os.makedirs(os.path.dirname(self.path), exist_ok=True)
 
