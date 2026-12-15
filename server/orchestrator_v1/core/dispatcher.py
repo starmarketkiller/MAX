@@ -195,7 +195,10 @@ class DurableQueueDispatcher:
                 return True
             self.ledger.append("TASK_EXECUTION_STARTED", task_id,
                 {"owner_id": self.owner_id}, actor="durable_queue_dispatcher_v1")
-            self.orchestrator.process_task(task_id, claim_token=token)
+            if self.admit is None:
+                self.orchestrator.process_task(task_id, claim_token=token)
+            else:   # COG-03 / C: the same admission is asked again right before an effect is published (revocation during execution)
+                self.orchestrator.process_task(task_id, claim_token=token, effect_gate=lambda: self.admit(task_id))
         except Exception as exc:
             current = self.queue.get(task_id)
             if current["state"] == "RUNNING":

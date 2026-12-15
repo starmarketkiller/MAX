@@ -125,7 +125,7 @@ class Orchestrator:
                 "reason": "" if record["state"] == "QUEUED" else "dependencies pending"})
         return record["task_id"], created
 
-    def process_task(self, task_id, claim_token=None):
+    def process_task(self, task_id, claim_token=None, effect_gate=None):
         """Esegue UN ciclo completo (route -> execute -> verify -> retry/
         escalation -> result packet) per un singolo task. Ritorna il record
         aggiornato."""
@@ -149,7 +149,7 @@ class Orchestrator:
         if decision.tier == "TIER0_DETERMINISTIC":
             return self._run_deterministic(task_id, record, decision, claim_token=claim_token)
         if decision.tier in ("TIER1_LOCAL_CHEAP", "TIER2_LOCAL_STRONG"):
-            return self._run_local(task_id, record, decision)
+            return self._run_local(task_id, record, decision, claim_token=claim_token, effect_gate=effect_gate)
         # ESCALATION_REQUIRED diretta dal router (nessun tentativo locale possibile)
         return self._escalate(task_id, record, decision.executor, "ROUTER_DIRECT_ESCALATION", [])
 
@@ -238,7 +238,7 @@ class Orchestrator:
             updates = {"result_packet": packet}
             if action == "consult_mission_plan":
                 updates["plan_result"] = result.get("output")
-            self.queue.transition(task_id, "COMPLETED", **updates)
+            self.queue.transition(task_id, "COMPLETED", _claim_token=claim_token, **updates)
             # A completion event is a fact: it follows the durable state. If the process stops in between, the state is true and the event can be
             # rebuilt from it (task_lifecycle_reconciler); the reverse order announced a completion that might never have happened.
             self.ledger.append("TASK_COMPLETED", task_id, {"action": action})
@@ -278,7 +278,23 @@ class Orchestrator:
         return self.queue.get(task_id)
 
     # ---- TIER 1/2 (locale via Ministral) ------------------------------
-    def _run_local(self, task_id, record, decision, _attempt=1):
+    def _assert_effect_allowed(self, task_id, claim_token, effect_gate):
+        """COG-03 / C: the EFFECT (handler.apply / persisting a proposal) is published only if, at that very moment, the dispatch claim is still ours
+        and the caller's admission (e.g. a service delegation that may have been revoked) still holds. Inference alone has no effect, so nothing is
+        recorded here: the exception reaches the dispatcher's own fail-closed path. Distinct from the action and from the task completion."""
+        try:
+            self.queue.assert_claim(task_id, claim_token)
+        except AssertionError:
+            raise AssertionError("CLAIM_LOST_BEFORE_EFFECT")
+        if effect_gate is not None:
+            try:
+                allowed = effect_gate() is True
+            except Exception:
+                allowed = False
+            if not allowed:
+                raise AssertionError("AUTHORIZATION_LOST_BEFORE_EFFECT")
+
+    def _run_local(self, task_id, record, decision, _attempt=1, claim_token=None, effect_gate=None):
         handler = self.local_handlers.get(record["action"])
         if handler is None:
             self.ledger.append("TASK_FAILED", task_id,
@@ -383,6 +399,7 @@ class Orchestrator:
         else:
             vr = handler.verify(record, call["response_text"])
             if vr.passed:
+                self._assert_effect_allowed(task_id, claim_token, effect_gate)
                 if record.get("action") == "research_extraction":
                     return self._finalize_research_extraction(record, vr, executor=decision.executor,
                                                                tool_label=tool_label)
@@ -465,7 +482,7 @@ class Orchestrator:
                     verifier_errors=[], commit=None, push_status="NOT_APPLICABLE",
                     decision="COMPLETED", confidence=confidence, limitations=[],
                     unresolved_issues=[], suggested_next_tasks=[], escalation_needed=False)
-                self.queue.transition(task_id, "COMPLETED", result_packet=packet)
+                self.queue.transition(task_id, "COMPLETED", result_packet=packet, _claim_token=claim_token)
                 return self.queue.get(task_id)
 
             errors = vr.errors
@@ -500,7 +517,8 @@ class Orchestrator:
             self.ledger.append("RETRY_STARTED", task_id, {"attempt": _attempt + 1,
                               "classification": classification})
             self.queue.transition(task_id, "RUNNING", retry_count=_attempt)
-            return self._run_local(task_id, self.queue.get(task_id), decision, _attempt=_attempt + 1)
+            return self._run_local(task_id, self.queue.get(task_id), decision, _attempt=_attempt + 1,
+                                   claim_token=claim_token, effect_gate=effect_gate)
 
         self.ledger.append("TASK_FAILED", task_id, {"classification": classification})
         target = retry_escalation.decide_escalation_target(
