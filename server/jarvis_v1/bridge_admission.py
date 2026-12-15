@@ -40,8 +40,14 @@ class Admission:
                 or len(set(self.keys.values())) != len(self.keys)):
             raise PermissionError("keys")
 
+    def _key(self, agent):
+        key = self.keys.get(agent)
+        if key is None:
+            raise PermissionError("identity")
+        return key
+
     def verify(self, *, agent, method, path, timestamp, nonce, body, signature):
-        if not isinstance(agent, str) or not _AGENT_RE.fullmatch(agent) or agent not in self.keys:
+        if not isinstance(agent, str) or not _AGENT_RE.fullmatch(agent):
             raise PermissionError("identity")
         if method != "POST" or not isinstance(path, str) or len(path) > 256 or not isinstance(body, bytes) or len(body) > 1048576:
             raise PermissionError("scope")
@@ -49,7 +55,7 @@ class Admission:
             raise PermissionError("format")
         if not isinstance(signature, str) or not _SIG_RE.fullmatch(signature):
             raise PermissionError("signature")
-        expected = hmac.new(self.keys[agent], payload(agent, method, path, timestamp, nonce, body), hashlib.sha256).hexdigest()
+        expected = hmac.new(self._key(agent), payload(agent, method, path, timestamp, nonce, body), hashlib.sha256).hexdigest()
         if not hmac.compare_digest(expected, signature):
             raise PermissionError("signature")
         with IdentityLock(self.root / "admission.lock", timeout=3, label="bridge-auth"):
@@ -84,6 +90,8 @@ def inventory(root):
 def admit_checked(admission, anchor, **request):
     """`anchor` is a trusted service-owned file OUTSIDE the replay directory holding the expected inventory digest."""
     root = admission.root.resolve()
+    if hasattr(anchor, "expected"):                                  # ProtectedAnchor (bridge_credentials): distinct perimeter + witness
+        return _admit_protected(admission, anchor, root, request)
     anchor = Path(anchor).resolve()
     if anchor == root or root in anchor.parents:
         raise PermissionError("anchor location")
@@ -102,12 +110,24 @@ def admit_checked(admission, anchor, **request):
         return True
 
 
+def _admit_protected(admission, anchor, root, request):
+    if anchor.root != root:
+        raise PermissionError("anchor root")
+    with IdentityLock(anchor.guard_path, timeout=3, label="bridge-integrity"):
+        if anchor.expected() != inventory(root):
+            raise PermissionError("inventory mismatch")
+        if not admission.verify(**request):
+            raise PermissionError("admission")
+        anchor.publish(inventory(root))          # a crash before this completes blocks every later admission (fail closed)
+        return True
+
+
 class GuardedAdmission:
     """Adapter handed to LocalAgentBridgeV1(admission=...): maps its bridge_id to the v2 agent id."""
 
     def __init__(self, admission, anchor):
         self.admission = admission
-        self.anchor = Path(anchor)
+        self.anchor = anchor if hasattr(anchor, "expected") else Path(anchor)
 
     def __call__(self, *, bridge_id, method, path, timestamp, nonce, body, signature):
         return admit_checked(self.admission, self.anchor, agent=bridge_id, method=method, path=path,
