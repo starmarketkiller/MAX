@@ -355,6 +355,11 @@ def test_b_the_vault_is_not_wired_into_any_production_module():
         rel = p.relative_to(SERVER).parts
         if "tests" in rel or "__pycache__" in rel or p.name == "credential_vault.py":
             continue
+        # Gate 02 decision (for VEGETA): ONE known consumer is allowed to name the vault, bridge_credentials.py (per-agent bridge keys).
+        # The rule's purpose (no production service wires the vault) is preserved: test_nothing_in_production_imports_the_credential_bridge
+        # proves that nothing imports that consumer, and an allow-list entry for any other module still fails here.
+        if p.name == "bridge_credentials.py" and rel == ("jarvis_v1", "bridge_credentials.py"):
+            continue
         src = p.read_text(encoding="utf-8", errors="replace")
         if "credential_vault" in src or "CredentialVault" in src:
             try:

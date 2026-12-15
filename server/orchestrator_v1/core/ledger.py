@@ -48,7 +48,9 @@ class EventLedger:
     Every other malformed record is corruption and is reported explicitly.
     """
 
-    append_lock_timeout = 10.0           # one cross-process section for EVERY writer; TimeoutError (fail closed) beyond it
+    append_lock_timeout = 10.0
+    # Every writer (append, append_once) serialises on one IdentityLock across processes (COR-23): the startup observer may rely on it.
+    cross_process_writer = True           # one cross-process section for EVERY writer; TimeoutError (fail closed) beyond it
 
     def __init__(self, path=None):
         # One canonical str: the lock-file names below are built by suffix concatenation, which fails on pathlib.Path.

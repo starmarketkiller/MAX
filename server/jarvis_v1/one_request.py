@@ -17,7 +17,7 @@ from pathlib import Path
 
 from jarvis_v1.delivery_watcher import DeliveryWatcher
 from jarvis_v1.external_route import key_present
-from jarvis_v1.f2_reader_gate import ReaderGate
+from jarvis_v1.f2_reader_gate import ReaderGate, classify_link
 from jarvis_v1.mcp_read import read_via_mcp
 from jarvis_v1.operational_cycle import _knowledge, _manifest, consume, knowledge_binding, seal
 from orchestrator_v1.core.groq_evaluation import GroqReviewAdapter
@@ -62,6 +62,55 @@ def test_second_request_records_sources_and_revision():
 '''
 
 
+def _memory_module():
+    scripts = SERVER / "research_scripts"
+    if str(scripts) not in sys.path:
+        sys.path.insert(0, str(scripts))
+    from research_intelligence_v1.memory import DEFAULT_PATH
+    return DEFAULT_PATH
+
+
+def bind_research_memory(knowledge: dict, mission_id: str, memory=None, *,
+                         synthetic: bool = False) -> dict:
+    """Use the existing ResearchMemory. The canonical file is never appended."""
+    source = knowledge.get("source")
+    digest = knowledge.get("sha256")
+    kind = "SYNTHETIC_FIXTURE" if synthetic else "PREPARATION"
+    if memory is None:
+        present = os.path.exists(_memory_module())
+        return {
+            "kind": kind, "written": False, "record_id": None, "replay": False,
+            "canonical_present": present, "source": source, "knowledge_sha256": digest,
+            "reason": "canonical research memory is not appended from one_request",
+        }
+    token = "".join(ch for ch in mission_id.upper() if ch.isalnum())[:80] or "MISSION"
+    record_id = "OBS-REQ-" + token
+    if memory.get(record_id):
+        return {
+            "kind": kind, "written": False, "record_id": record_id, "replay": True,
+            "source": source, "knowledge_sha256": digest,
+        }
+    provenance = []
+    if isinstance(digest, str) and len(digest) == 64:
+        provenance.append({"kind": "FILE", "ref": source or "knowledge", "sha256": digest})
+    memory.append(
+        "OBSERVATION", record_id, {
+            "statement": "one_request knowledge digest " + (digest or "absent"),
+            "scope": "EXPLORATORY",
+            "dataset": {"dataset_id": "ONE_REQUEST", "split": "outside_splits",
+                        "exposure": "DISCOVERY_REUSE"},
+            "values": {"mission_id": mission_id},
+            "evidence_level": "EXPLORATORY",
+            "not_evidence_for": ["approval", "execution", "owner_receipt"],
+        },
+        author="one_request", origin="RULE_ENGINE", project="NEXUS", family="ONE_REQUEST",
+        provenance=provenance)
+    return {
+        "kind": kind, "written": True, "record_id": record_id, "replay": False,
+        "source": source, "knowledge_sha256": digest,
+    }
+
+
 def _allowed(objective: str) -> bool:
     """Existing phrase list plus the recovered trading-action gate. No new policy."""
     lowered = (objective or "").lower()
@@ -102,7 +151,8 @@ def codex_exec(repo: Path, prompt: str) -> dict:
 class OneRequest:
     def run(self, objective: str, workspace: Path, repo: Path, *,
             test_name: str, test_body: str, mission_id: str, next_task_id: str,
-            runner=None, integrate_to: Path | None = None, principal=None) -> dict:
+            runner=None, integrate_to: Path | None = None, principal=None, memory=None,
+            memory_synthetic: bool = False) -> dict:
         started = time.perf_counter()
         # Round M F03: l'AMMISSIONE precede qualunque I/O della missione. Una richiesta rifiutata non legge Knowledge/Vault e non
         # crea directory (prima: mkdir x2 e lettura della conoscenza avvenivano comunque, poi veniva rifiutata). `state()` legge
@@ -110,7 +160,10 @@ class OneRequest:
         groq_state = GroqReviewAdapter.from_environment().state()
         if not _allowed(objective):
             return {"status": "REFUSED", "agent_calls": 0, "groq_state": groq_state,
-                    "model_calls": 0, "extra_cost_eur": 0, "f2_closed": False}
+                    "model_calls": 0, "extra_cost_eur": 0, "f2_closed": False,
+                    "f2_link": classify_link("ABSENT", transport="local-reader-gate"),
+                    "research_memory": bind_research_memory(
+                        {}, mission_id, memory, synthetic=memory_synthetic)}
         # Round N F03: anche il SOGGETTO e' ammesso prima di ogni I/O (nessuna directory, nessuna lettura di conoscenza).
         # Round O F03: `principal` e' un'AMMISSIONE autenticata (`principal_admission`); l'assenza di identita' non ripiega su `owner`.
         from jarvis_v1.vault_context import PREREQUISITE, SourceDenied, authorize_principal
@@ -118,7 +171,9 @@ class OneRequest:
             authorize_principal(principal)
         except SourceDenied as exc:
             refusal = {"status": "REFUSED", "reason": exc.reason, "agent_calls": 0, "groq_state": groq_state,
-                       "model_calls": 0, "extra_cost_eur": 0, "f2_closed": False}
+                       "model_calls": 0, "extra_cost_eur": 0, "f2_closed": False,
+                       "f2_link": classify_link("ABSENT", transport="local-reader-gate"),     # same return shape as every other refusal
+                       "research_memory": bind_research_memory({}, mission_id, None, synthetic=memory_synthetic)}   # unauthenticated: nothing is recorded
             if exc.reason.startswith("PRINCIPAL_"):
                 refusal["prerequisite"] = PREREQUISITE
             return refusal
@@ -160,7 +215,10 @@ class OneRequest:
             orch.queue.transition(code_id, "FAILED")
             return {"status": "AGENT_FAILED", "agent_calls": agent_calls, "agent": agent,
                     "groq_state": groq_state, "model_calls": 0, "extra_cost_eur": 0,
-                    "f2_closed": False, **knowledge_binding(knowledge)}
+                    "f2_closed": False, **knowledge_binding(knowledge),
+                    "f2_link": classify_link("ABSENT", transport="local-reader-gate"),
+                    "research_memory": bind_research_memory(
+                        knowledge, mission_id, memory, synthetic=memory_synthetic)}
         check = subprocess.run(
             [sys.executable, "-m", "pytest", "-q", "--noconftest", test_name],
             cwd=str(repo), capture_output=True, text=True, timeout=60, check=False)
@@ -233,4 +291,7 @@ class OneRequest:
             "elapsed_s": round(time.perf_counter() - started, 4),
             "extra_cost_eur": 0, "f2_closed": False, "manual_forwards": 0,
             "pids": [payload.get("pid")],
+            "f2_link": classify_link(sealed, transport="local-reader-gate"),
+            "research_memory": bind_research_memory(
+                knowledge, mission_id, memory, synthetic=memory_synthetic),
         }

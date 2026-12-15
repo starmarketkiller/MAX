@@ -452,6 +452,8 @@ class JarvisService:
         self.operations_projection = None
         self.capability_resolver = None
         self.multi_stage_executor = None
+        from orchestrator_v1.core.startup_reconcile import observe
+        self.reconciliation = observe(self.queue, self.ledger, "startup")
 
     def read_research_extraction(self, task_id, *, principal):
         """Authenticated read-only review projection; never dispatches or approves."""

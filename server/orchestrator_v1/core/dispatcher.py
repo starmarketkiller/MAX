@@ -92,6 +92,12 @@ class DurableQueueDispatcher:
         if not self._acquire_consumer():
             self._refuse_second_consumer()
             return False
+        try:                                                    # observation only (never writes); do not leak the consumer if it fails
+            from .startup_reconcile import observe
+            self.reconciliation = observe(self.queue, self.ledger, "startup")
+        except Exception:
+            self._release_consumer()
+            raise
         self._stop.clear()
         try:
             orphaned = self.queue.recover_orphaned_running(self.owner_id)

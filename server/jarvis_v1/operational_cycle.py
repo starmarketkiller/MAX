@@ -64,7 +64,12 @@ class OperationalCycle:
                 return {"mission_id": mission_id, "outcome": "ALREADY_RUNNING", "executed_now": False}
             self._active.add(mission_id)
         try:
-            return self._run(spec, free_ram_gb=free_ram_gb, resume=resume)
+            result = self._run(spec, free_ram_gb=free_ram_gb, resume=resume)
+            if "f2_closed" in result and "f2_link" not in result:
+                from jarvis_v1.f2_reader_gate import classify_link
+                state = result.get("delivery_state") or result.get("outcome") or "ABSENT"
+                result = {**result, "f2_link": classify_link(state, transport="local-reader-gate")}
+            return result
         finally:
             with self._guard:
                 self._active.discard(mission_id)
