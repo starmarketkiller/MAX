@@ -35,7 +35,7 @@ def _sanitized_error(exc):
 class DurableQueueDispatcher:
     def __init__(self, orchestrator, *, poll_seconds=2.0, lease_seconds=900,
                  max_backoff_seconds=60, shutdown_timeout_seconds=25,
-                 provider_connector=None, yield_predicate=None, admit=None):
+                 provider_connector=None, yield_predicate=None, admit=None, policy=None):
         self.orchestrator = orchestrator
         self.queue = orchestrator.queue
         self.ledger = orchestrator.ledger
@@ -50,6 +50,8 @@ class DurableQueueDispatcher:
         # Admit sees only the task id. It runs before process_task, so a refusal
         # does not read action parameters or source files.
         self.admit = admit
+        # Gate 03 / K: optional Non-Blocking Execution Policy (resumes blocked tasks whose needs are met). None = unchanged behaviour.
+        self.policy = policy
         self.owner_id = f"dispatcher:{os.getpid()}:{uuid.uuid4().hex[:12]}"
         self._stop = threading.Event()
         self._thread = None
@@ -164,6 +166,11 @@ class DurableQueueDispatcher:
                 return False
             acquired_here = True
         try:
+            if self.policy is not None:
+                try:
+                    self.policy.evaluate()          # never allowed to stop the dispatcher
+                except Exception:
+                    pass
             return self._dispatch_once()
         finally:
             if acquired_here:
