@@ -258,6 +258,32 @@ class TestDelegated(unittest.TestCase):
         self.assertFalse(self.read(self.ra, self.ga))
 
 
+class TestUnits(unittest.TestCase):
+    def test_payload_binds_every_signed_field(self):
+        base = dict(agent="a", method="POST", path="/p", timestamp=1, nonce="n" * 16, body=b"x")
+        for field, other in (("agent", "b"), ("method", "GET"), ("path", "/q"), ("timestamp", 2), ("nonce", "m" * 16), ("body", b"y")):
+            self.assertNotEqual(payload(**base), payload(**dict(base, **{field: other})), field)
+
+    def test_inventory_refuses_corrupt_foreign_and_symlinked_entries(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as t:
+            root = Path(t) / "r"
+            root.mkdir()
+            empty = inventory(root)
+            marker = root / ("0" * 64 + ".used")
+            marker.write_bytes(b"something else")
+            with self.assertRaises(PermissionError):
+                inventory(root)                                    # a corrupt marker is refused by inventory itself, not only by the anchor
+            marker.write_bytes(ba.MARKER_BODY)
+            self.assertNotEqual(inventory(root), empty)
+            marker.unlink()
+            (root / "d.used").mkdir()
+            with self.assertRaises(PermissionError):
+                inventory(root)                                    # a marker that is not a regular file
+            with self.assertRaises(PermissionError):
+                inventory(Path(t) / "missing")
+
+
 class TestProtectiveState(unittest.TestCase):
     def setUp(self):
         import tempfile
@@ -283,6 +309,23 @@ class TestProtectiveState(unittest.TestCase):
             state.change(self.owner, "RUN", 0)                        # stale generation
         self.assertEqual(state.change(self.owner, "RUN", 1), {"mode": "RUN", "generation": 2})
         self.assertFalse(state.stopped())
+
+    def test_the_owner_session_is_rechecked_right_before_publishing(self):
+        state = ProtectiveState(self.path)
+        state.change(self.owner, "STOP", 0)
+        real = sd._require_owner_session
+        calls = []
+
+        def second_call_fails(owner, now):
+            calls.append(1)
+            if len(calls) == 2:
+                raise PermissionError("owner session ended")
+            return real(owner, now)
+        with patch("jarvis_v1.protective_state.sd._require_owner_session", side_effect=second_call_fails):
+            with self.assertRaises(PermissionError):
+                state.change(self.owner, "RUN", 1)
+        self.assertEqual(state.read(), {"mode": "STOP", "generation": 1})            # nothing was published
+        self.assertEqual([p.name for p in self.path.parent.iterdir() if p.suffix == ".tmp"], [])
 
     def test_only_an_owner_session_may_change_it(self):
         state = ProtectiveState(self.path)
