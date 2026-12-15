@@ -15,6 +15,8 @@ GOAL_RE = re.compile(r"^GOAL_[A-Za-z0-9]{1,40}$")
 FORBIDDEN_PREFIXES = ("MQL5/", ".git/", "secrets/", "credentials", "holdout", "locked_validation")
 FORBIDDEN_FRAGMENTS = (".env", "token", "password", "secret", "..")
 MAX_FILES = 8
+# Runner-side pytest flags (provided by the executor's environment, never by the goal author): only a private base temp dir and no cache provider.
+TEST_ARG_RE = re.compile(r"""^--basetemp=[A-Za-z]:[\\/][^"'<>|*?;&`]{3,200}$""")
 TEMPLATES = ("capability_gap_fix",)
 
 
@@ -57,9 +59,21 @@ def _suffix(goal_id):
     return goal_id[len("GOAL_"):]
 
 
-def plan_goal(goal):
+def validate_test_args(args):
+    """Only [`"-p`", `"no:cacheprovider`"] and one `"--basetemp=<absolute path>`" are accepted; anything else (-c, --rootdir, --import-mode, -x, plugins) is refused."""
+    args = list(args or [])
+    if args == []:
+        return []
+    ok = (len(args) == 3 and args[0] == "-p" and args[1] == "no:cacheprovider" and isinstance(args[2], str) and TEST_ARG_RE.fullmatch(args[2]) and ".." not in args[2])
+    if not ok:
+        raise GoalError("test_args outside the allowed flags")
+    return args
+
+
+def plan_goal(goal, test_args=None):
     """Pure and deterministic: the ordered missions of the goal. No I/O, no model."""
     validate_goal(goal)
+    runner_args = validate_test_args(test_args)
     sid, params = _suffix(goal["goal_id"]), goal["params"]
     targets, tests = params["target_files"], params["test_files"]
     task = lambda step: "TASK_%s_%s" % (sid, step)  # noqa: E731
@@ -77,7 +91,7 @@ def plan_goal(goal):
              complexity="MEDIUM", files=targets + tests, criteria=["only allowed files changed", "the correction is implemented in the isolated workspace"],
              artifacts=["RESULT_PACKET_V1"]),
         dict(step="TEST", id=task("TEST"), kind="VERIFICATION", role="tester", deps=[task("IMPLEMENT")], action="run_pytest",
-             params={"test_path": tests[0], "extra_args": tests[1:]}, task_type="MAINTENANCE", executor="TIER0_DETERMINISTIC",
+             params={"test_path": tests[0], "extra_args": tests[1:] + runner_args}, task_type="MAINTENANCE", executor="TIER0_DETERMINISTIC",
              caps=["pytest_runner"], risk=("A0", "NONE", "NONE"), approval="AUTO", complexity="SMALL", files=[],
              criteria=["the relevant tests pass"], artifacts=["RESULT_PACKET_V1"]),
         dict(step="REVIEW", id=task("REVIEW"), kind="REVIEW", role="reviewer", deps=[task("TEST")], action=None, params=None,
@@ -104,13 +118,14 @@ def _manifest(goal, m):
 
 
 class GoalEngine:
-    def __init__(self, orchestrator, control, policy=None):
+    def __init__(self, orchestrator, control, policy=None, test_args=None):
         self.orch, self.control, self.policy = orchestrator, control, policy
+        self.test_args = validate_test_args(test_args)
 
     def instantiate(self, goal):
         """Create (or find) every mission in the queue and the work graph. Idempotent. Returns a summary; never executes anything."""
         from orchestrator_v1.core.shared_cognitive_state import SharedCognitiveState
-        plan = plan_goal(goal)
+        plan = plan_goal(goal, self.test_args)
         scope = "goal:%s:%s" % (goal["goal_id"], goal["tenant_id"])
         created, existing = [], []
         for m in plan:
@@ -131,7 +146,7 @@ class GoalEngine:
 
     def status(self, goal):
         rows = []
-        for m in plan_goal(goal):
+        for m in plan_goal(goal, self.test_args):
             record = self.orch.queue.get(m["id"])
             rows.append({"id": m["id"], "step": m["step"], "role": m["role"], "state": record["state"], "action": m["action"] or "ESCALATION"})
         done = sum(1 for r in rows if r["state"] == "COMPLETED")

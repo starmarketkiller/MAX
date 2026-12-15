@@ -108,3 +108,24 @@ def test_no_premium_and_no_forbidden_scope_in_any_manifest(tmp_path):
     for record in env.queue.list_all():
         manifest = record["manifest"]
         assert manifest["premium_allowed"] is False and manifest["financial_risk"] == "NONE" and "MQL5/**" in manifest["files_forbidden"]
+
+
+GOOD_ARGS = ["-p", "no:cacheprovider", "--basetemp=C:\\Users\\User\\work\\tmp\\bt"]
+
+
+def test_runner_flags_reach_only_the_test_mission():
+    plan = plan_goal(GOAL, GOOD_ARGS)
+    test = next(m for m in plan if m["step"] == "TEST")
+    assert test["params"]["extra_args"][-3:] == GOOD_ARGS
+    assert all(m["params"] is None or "extra_args" not in m["params"] for m in plan if m["step"] != "TEST")
+
+
+@pytest.mark.parametrize("bad", [
+    ["-c", "evil.ini"], ["--rootdir=C:\\x"], ["-p", "evil_plugin", "--basetemp=C:\\a\\b\\c"], ["-p", "no:cacheprovider", "--basetemp=relative\\dir"],
+    ["-p", "no:cacheprovider", "--basetemp=C:\\a\\..\\b\\c"], ["-p", "no:cacheprovider", "--basetemp=C:\\a\\b;calc"],
+    ["-p", "no:cacheprovider", "--basetemp=C:\\a\\b\"c"], ["-p", "no:cacheprovider"], ["-x"],
+])
+def test_unsafe_runner_flags_are_refused(bad):
+    from jarvis_v1.goal_engine import validate_test_args
+    with pytest.raises(GoalError):
+        validate_test_args(bad)
