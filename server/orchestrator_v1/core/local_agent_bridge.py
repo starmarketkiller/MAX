@@ -52,13 +52,16 @@ class LocalAgentBridgeV1:
     ACTIVE_JOB_STATES = {"QUEUED", "LEASED"}
 
     def __init__(self, orchestrator, *, state_path, secret="", heartbeat_ttl=45,
-                 lease_seconds=300, max_requests_per_minute=60, clock=time.time):
+                 lease_seconds=300, max_requests_per_minute=60, clock=time.time, admission=None):
         self.orchestrator = orchestrator
         self.queue = orchestrator.queue
         self.ledger = orchestrator.ledger
         self.state_path = Path(state_path)
         self.state_path.parent.mkdir(parents=True, exist_ok=True)
         self.secret = secret
+        # Optional strict protocol-v2 admission (jarvis_v1.bridge_admission.GuardedAdmission). When set it is the ONLY way in:
+        # the shared-secret path is never consulted (no downgrade). None = legacy behaviour, unchanged.
+        self.admission = admission
         self.heartbeat_ttl = max(10, int(heartbeat_ttl))
         self.lease_seconds = max(30, int(lease_seconds))
         self.max_requests_per_minute = max(5, int(max_requests_per_minute))
@@ -71,7 +74,7 @@ class LocalAgentBridgeV1:
 
     @property
     def configured(self):
-        return len(self.secret) >= 32
+        return self.admission is not None or len(self.secret) >= 32
 
     def job_status(self, task_id):
         """Read-only: this task's bridge job status, or None if it has no
@@ -114,6 +117,12 @@ class LocalAgentBridgeV1:
             window = [value for value in self._requests.get(bridge_id, []) if now - value < 60]
             if len(window) >= self.max_requests_per_minute:
                 raise RuntimeError("bridge rate limit exceeded")
+            if self.admission is not None:
+                self.admission(bridge_id=bridge_id, method=str(method).upper(), path=path, timestamp=numeric_timestamp,
+                               nonce=nonce, body=body, signature=signature)          # PermissionError on any failure
+                window.append(now)
+                self._requests[bridge_id] = window
+                return
             body_hash = hashlib.sha256(body).hexdigest()
             canonical = "\n".join([method.upper(), path, str(timestamp), nonce, body_hash])
             expected = hmac.new(self.secret.encode(), canonical.encode(), hashlib.sha256).hexdigest()
