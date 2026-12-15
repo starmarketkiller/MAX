@@ -218,6 +218,59 @@ def test_replaying_the_effect_does_not_duplicate_the_evidence(world):
     assert len(world.memory.of_type("OBSERVATION")) == before and again.artifacts_created
 
 
+# ---- the escalated attempt keeps the claim and the effect gate (it used to drop both) ------------------------------
+def sequence(world, texts, during=None):
+    it = iter(texts)
+
+    def fake(prompt, **kw):
+        world.calls.append(prompt)
+        step = len(world.calls)
+        if during and step == len(texts):
+            during()
+        return {"success": True, "response_text": next(it), "model": "fake", "wall_seconds": 0.0, "error": None}
+    orch_module.ollama_worker.call_local_model = fake
+
+
+@pytest.fixture
+def strong(world, monkeypatch):
+    monkeypatch.setattr(world.handler, "retry_on_stronger_local", True, raising=False)
+    monkeypatch.setattr(orch_module.ollama_worker, "call_local_model", orch_module.ollama_worker.call_local_model)   # restored at teardown
+    return world
+
+
+def test_an_escalated_attempt_keeps_the_claim_so_knowledge_admission_still_holds(strong):
+    right, wrong = json.dumps({"value": "7c1de5f9"}), json.dumps({"value": "nope"})
+    sequence(strong, [wrong, right])
+    submit(strong)
+    run(strong)
+    assert "RETRY_STARTED" in kinds(strong)
+    rec = strong.orch.queue.get(TASK)
+    assert rec["state"] == "COMPLETED", " ".join([rec["state"], str(rec.get("dispatch_last_error"))] + kinds(strong))
+    assert any(e["payload"].get("escalation") == "LOCAL_FAST->LOCAL_STRONG" for e in strong.orch.ledger.read_for_task(TASK) if e["event_type"] == "RETRY_STARTED")
+    assert result(strong)["admission"]["proof_kind"] == pa.PROOF_TASK_CLAIM
+
+
+def test_the_strong_retry_after_a_failed_task_keeps_the_claim_too(world):
+    """The branch the real run took: retries exhausted -> TASK_FAILED -> LOCAL_FAST->LOCAL_STRONG, with no handler flag."""
+    right, wrong = json.dumps({"value": "7c1de5f9"}), json.dumps({"value": "nope"})
+    sequence(world, [wrong, wrong, right])
+    submit(world)
+    run(world)
+    rec = world.orch.queue.get(TASK)
+    assert rec["state"] == "COMPLETED", " ".join([rec["state"], str(rec.get("dispatch_last_error"))] + kinds(world))
+    assert "TASK_FAILED" in kinds(world) and result(world)["admission"]["proof_kind"] == pa.PROOF_TASK_CLAIM
+
+
+def test_a_stop_during_the_escalated_attempt_still_prevents_the_effect(strong):
+    right, wrong = json.dumps({"value": "7c1de5f9"}), json.dumps({"value": "nope"})
+    stop = lambda: strong.state_path.write_text(json.dumps({"mode": "STOP", "generation": 2}), encoding="utf-8")   # noqa: E731
+    sequence(strong, [wrong, right], during=stop)
+    submit(strong)
+    run(strong)
+    assert strong.orch.queue.get(TASK)["state"] != "COMPLETED"
+    assert strong.memory.of_type("OBSERVATION") == [] and result(strong) is None
+
+
 def _view(sha="0" * 64):
     return {"task_id": TASK, "action_params": {"field": "tip"},
             "retrieved": {"notes": [{"source": "x.md", "sha256": sha, "snippet": "tip: 7c1de5f9"}], "admission": None}}

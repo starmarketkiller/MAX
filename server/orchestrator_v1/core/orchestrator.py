@@ -301,7 +301,7 @@ class Orchestrator:
                               {"reason": f"nessun LocalTaskHandler registrato per azione "
                                         f"'{record['action']}'"})
             return self._escalate(task_id, record, "MANUAL_REVIEW", "TOOLING",
-                                 [f"handler mancante per {record['action']}"])
+                                 [f"handler mancante per {record['action']}"], claim_token=claim_token, effect_gate=effect_gate)
 
         # A granted coding proposal is applied from the stored patch. It must
         # not be bridged or sent to a model again.
@@ -325,7 +325,7 @@ class Orchestrator:
                 "ENVIRONMENT", record["manifest"],
                 already_tried_stronger_local=(decision.tier == "TIER2_LOCAL_STRONG"))
             return self._escalate(task_id, record, target, "LOCAL_BRIDGE_OFFLINE",
-                                  ["authorized local bridge unavailable"])
+                                  ["authorized local bridge unavailable"], claim_token=claim_token, effect_gate=effect_gate)
 
         start = now_iso()
         # Opt-in for one offline executor. Handlers without this attribute
@@ -524,7 +524,7 @@ class Orchestrator:
                 "LOCAL_MODEL_CAPABILITY", record["manifest"],
                 already_tried_stronger_local=False)
             return self._escalate(task_id, self.queue.get(task_id), target,
-                                  classification, errors)
+                                  classification, errors, claim_token=claim_token, effect_gate=effect_gate)
 
         if (not getattr(handler, "retry_on_stronger_local", False) and
                 _attempt <= retry_escalation.RETRY_MAX_ATTEMPTS):
@@ -538,7 +538,7 @@ class Orchestrator:
         target = retry_escalation.decide_escalation_target(
             classification, record["manifest"],
             already_tried_stronger_local=(decision.tier == "TIER2_LOCAL_STRONG"))
-        return self._escalate(task_id, record, target, classification, errors)
+        return self._escalate(task_id, record, target, classification, errors, claim_token=claim_token, effect_gate=effect_gate)
 
     def _defer_for_resource(self, task_id, error):
         """COG-03 / B: a resource-lease denial is a WAIT, not a model failure. No retry, no escalation (a premium call would not free the
@@ -896,7 +896,7 @@ class Orchestrator:
         return False
 
     # ---- Escalation ----------------------------------------------------
-    def _escalate(self, task_id, record, target, classification, errors):
+    def _escalate(self, task_id, record, target, classification, errors, claim_token=None, effect_gate=None):
         current = self.queue.get(task_id)
         if current["state"] == "ESCALATION_REQUIRED":
             return current
@@ -907,9 +907,10 @@ class Orchestrator:
             from core.router import RouteDecision
             decision = RouteDecision("TIER2_LOCAL_STRONG", executor=strong_agent["agent_id"],
                                     agent=strong_agent, reason="escalation locale FAST->STRONG")
-            self.queue.transition(task_id, "RUNNING", executor=strong_agent["agent_id"])
+            self.queue.transition(task_id, "RUNNING", executor=strong_agent["agent_id"], _claim_token=claim_token)
             self.ledger.append("RETRY_STARTED", task_id, {"escalation": "LOCAL_FAST->LOCAL_STRONG"})
-            return self._run_local(task_id, self.queue.get(task_id), decision, _attempt=1)
+            # WF-04: the escalated attempt keeps the claim and the effect gate of the run that escalated (it used to drop both)
+            return self._run_local(task_id, self.queue.get(task_id), decision, _attempt=1, claim_token=claim_token, effect_gate=effect_gate)
 
         if target == "APPROVAL_REQUIRED":
             self.ledger.append("APPROVAL_REQUIRED", task_id, {"classification": classification})
