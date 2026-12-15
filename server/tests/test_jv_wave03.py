@@ -1,4 +1,5 @@
 """Wave 03 isolated checks. They do not bind port 8765 or start Aider."""
+import tempfile
 import json
 import os
 import subprocess
@@ -222,11 +223,39 @@ def test_gateway_cancel_does_not_read_the_rest():
     assert "due" not in result["text"]
 
 
+
+_CHILD_SUBMIT = (
+    "import sys; sys.path[:0] = [sys.argv[1], sys.argv[1] + '/tests']\n"
+    "from orchestrator_v1.core.task_queue import TaskQueue\n"
+    "from test_durable_queue_dispatcher_v1 import manifest\n"
+    "q = TaskQueue(sys.argv[2])\n"
+    "[q.submit(manifest('TASK_' + sys.argv[3] + str(i))) for i in range(5)]\n"
+)
+
+
+def _three_processes_submit_to_one_queue(tmp_path):
+    """BEHAVIOUR (replaces the textual claim): three real OS processes submit 5 tasks each to the SAME queue file."""
+    import subprocess
+    import sys as _sys
+    from pathlib import Path as _Path
+    from orchestrator_v1.core.task_queue import TaskQueue
+    server = str(_Path(__file__).resolve().parents[1])
+    path = str(tmp_path / "queue.json")
+    TaskQueue(path)
+    children = [subprocess.Popen([_sys.executable, "-B", "-c", _CHILD_SUBMIT, server, path, name], stdout=subprocess.PIPE,
+                                 stderr=subprocess.PIPE, text=True) for name in ("A", "B", "C")]
+    outputs = [c.communicate(timeout=120) for c in children]
+    assert [c.returncode for c in children] == [0, 0, 0], outputs
+    stored = TaskQueue(path)._load()
+    return sorted(stored)
+
+
 def test_production_task_queue_is_unchanged_in_source():
+    # Historical assertion (superseded): `"single-process" in source`. Replaced with a behavioural multi-process check.
+    ids = _three_processes_submit_to_one_queue(__import__("pathlib").Path(tempfile.mkdtemp()))
+    assert len(ids) == 15 and len(set(ids)) == 15
     source = (SERVER / "orchestrator_v1" / "core" / "task_queue.py").read_text(encoding="utf-8")
-    assert "single-process" in source
-    assert "threading.RLock" in source
-    assert "ProcessLock" not in source
+    assert "threading.RLock" in source and "ProcessLock" not in source     # no second lock implementation was introduced
 
 
 def _spawn(root, step, **kwargs):
