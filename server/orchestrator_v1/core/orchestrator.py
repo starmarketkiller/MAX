@@ -32,6 +32,7 @@ from core.ledger import EventLedger  # noqa: E402
 from core.router import route  # noqa: E402
 from core import deterministic_worker  # noqa: E402
 from core import ollama_worker  # noqa: E402
+from core import resource_lease  # noqa: E402
 from core import retry_escalation  # noqa: E402
 from core.context_packet import build_from_task_record  # noqa: E402
 from core.result_packet import build_result_packet, compute_confidence, now_iso  # noqa: E402
@@ -373,6 +374,8 @@ class Orchestrator:
             self.ledger.append("TOOL_USED", task_id, {"tool": tool_name,
                               "model": call["model"], "wall_seconds": call.get("wall_seconds")})
         tool_label = call.get("tool_label") or ("ollama:" + str(call.get("model") or "local"))
+        if not call["success"] and resource_lease.is_denial(call.get("error")):
+            return self._defer_for_resource(task_id, call["error"])
 
         if not call["success"]:
             errors = [call["error"]]
@@ -504,6 +507,16 @@ class Orchestrator:
             classification, record["manifest"],
             already_tried_stronger_local=(decision.tier == "TIER2_LOCAL_STRONG"))
         return self._escalate(task_id, record, target, classification, errors)
+
+    def _defer_for_resource(self, task_id, error):
+        """COG-03 / B: a resource-lease denial is a WAIT, not a model failure. No retry, no escalation (a premium call would not free the
+        resource), no TASK_FAILED. The task is parked with the existing NonBlockingPolicy; its resume probe is the canonical lease, and
+        the dispatcher's policy.evaluate() returns it to QUEUED only when the lease allows a model load again. Never raises."""
+        from core.blocked_policy import NonBlockingPolicy, RESOURCE_MODEL_LOAD
+        result = NonBlockingPolicy(self.queue, self.ledger).block(task_id, "RESOURCE", [RESOURCE_MODEL_LOAD], detail=error)
+        if result.get("status") not in ("BLOCKED", "UNCHANGED"):
+            self.queue.transition(task_id, "BLOCKED", dispatch_last_error=str(error)[:500])
+        return self.queue.get(task_id)
 
     def _finalize_research_extraction(self, record, verified, *, executor, tool_label):
         """Shared local/bridge return gate for source-bound proposals only."""

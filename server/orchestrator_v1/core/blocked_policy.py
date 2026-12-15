@@ -21,6 +21,7 @@ import time
 
 REASONS = ("DEPENDENCY", "RESOURCE", "AUTHORIZATION", "ENDPOINT", "REVIEW", "ENVIRONMENT")
 _NEED = re.compile(r"^(task|resource|authorization|endpoint|review|env):[A-Za-z0-9_.:@<>=\-]{1,100}$")
+RESOURCE_MODEL_LOAD = "resource:model_load"
 MAX_NEEDS = 8
 MAX_HISTORY = 20
 MAX_SAME_FINGERPRINT_RESUMES = 2
@@ -61,6 +62,13 @@ class NonBlockingPolicy:
             if need.startswith("task:"):
                 _, task, state = need.split(":", 2)
                 value = (data.get(task) or {}).get("state") == state
+            elif need == RESOURCE_MODEL_LOAD:
+                # Canonical lease, not a caller probe: the same answer the model call itself will get. Fail closed on anything but True.
+                try:
+                    from . import resource_lease
+                except ImportError:
+                    import resource_lease
+                value = resource_lease.model_load_allowed()[0] is True
             elif self.probe is not None:
                 value = self.probe(need) is True
         except Exception:
