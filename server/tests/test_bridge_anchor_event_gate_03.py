@@ -41,7 +41,10 @@ def test_the_schema_change_is_purely_additive():
     if old.returncode != 0:
         pytest.skip("Gate 02 commit not available in this checkout")
     before = json.loads(old.stdout)["properties"]["event_type"]["enum"]
-    assert [e for e in current if e != ANCHOR_EVENT] == before            # nothing removed, nothing reordered
+    # Convergence 02 added TEAM_MESSAGE (additive, appended last, once). Nothing else may differ: nothing removed, nothing reordered.
+    later_additions = ["TEAM_MESSAGE"]
+    assert [e for e in current if e != ANCHOR_EVENT and e not in later_additions] == before
+    assert all(current.count(e) == 1 for e in later_additions) and current[-len(later_additions):] == later_additions
 
 
 def test_historical_event_types_still_validate_and_the_new_one_validates():
