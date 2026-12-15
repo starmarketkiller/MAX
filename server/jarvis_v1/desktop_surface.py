@@ -46,13 +46,31 @@ def acknowledge_reading(service, message, task_ids, *, attested=False, actor="un
     stored = str(service.conversation_store.get(conversation_id).get("user_id") or "")
     if stored != user_id:
         return {**refused, "reason": "IDENTITY"}
-    for task_id in task_ids:
-        service.ledger.append("OWNER_READ_CONFIRMED", task_id, {
-            "conversation_id": conversation_id, "user_id": user_id,
-            "mission_approved": False,
-        }, actor="desktop_surface")
-    return {"owner_acknowledged": True, "written": True, "mission_approved": False,
-            "reason": "OWNER_CONFIRMED"}
+    # COG-03: a confirmation needs persistent proof of an actual delivery IN THIS conversation (a RESULT_DELIVERED event). An empty list, an unknown
+    # task, a task never delivered, or one delivered elsewhere confirms nothing and writes nothing.
+    accepted, rejected = [], []
+    unique = []
+    for task_id in (task_ids if isinstance(task_ids, (list, tuple)) else []):
+        if task_id not in unique:                 # no hashing: an unhashable id is simply not a delivered task
+            unique.append(task_id)
+    for task_id in unique:
+        delivered = isinstance(task_id, str) and any(
+            (event.get("payload") or {}).get("conversation_id") == conversation_id
+            for event in service.ledger.read_for_task(task_id) if event.get("event_type") == "RESULT_DELIVERED")
+        (accepted if delivered else rejected).append(task_id)
+    if not accepted:
+        return {**refused, "reason": "NO_DELIVERED_RESULT", "rejected": rejected}
+    created = 0
+    for task_id in accepted:
+        _, new = service.ledger.append_once(
+            "OWNER_READ_CONFIRMED", task_id,
+            {"conversation_id": conversation_id, "user_id": user_id, "mission_approved": False},
+            actor="desktop_surface", dedupe_key="owner-read:%s:%s:%s" % (conversation_id, user_id, task_id),
+            legacy_match=lambda e: ((e.get("payload") or {}).get("conversation_id") == conversation_id
+                                    and (e.get("payload") or {}).get("user_id") == user_id))
+        created += 1 if new else 0
+    return {"owner_acknowledged": True, "written": created > 0, "mission_approved": False,
+            "reason": "OWNER_CONFIRMED" if created else "ALREADY_CONFIRMED", "confirmed": accepted, "rejected": rejected}
 
 
 class DesktopSurface:
