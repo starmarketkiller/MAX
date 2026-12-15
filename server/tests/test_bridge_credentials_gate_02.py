@@ -222,14 +222,14 @@ def test_a_crash_between_anchor_and_witness_blocks_until_the_owner_recovers(w, m
         w.anchor.recover(w.intruder, inventory(w.root))
     w.anchor.recover(w.owner, inventory(w.root))                    # explicit, owner-authorised, logged
     assert w.admit(w.request("a", key)) is True
-    notes = [e["payload"].get("note", "") for e in w.ledger.read_for_task("bridge-anchor")]
-    assert any(n.startswith("recovered by ") for n in notes)
+    reasons = [e["payload"].get("reason") for e in w.ledger.read_for_task("bridge-anchor")]
+    assert "recover" in reasons            # Gate 03 / D2: dedicated event with an enumerated reason, no free text
 
 
 def test_an_anchor_built_for_another_replay_store_is_refused(w, tmp_path):
     other = tmp_path / "other-root"
     other.mkdir()
-    foreign = ProtectedAnchor(tmp_path / "elsewhere" / "anchor.bin", other, FakeBackend(), w.witness)
+    foreign = ProtectedAnchor(tmp_path / "elsewhere" / "anchor.bin", other, FakeBackend(), LedgerWitness(w.ledger))
     _, key = w.keyring.issue(w.owner, "a", 600)
     with pytest.raises(PermissionError, match="anchor root"):
         admit_checked(w.adm, foreign, **w.request("a", key))
@@ -246,7 +246,7 @@ def test_the_bridge_adapter_accepts_a_protected_anchor(w):
 @dpapi
 def test_real_dpapi_binds_the_anchor_to_its_own_path(tmp_path):
     x = World(tmp_path, backend=cv.default_backend()).start()
-    moved = ProtectedAnchor(tmp_path / "other-perimeter" / "anchor.bin", x.root, cv.default_backend(), x.witness)
+    moved = ProtectedAnchor(tmp_path / "other-perimeter" / "anchor.bin", x.root, cv.default_backend(), LedgerWitness(x.ledger))
     moved.path.parent.mkdir()
     moved.path.write_bytes(x.anchor.path.read_bytes())              # the file copied into another place cannot be unprotected there
     with pytest.raises(PermissionError, match="anchor unreadable"):

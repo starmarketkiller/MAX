@@ -33,7 +33,13 @@ VERIFY_MISSION = "bridge-verify"
 LEASE_TTL_S = 60.0
 LEASE_USES = cv.MAX_USES
 ANCHOR_TASK = "bridge-anchor"
-ANCHOR_EVENT = "TOOL_USED"          # shared schema NEXUS_EVENT_V1 has no dedicated type; contract delta proposed to the coordinator
+ANCHOR_EVENT = "BRIDGE_ANCHOR_COMMITTED"      # Gate 03 / D2: dedicated type, added additively to NEXUS_EVENT_V1
+LEGACY_ANCHOR_EVENT = "TOOL_USED"             # Gate 02 shape (payload kind=bridge_anchor): still READ, never written again
+ANCHOR_ACTOR = "bridge_anchor"
+ANCHOR_REASONS = ("initialise", "publish", "recover")
+_HEX64 = __import__("re").compile(r"[0-9a-f]{64}")
+_ANCHOR_KEYS = frozenset({"generation", "digest", "anchor_id", "reason", "by", "dedupe_key", "actor"})
+_LEGACY_KEYS = frozenset({"kind", "generation", "digest", "dedupe_key", "actor", "note"})
 KEY_BYTES = 48
 
 
@@ -135,23 +141,83 @@ class Witness:
         raise NotImplementedError
 
 
+def anchor_dedupe_key(anchor_id, generation):
+    return "anchor-%s-%d" % (anchor_id[:16], generation)
+
+
+def anchor_payload_ok(payload, anchor_id=None):
+    """Strict whitelist (no free text, so no credential can ride along). Provenance: actor is the anchor and the idempotency key is
+    derived from (anchor, generation), so a replayed or hand-written event with another key is refused."""
+    try:
+        if not isinstance(payload, dict) or set(payload) != _ANCHOR_KEYS:
+            return False
+        generation = payload["generation"]
+        if type(generation) is not int or generation < 1:
+            return False
+        for name in ("digest", "anchor_id"):
+            if not isinstance(payload[name], str) or not _HEX64.fullmatch(payload[name]):
+                return False
+        if payload["reason"] not in ANCHOR_REASONS or payload["actor"] != ANCHOR_ACTOR:
+            return False
+        if not isinstance(payload["by"], str) or (payload["by"] and not _HEX64.fullmatch(payload["by"])):
+            return False
+        if payload["dedupe_key"] != anchor_dedupe_key(payload["anchor_id"], generation):
+            return False
+        return anchor_id is None or payload["anchor_id"] == anchor_id
+    except Exception:
+        return False
+
+
+def _legacy_ok(payload):
+    return (isinstance(payload, dict) and set(payload) <= _LEGACY_KEYS and payload.get("kind") == "bridge_anchor"
+            and payload.get("actor") == ANCHOR_ACTOR and type(payload.get("generation")) is int and payload["generation"] >= 1
+            and isinstance(payload.get("digest"), str) and bool(_HEX64.fullmatch(payload["digest"])))
+
+
 class LedgerWitness(Witness):
+    """Second LOCAL record in the ledger. Bound to ONE anchor (anchor_id) by ProtectedAnchor. Events that fail the strict shape, carry another
+    actor/anchor, or sit under another task are IGNORED and counted in `rejected` (never trusted, never silently accepted)."""
+
     def __init__(self, ledger):
         self.ledger = ledger
+        self.anchor_id = None
+        self.rejected = 0
 
-    def record(self, generation, digest, note=None):
-        payload = {"kind": "bridge_anchor", "generation": generation, "digest": digest}
-        if note:
-            payload["note"] = note
-        self.ledger.append_once(ANCHOR_EVENT, ANCHOR_TASK, payload, actor="bridge_anchor", dedupe_key="anchor-%d" % generation)
+    def bind(self, anchor_id):
+        if not isinstance(anchor_id, str) or not _HEX64.fullmatch(anchor_id):
+            raise ValueError("anchor id")
+        if self.anchor_id not in (None, anchor_id):
+            raise PermissionError("witness already bound to another anchor")
+        self.anchor_id = anchor_id
+
+    def record(self, generation, digest, reason="publish", by=""):
+        if self.anchor_id is None:
+            raise PermissionError("witness not bound")
+        payload = {"generation": generation, "digest": digest, "anchor_id": self.anchor_id, "reason": reason, "by": by,
+                   "actor": ANCHOR_ACTOR, "dedupe_key": anchor_dedupe_key(self.anchor_id, generation)}
+        body = {k: v for k, v in payload.items() if k not in ("actor", "dedupe_key")}
+        if not anchor_payload_ok(payload, self.anchor_id):
+            raise ValueError("anchor event payload")
+        self.ledger.append_once(ANCHOR_EVENT, ANCHOR_TASK, body, actor=ANCHOR_ACTOR, dedupe_key=payload["dedupe_key"])
 
     def latest(self):
-        seen = [e["payload"] for e in self.ledger.read_for_task(ANCHOR_TASK)
-                if e.get("event_type") == ANCHOR_EVENT and e.get("payload", {}).get("kind") == "bridge_anchor"]
-        if not seen:
-            return None
-        last = max(seen, key=lambda p: p["generation"])
-        return last["generation"], last["digest"]
+        if self.anchor_id is None:
+            raise PermissionError("witness not bound")
+        best, self.rejected = None, 0
+        for event in self.ledger.read_for_task(ANCHOR_TASK):
+            kind, payload = event.get("event_type"), event.get("payload")
+            if kind == ANCHOR_EVENT:
+                ok = anchor_payload_ok(payload, self.anchor_id)
+            elif kind == LEGACY_ANCHOR_EVENT and isinstance(payload, dict) and payload.get("kind") == "bridge_anchor":
+                ok = _legacy_ok(payload)
+            else:
+                continue
+            if not ok:
+                self.rejected += 1
+                continue
+            if best is None or payload["generation"] > best[0]:
+                best = (payload["generation"], payload["digest"])
+        return best
 
 
 class ProtectedAnchor:
@@ -166,6 +232,9 @@ class ProtectedAnchor:
             raise TypeError("backend/witness")
         self.backend = backend
         self.witness = witness
+        self.anchor_id = hashlib.sha256(b"nexus-bridge-anchor-id|" + str(self.path).encode()).hexdigest()
+        if hasattr(witness, "bind"):
+            witness.bind(self.anchor_id)
         self.guard_path = self.path.with_suffix(".guard")
         self._entropy = hashlib.sha256(b"nexus-bridge-anchor|" + str(self.path).encode()).digest()
 
@@ -189,6 +258,11 @@ class ProtectedAnchor:
             os.fsync(handle.fileno())
         os.replace(pending, self.path)
 
+    @staticmethod
+    def _who(owner):
+        """Owner reference for the audit trail: a digest, never the identity string itself."""
+        return hashlib.sha256(b"nexus-bridge-anchor-by|" + str(owner.subject).encode()).hexdigest()
+
     def expected(self):
         """The digest the replay store must have. Anchor and witness must agree on (generation, digest) or nothing is admitted."""
         state = self._read()
@@ -200,7 +274,7 @@ class ProtectedAnchor:
         """Called under the admission guard after a successful admit. File first, witness second: a crash between them blocks (fail closed)."""
         generation, _ = self._read()
         self._write(generation + 1, digest)
-        self.witness.record(generation + 1, digest)
+        self.witness.record(generation + 1, digest, reason="publish")
 
     def initialise(self, owner, digest):
         self._owner(owner)
@@ -208,7 +282,7 @@ class ProtectedAnchor:
             if self.path.exists() or self.witness.latest() is not None:
                 raise PermissionError("already initialised")
             self._write(1, digest)
-            self.witness.record(1, digest, note="initialised by " + str(owner.subject))
+            self.witness.record(1, digest, reason="initialise", by=self._who(owner))
 
     def recover(self, owner, digest):
         """Owner-authorised acceptance of the CURRENT replay state after an interrupted publication. Logged in the witness; never automatic."""
@@ -224,7 +298,7 @@ class ProtectedAnchor:
                     pass
             generation = (max(seen) if seen else 0) + 1
             self._write(generation, digest)
-            self.witness.record(generation, digest, note="recovered by " + str(owner.subject))
+            self.witness.record(generation, digest, reason="recover", by=self._who(owner))
 
     @staticmethod
     def _owner(owner):
