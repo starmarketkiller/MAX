@@ -27,6 +27,7 @@ from jarvis_v1 import principal_admission as pa
 from jarvis_v1 import service_delegation as sd
 from jarvis_v1.bridge_admission import Admission, _AGENT_RE
 from orchestrator_v1.core.identity_lock import IdentityLock
+from jarvis_v1.bridge_witness import ReceiptChainCore
 
 CAPABILITY = "bridge-sign"
 VERIFY_MISSION = "bridge-verify"
@@ -139,6 +140,10 @@ class Witness:
 
     def latest(self):  # pragma: no cover - interface
         raise NotImplementedError
+
+
+class ReceiptChainWitness(ReceiptChainCore, Witness):
+    """Hash-chained receipts + an owner-held pin (see bridge_witness). Implements the Witness interface; the pin is what gives freshness outside the account."""
 
 
 def anchor_dedupe_key(anchor_id, generation):

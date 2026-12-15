@@ -10,8 +10,8 @@ sys.path.insert(0, str(SERVER))
 sys.path.insert(0, str(SERVER / "tests"))
 
 from jarvis_v1.bridge_admission import admit_checked, inventory  # noqa: E402
-from jarvis_v1.bridge_credentials import ProtectedAnchor  # noqa: E402
-from jarvis_v1.bridge_witness import RECEIPT_RE, ReceiptChainWitness  # noqa: E402
+from jarvis_v1.bridge_credentials import ProtectedAnchor, ReceiptChainWitness  # noqa: E402
+from jarvis_v1.bridge_witness import RECEIPT_RE  # noqa: E402
 from test_bridge_credentials_gate_02 import FakeBackend, World  # noqa: E402
 
 D = "d" * 64
@@ -132,7 +132,7 @@ def test_concurrent_writers_leave_one_consistent_chain(tmp_path):
     code = textwrap.dedent("""
         import sys
         sys.path.insert(0, %r)
-        from jarvis_v1.bridge_witness import ReceiptChainWitness
+        from jarvis_v1.bridge_credentials import ReceiptChainWitness
         w = ReceiptChainWitness(%r)
         for g in range(1, 41):
             try:

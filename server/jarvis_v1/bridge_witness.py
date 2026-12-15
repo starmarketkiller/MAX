@@ -15,7 +15,6 @@ import os
 import re
 from pathlib import Path
 
-from jarvis_v1.bridge_credentials import Witness
 from orchestrator_v1.core.identity_lock import IdentityLock
 
 _HEX = re.compile(r"[0-9a-f]{64}")
@@ -27,7 +26,7 @@ def _receipt_hash(generation, digest, prev):
     return hashlib.sha256(b"nexus-witness-v1|" + body.encode("utf-8")).hexdigest()
 
 
-class ReceiptChainWitness(Witness):
+class ReceiptChainCore:                       # pure chain logic; the Witness subclass lives in bridge_credentials (static isolation rule stays strict)
     def __init__(self, path, *, pin=None, signer=None):
         self.path = Path(path)
         self.guard = self.path.with_suffix(".guard")
