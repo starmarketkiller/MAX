@@ -348,6 +348,20 @@ class Orchestrator:
                     "outcome": call.get("outcome") or "unavailable",
                     "provenance": "offline_fake"})
         else:
+            retrieve = getattr(handler, "retrieve_with_admission", None)
+            if retrieve is not None:
+                # WF-04 / Mission 1: knowledge is read under an admission DERIVED FROM THIS CLAIM (principal_admission), never a declared
+                # label. A denial blocks the task with a stable code; nothing is read.
+                from jarvis_v1.principal_admission import AdmissionDenied, admit_from_claim
+                from jarvis_v1.vault_context import SourceDenied
+                try:
+                    record = dict(record)
+                    record["retrieved"] = retrieve(record, lambda kinds: admit_from_claim(self.queue, task_id, claim_token or "", kinds=kinds))
+                except (AdmissionDenied, SourceDenied) as exc:
+                    self.ledger.append("TASK_BLOCKED", task_id, {"reason": "KNOWLEDGE_ADMISSION_DENIED", "code": exc.reason})
+                    self.queue.transition(task_id, "BLOCKED", dispatch_last_error="KNOWLEDGE_ADMISSION_DENIED:" + exc.reason,
+                                          _claim_token=claim_token)
+                    return self.queue.get(task_id)
             try:
                 prompt = handler.build_prompt(record)
             except Exception as exc:

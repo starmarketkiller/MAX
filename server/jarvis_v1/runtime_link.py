@@ -15,6 +15,16 @@ def _row(status, mode, *, called=False, packet=None, reason=None):
     return dict(status=status, mode=mode, model_called=called, real_result=False, independent_review=False, reason=reason, packet=packet)
 
 
+def guarded_admit(base_admit, state):
+    """The dispatcher's `admit` with the owner's RUN/STOP state composed in. It is asked before execution AND again right before an effect
+    is published (COG-03/C), so a STOP stops a mission both before it starts and at the moment it would write. Unreadable state = STOP."""
+    def admit(task_id):
+        if state.stopped():
+            return False
+        return base_admit(task_id) is True
+    return admit
+
+
 def run_bounded(run, packet, *, mode, state, measure=None):
     if mode not in MODES:
         raise ValueError("mode")
