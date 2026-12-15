@@ -8,13 +8,15 @@ from orchestrator_v1.core.resource_lease import model_load_allowed
 from jarvis_v1.cache_pilot.persistent_candidate_cache import PersistentCandidateCache, digest
 
 class AuthenticatedCandidateCache:
-    def __init__(self,root,*,principal,model_digest,verifier_digest,context_digest):
+    def __init__(self,root,*,principal,model_digest,verifier_digest,context_digest,seal_key=None,source_id=None,destination=None):
         self._principal=principal
         scope=self._admit()
         self._scope=scope
         namespace=digest([scope.tenant_id,scope.owner])
         self._cache=PersistentCandidateCache(Path(root)/namespace,scope=namespace,
-            model_digest=model_digest,verifier_digest=verifier_digest,context_digest=context_digest)
+            model_digest=model_digest,verifier_digest=verifier_digest,context_digest=context_digest,seal_key=seal_key,
+            extra_binding=[x for x in (source_id,destination) if x is not None])      # F-G1: source and destination are part of every key
+        self.storage_authenticated=self._cache.storage_authenticated
 
     def _admit(self):
         p=self._principal
@@ -43,3 +45,6 @@ class AuthenticatedCandidateCache:
     def put(self,prompt,raw):
         if not self._guard(): return False
         return self._cache.put(prompt,raw)
+
+    def discard(self,prompt):
+        return self._cache.discard(prompt)

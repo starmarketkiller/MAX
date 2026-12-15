@@ -21,7 +21,7 @@ class SingleFlight:
         key=digest([self.cache.binding,self.scope,prompt])
         with IdentityLock(self.cache.root/("flight-"+key+".lock"),timeout=self.timeout,label="candidate-flight"):
             yield
-    def execute(self,prompt,*,admit,validate,produce):
+    def execute(self,prompt,*,admit,validate,produce,guard=None):
         with self.hold(prompt):
             if admit() is not True:return ("BLOCKED",None)
             raw=self.cache.get(prompt)
@@ -31,8 +31,13 @@ class SingleFlight:
                 raw=produce()
             if not isinstance(raw,str) or validate(raw) is not True:
                 return ("REVIEW_REQUIRED",None)
-            if admit() is not True:return ("BLOCKED",None)
-            if not reused and not self.cache.put(prompt,raw):
-                return ("DEFERRED",None)
-            if admit() is not True:return ("BLOCKED",None)
+            # F-R1: fresh admission + publication under the caller's guard (the lock a revocation also takes); a grant lost right
+            # after publication takes the entry back, so nothing stays published for a revoked grant.
+            with (guard() if guard is not None else __import__("contextlib").nullcontext()):
+                if admit() is not True:return ("BLOCKED",None)
+                if not reused and not self.cache.put(prompt,raw):
+                    return ("DEFERRED",None)
+                if admit() is not True:
+                    if not reused and hasattr(self.cache,"discard"):self.cache.discard(prompt)
+                    return ("BLOCKED",None)
             return ("REUSED" if reused else "PRODUCED",raw)

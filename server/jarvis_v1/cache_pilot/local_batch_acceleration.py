@@ -3,7 +3,7 @@ No automatic fallback, tool execution, persistent cache or production dispatch.
 """
 import json,hashlib
 from contextlib import ExitStack
-def run_batch(worker,jobs,admit,validate,*,max_jobs=8,persistent_cache=None,resource_ready=lambda:True,flight=None):
+def run_batch(worker,jobs,admit,validate,*,max_jobs=8,persistent_cache=None,resource_ready=lambda:True,flight=None,guard=None):
     if not isinstance(jobs,list) or not 1<=len(jobs)<=max_jobs or max_jobs>8:
         raise ValueError("batch limit")
     seen=set();cache={};out=[]
@@ -53,10 +53,17 @@ def run_batch(worker,jobs,admit,validate,*,max_jobs=8,persistent_cache=None,reso
                 out.append(dict(id=jid,status="REVIEW_REQUIRED",model_called=called));continue
             if admit(jid) is not True or resource_ready() is not True:
                 out.append(dict(id=jid,status="BLOCKED",model_called=called));continue
-            cache[key]=raw
-            if persistent_cache is not None and called:
-                persistent_cache.put(prompt, raw)
-            if admit(jid) is not True or resource_ready() is not True:
-                out.append(dict(id=jid,status="BLOCKED",model_called=called));continue
+            # F-R1: the final admission and the publication are ONE step under the caller's guard (the same lock a revocation takes);
+            # publish only after a fresh admit, and take the entry back if the grant is lost right after.
+            with (guard() if guard is not None else ExitStack()):
+                if admit(jid) is not True or resource_ready() is not True:
+                    out.append(dict(id=jid,status="BLOCKED",model_called=called));continue
+                cache[key]=raw
+                if persistent_cache is not None and called:
+                    persistent_cache.put(prompt, raw)
+                    if admit(jid) is not True or resource_ready() is not True:
+                        if hasattr(persistent_cache,"discard"):persistent_cache.discard(prompt)
+                        cache.pop(key,None)
+                        out.append(dict(id=jid,status="BLOCKED",model_called=called));continue
             out.append(dict(id=jid,status="CANDIDATE",model_called=called,result=value))
     return out
