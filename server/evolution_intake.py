@@ -65,6 +65,7 @@ def project_verified_gaps():
             return unavailable("INVALID")
         result = project_gaps(CompanyControlPlane().build(), memory)
         bind_sequence_research(result)
+        result["implementation_inventory"] = project_implementation_inventory()
         if before != (sha256_file(path), sha256_file(checkpoint)):
             return unavailable("CHANGED")
         result.update(memory_state="VERIFIED_SNAPSHOT", memory_records=len(memory.records),
@@ -109,3 +110,29 @@ def bind_sequence_research(result):
             "experimental_evidence": "NOT_CHECKED",
         }
     return result
+
+
+def project_implementation_inventory():
+    """Expose the existing census as historical evidence, not current runtime truth."""
+    from strategy_census_read_model import StrategyCensusCatalog, SOURCES
+    from research_scripts.research_intelligence_v1.memory import sha256_file
+
+    def unavailable():
+        return {"state": "UNAVAILABLE", "items": [], "current_code_verified": False}
+    try:
+        before = {name: sha256_file(path) for name, path in SOURCES.items()}
+        data = StrategyCensusCatalog().build()
+        if data["warnings"] or before != {name: sha256_file(path) for name, path in SOURCES.items()}:
+            return unavailable()
+        rows = data["items"]
+        ids = [row["strategy_id"] for row in rows]
+        if len(set(ids)) != len(ids) or data["count"] != len(rows):
+            return unavailable()
+        return {"state": "HISTORICAL_CENSUS", "items": rows,
+                "count": len(rows), "artifact_hashes": before,
+                "discrepancies": data["source_discrepancies"],
+                "possible_audit_exclusions": data["possibly_excluded"],
+                "current_code_verified": False, "operational": None,
+                "sequence_mapping": "NOT_ESTABLISHED"}
+    except (OSError, ValueError, KeyError, TypeError):
+        return unavailable()

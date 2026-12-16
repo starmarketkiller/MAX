@@ -95,3 +95,34 @@ def test_mismatched_status_not_bound():
     from evolution_intake import bind_sequence_research
     r={"drafts":[{"work_item_id":"WI-SEQ-0003","source_status":"WRONG"}]}
     assert bind_sequence_research(r)["drafts"][0]["research_evidence"]["state"] == "UNAVAILABLE"
+
+
+def test_original_implementation_inventory():
+    from evolution_intake import project_verified_gaps
+    result=project_verified_gaps()
+    i=result["implementation_inventory"]
+    assert i["state"] == "HISTORICAL_CENSUS"
+    assert i["count"] == len(i["items"]) == 83
+    assert len(i["discrepancies"]) == 47
+    assert len(i["possible_audit_exclusions"]) == 4
+    assert i["current_code_verified"] is False
+    assert i["operational"] is None
+    assert i["sequence_mapping"] == "NOT_ESTABLISHED"
+    assert all(d["asset_coverage"]["nexus_code"] == "NOT_CHECKED" for d in result["drafts"])
+
+def test_inventory_warning_fails_closed(monkeypatch):
+    from evolution_intake import project_implementation_inventory
+    from strategy_census_read_model import StrategyCensusCatalog
+    monkeypatch.setattr(StrategyCensusCatalog,"build",lambda self: {"warnings":[{"error":"missing"}]})
+    assert project_implementation_inventory()["state"] == "UNAVAILABLE"
+
+def test_inventory_detects_change(monkeypatch):
+    from evolution_intake import project_implementation_inventory
+    from research_scripts.research_intelligence_v1 import memory
+    original=memory.sha256_file
+    calls=[]
+    def changed(path):
+        calls.append(path)
+        return original(path) if len(calls)<=3 else "changed"
+    monkeypatch.setattr(memory,"sha256_file",changed)
+    assert project_implementation_inventory()["state"] == "UNAVAILABLE"
