@@ -166,9 +166,26 @@ def test_the_result_is_accepted_while_the_authority_holds(tmp_path, monkeypatch)
     bridge.admit = da.build_dispatch_admit(orch.queue, base=da.owner_admit(orch.queue))
     waiting(orch, "TASK_G")
     claimed = bridge.claim("pc-1", [CAP])
-    monkeypatch.setattr(orch, "accept_local_bridge_result", lambda *a, **k: {"state": "REVIEW_REQUIRED"})
+    def apply_with_receipt(task_id, **k):
+        # TC-07: history - this stub used to return a bare dict, i.e. an effect with NO receipt, and the job still became COMPLETED. That is exactly what
+        # TC-07 forbids (see the next test). The effect now writes the receipt the way the real orchestrator does: in the queue transition.
+        orch.queue.transition(task_id, "COMPLETED", bridge_receipt=dict(k["receipt"], applied_state="COMPLETED"))
+        return orch.queue.get(task_id)
+
+    monkeypatch.setattr(orch, "accept_local_bridge_result", apply_with_receipt)
     out = bridge.submit_result("TASK_G", "pc-1", claimed["lease"]["token"], "r1", "text", {})
-    assert out == {"state": "REVIEW_REQUIRED"} and job(bridge, "TASK_G")["status"] == "COMPLETED"
+    assert out["state"] == "COMPLETED" and job(bridge, "TASK_G")["status"] == "COMPLETED"
+
+
+def test_an_effect_without_a_receipt_is_not_completed_even_while_the_authority_holds(tmp_path, monkeypatch):
+    orch, bridge = build(tmp_path)
+    bridge.admit = da.build_dispatch_admit(orch.queue, base=da.owner_admit(orch.queue))
+    waiting(orch, "TASK_G")
+    claimed = bridge.claim("pc-1", [CAP])
+    monkeypatch.setattr(orch, "accept_local_bridge_result", lambda *a, **k: {"state": "REVIEW_REQUIRED"})
+    with pytest.raises(PermissionError, match="no matching receipt"):
+        bridge.submit_result("TASK_G", "pc-1", claimed["lease"]["token"], "r1", "text", {})
+    assert job(bridge, "TASK_G")["status"] == "FINALIZING"
 
 
 # ---- owner_admit itself -----------------------------------------------------------------------------------------------------------
