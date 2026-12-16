@@ -147,7 +147,7 @@ class Orchestrator:
                           "executor": decision.executor, "reason": decision.reason})
 
         if decision.tier == "TIER0_DETERMINISTIC":
-            return self._run_deterministic(task_id, record, decision, claim_token=claim_token)
+            return self._run_deterministic(task_id, record, decision, claim_token=claim_token, effect_gate=effect_gate)
         if decision.tier in ("TIER1_LOCAL_CHEAP", "TIER2_LOCAL_STRONG"):
             return self._run_local(task_id, record, decision, claim_token=claim_token, effect_gate=effect_gate)
         # ESCALATION_REQUIRED diretta dal router (nessun tentativo locale possibile)
@@ -163,7 +163,7 @@ class Orchestrator:
                                                      "classification": "CLAIM_LOST_AFTER_EFFECT"})
         return self.queue.get(task_id)
 
-    def _run_deterministic(self, task_id, record, decision, claim_token=None):
+    def _run_deterministic(self, task_id, record, decision, claim_token=None, effect_gate=None):
         start = now_iso()
         action = record["action"]
         params = record["action_params"]
@@ -253,7 +253,8 @@ class Orchestrator:
         self.ledger.append("TASK_FAILED", task_id, {"action": action, "errors": result["errors"],
                           "classification": classification})
         target = retry_escalation.decide_escalation_target(classification, record["manifest"])
-        return self._escalate(task_id, record, target, classification, result["errors"])
+        # WF-05: an empty error list classifies as LOCAL_MODEL_CAPABILITY -> strong LOCAL retry, which re-enters _run_local: it must keep the claim and the gate
+        return self._escalate(task_id, record, target, classification, result["errors"], claim_token=claim_token, effect_gate=effect_gate)
 
     def _stop_plan_consult(self, task_id, start, result):
         """A failed plan read stops. It does not escalate to a model."""
