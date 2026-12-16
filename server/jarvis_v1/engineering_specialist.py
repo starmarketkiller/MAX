@@ -17,7 +17,7 @@ import requests
 
 from core.orchestrator import ApplyResult, LocalTaskHandler, VerifyResult
 from orchestrator_v1.core.ollama_worker import (
-    OLLAMA_BASE, call_local_model, is_ollama_reachable, try_parse_json)
+    OLLAMA_BASE, call_local_model, is_admission_denial, is_ollama_reachable, try_parse_json)
 
 from jarvis_v1.ministral_task_compiler import encode_bounded_output
 from jarvis_v1.mission_sequence_runner import MissionSequenceRunner
@@ -852,6 +852,8 @@ class SpecialistHandler(LocalTaskHandler):
         }, actor=ACTION)
         if not result.get("success"):
             error = str(result.get("error") or "")
+            if is_admission_denial(error):
+                return "SPECIALIST stop RESOURCE_WAIT"
             if "timed out" in error.lower() or "timeout" in error.lower():
                 raise TimeoutError("specialist model timed out")
             return "SPECIALIST stop EXECUTOR_UNAVAILABLE"

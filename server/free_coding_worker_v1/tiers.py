@@ -57,7 +57,9 @@ def try_local(objective, workspace, target_paths, *, model="ministral-3:3b", tim
         "fuori dal JSON.")
     call = ollama_worker.call_local_model(prompt, model=model, timeout=timeout, json_mode=True)
     if not call["success"]:
+        waiting = ollama_worker.is_admission_denial(call.get("error"))
         return {"attempted": True, "success": False, "changed_files": {},
+               "admission": "WAIT" if waiting else None,
                "reason": call.get("error") or "chiamata locale fallita"}
 
     parsed = ollama_worker.try_parse_json(call["response_text"])

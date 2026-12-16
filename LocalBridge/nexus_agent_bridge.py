@@ -137,9 +137,12 @@ class BridgeClient:
         try:
             call = ollama_worker.call_local_model(job["prompt"], model=job["model"])
             if not call["success"]:
+                failure_class = "LOCAL_MODEL_UNAVAILABLE"
+                if ollama_worker.is_admission_denial(call.get("error")):
+                    failure_class = str(call.get("error"))
                 return self._request("/api/jarvis/local-bridge/failure", {
                     "task_id": task_id, "lease_token": lease["token"],
-                    "failure_class": "LOCAL_MODEL_UNAVAILABLE"})
+                    "failure_class": failure_class})
             action = job["task_record"].get("action")
             if not action and job.get("capability") == "complex_code_change":
                 action = "conversational_programming"

@@ -301,13 +301,23 @@ class LocalAgentBridgeV1:
 
     def report_failure(self, task_id, bridge_id, lease_token, failure_class):
         safe_failure = str(failure_class or "LOCAL_BRIDGE_FAILURE")[:120]
+        from core.ollama_worker import is_admission_denial
+        waiting = is_admission_denial(safe_failure)
         with self._lock:
             data = self._load()
             job = self._leased_job(data, task_id, bridge_id, lease_token)
-            retry = job["attempts"] < self.MAX_ATTEMPTS
+            retry = True if waiting else job["attempts"] < self.MAX_ATTEMPTS
             job.update({"status": "QUEUED" if retry else "FAILED", "lease": None,
                         "last_error": safe_failure, "updated_at": _iso()})
             self._save(data)
+        if waiting:
+            self.ledger.append("TASK_BLOCKED", task_id,
+                               {"transport": "local_agent_bridge_v1", "bridge_id": bridge_id,
+                                "failure_class": safe_failure, "admission": "WAIT",
+                                "retry_scheduled": True, "attempt": job["attempts"]},
+                               actor="local_agent_bridge_v1")
+            return {"task_id": task_id, "retry_scheduled": True, "attempt": job["attempts"],
+                    "admission": "WAIT"}
         self.ledger.append("TASK_FAILED", task_id,
                            {"transport": "local_agent_bridge_v1", "bridge_id": bridge_id,
                             "failure_class": safe_failure,
