@@ -25,7 +25,7 @@ sys.path.insert(0, str(REVIEW_PIPELINE))
 
 from core.capability import load_registry  # noqa: E402
 from core.ledger import EventLedger  # noqa: E402
-from core.ollama_worker import call_local_model, is_ollama_reachable  # noqa: E402
+from core.ollama_worker import call_local_model, is_admission_denial, is_ollama_reachable  # noqa: E402
 from core.orchestrator import Orchestrator  # noqa: E402
 from core.task_queue import new_task_id  # noqa: E402
 import jarvis_delivery  # noqa: E402
@@ -1002,6 +1002,10 @@ class JarvisService:
         # not yet resident in Ollama) vs ~6s warm; 45s failed real traffic.
         if not call.get("success") or not (call.get("response_text") or "").strip():
             error_code = call.get("error") or "GATEWAY_EMPTY_REPLY"
+            if is_admission_denial(error_code):
+                return self._response(message, "ANSWER",
+                    "Il modello locale è occupato. La richiesta resta in attesa.",
+                    status="WAITING", confidence="MEDIUM")
             messages = {"GATEWAY_NOT_CONFIGURED": "Gateway Mistral non configurato.",
                         "GATEWAY_HTTP_401": "Autenticazione gateway fallita (401).",
                         "GATEWAY_HTTP_403": "Autenticazione gateway fallita (403).",
@@ -1262,6 +1266,16 @@ class JarvisService:
             prompt = ("Riassumi in italiano questi fatti canonici senza aggiungere fatti o giudizi. "
                       "Rispondi in massimo 6 frasi. JSON:\n" + json.dumps(facts, ensure_ascii=False))
             call = call_local_model(prompt, timeout=60, ensure_single_resident=False)
+            if is_admission_denial(call.get("error")):
+                self.ledger.append("QUERY_EXECUTED", None,
+                                   {"message_id": message["message_id"], "local_model_used": False,
+                                    "admission": "WAIT", "premium_calls": premium_calls},
+                                   actor="jarvis_service")
+                return self._response(message, "ANSWER", summary,
+                                      details={**facts, "premium_calls": premium_calls,
+                                               "local_model_used": False, "admission": "WAIT"},
+                                      status="WAITING", confidence="MEDIUM",
+                                      generated_by="jarvis_deterministic_fallback")
             if call["success"] and call.get("response_text"):
                 summary = call["response_text"].strip(); local_used = True
         self.ledger.append("QUERY_EXECUTED", None,

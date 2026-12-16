@@ -43,6 +43,12 @@ def run_batch(worker,jobs,admit,validate,*,max_jobs=8,persistent_cache=None,reso
                 result=worker.call_local_model(prompt,model="ministral-3:3b",num_ctx=2048,num_predict=256,temperature=0,timeout=60,json_mode=True,ensure_single_resident=False,keep_alive=0)
                 called=True
                 if result.get("success") is not True:
+                    from orchestrator_v1.core.ollama_worker import is_admission_denial
+                    if is_admission_denial(result.get("error")):
+                        out.append(dict(id=jid,status="DEFERRED",model_called=False,admission="WAIT"))
+                        for rest in jobs[jobs.index(job)+1:]:
+                            out.append(dict(id=rest["id"],status="DEFERRED",model_called=False,admission="WAIT"))
+                        break
                     out.append(dict(id=jid,status="LOCAL_FAILED",model_called=True));break
                 raw=result.get("response_text")
             try:

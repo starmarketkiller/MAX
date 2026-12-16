@@ -180,12 +180,11 @@ def prepare_model(explicit=None):
 
 def _model_failure(call):
     error = str(call.get("error") or "MODEL_CALL_FAILED")
+    deferred = _lease_deferral(error)
+    if deferred:
+        return deferred
     if error.startswith("MODEL_NOT_INSTALLED"):
         return {"ok": False, "error": error, "status": 409}
-    if error.startswith(("RESOURCE_LEASED_BY_HEAVY_MISSION", "LEASE_UNREADABLE")):
-        # Rinvio deliberato (missione pesante in corso, MASTER-UNIFICATION-01): NON e' un guasto del modello.
-        # 503 = riprovare dopo; il chiamante non deve contare questo esito come modello/infrastruttura rotti.
-        return {"ok": False, "error": error, "status": 503}
     return {"ok": False, "error": f"MODEL_CALL_FAILED: {error}", "status": 502}
 
 
@@ -252,10 +251,10 @@ def _model_resident(model_name):
 
 
 def _lease_deferral(error):
-    """A resource lease is retryable. It is not a broken model."""
+    """A resource lease or a busy model is a wait. It is not a broken model."""
     text = str(error or "")
-    if text.startswith(("RESOURCE_LEASED_", "LEASE_OWNER_UNVERIFIABLE_", "LEASE_LEGACY_", "LEASE_UNREADABLE")):   # decisione C: ogni diniego del lease e' un rinvio
-        return {"ok": False, "error": text, "status": 503}
+    if text.startswith(("RESOURCE_LEASED_", "LEASE_OWNER_UNVERIFIABLE_", "LEASE_LEGACY_", "LEASE_UNREADABLE")) or ollama_worker.is_admission_denial(text):
+        return {"ok": False, "error": text, "status": 503, "admission": "WAIT"}
     return None
 
 
@@ -349,6 +348,9 @@ def complete(prompt, *, model=None, timeout=None, call_local_model=None):
     except Exception as exc:  # noqa: BLE001 - never leak an unhandled error to the caller
         return {"ok": False, "error": f"MODEL_CALL_FAILED: {type(exc).__name__}", "status": 502}
     if not call.get("success"):
+        deferred = _lease_deferral(call.get("error"))
+        if deferred:
+            return deferred
         return {"ok": False, "error": f"MODEL_CALL_FAILED: {call.get('error')}", "status": 502}
     text = (call.get("response_text") or "").strip()
     if not text:
