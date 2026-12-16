@@ -52,9 +52,10 @@ class LocalAgentBridgeV1:
     ACTIVE_JOB_STATES = {"QUEUED", "LEASED"}
 
     def __init__(self, orchestrator, *, state_path, secret="", heartbeat_ttl=45,
-                 lease_seconds=300, max_requests_per_minute=60, clock=time.time, admission=None):
+                 lease_seconds=300, max_requests_per_minute=60, clock=time.time, admission=None, admit=None):
         self.orchestrator = orchestrator
         self.queue = orchestrator.queue
+        self.admit = admit        # TC-02: callable(task_id) -> bool; None = no perimeter (explicit operator rollback)
         self.ledger = orchestrator.ledger
         self.state_path = Path(state_path)
         self.state_path.parent.mkdir(parents=True, exist_ok=True)
@@ -226,6 +227,8 @@ class LocalAgentBridgeV1:
                     continue
                 if task["state"] != "WAITING_PROVIDER" or job["capability"] not in offered:
                     continue
+                if not self._admitted(job["task_id"]):      # TC-02: STOP / owner scope withdrawn while the job waited: not handed out, attempt untouched
+                    continue
                 token = secrets.token_urlsafe(32)
                 job["status"] = "LEASED"
                 job["attempts"] += 1
@@ -245,6 +248,14 @@ class LocalAgentBridgeV1:
                                                    "model", "prompt", "task_record", "lease")}
             self._save(data)
         return None
+
+    def _admitted(self, task_id):
+        if self.admit is None:
+            return True
+        try:
+            return self.admit(task_id) is True
+        except Exception:  # noqa: BLE001 - fail closed
+            return False
 
     def _leased_job(self, data, task_id, bridge_id, lease_token):
         job = data["jobs"].get(task_id)
@@ -284,6 +295,8 @@ class LocalAgentBridgeV1:
                     raise PermissionError("result id replayed with different payload")
                 return self.queue.get(task_id)
             job = self._leased_job(data, task_id, bridge_id, lease_token)
+        if not self._admitted(task_id):                     # TC-02: a result is an effect: the authority must still hold when it is accepted
+            raise PermissionError("bridge authority withdrawn")
         record = self.orchestrator.accept_local_bridge_result(
             task_id, executor=job["executor"], response_text=response_text,
             verification=verification, bridge_id=bridge_id)
@@ -307,6 +320,9 @@ class LocalAgentBridgeV1:
             data = self._load()
             job = self._leased_job(data, task_id, bridge_id, lease_token)
             retry = True if waiting else job["attempts"] < self.MAX_ATTEMPTS
+            if waiting:                                     # TC-02: a WAIT is not an attempt (claim() counted it): give it back, keep a visible count
+                job["attempts"] = max(0, job["attempts"] - 1)
+                job["waits"] = int(job.get("waits") or 0) + 1
             job.update({"status": "QUEUED" if retry else "FAILED", "lease": None,
                         "last_error": safe_failure, "updated_at": _iso()})
             self._save(data)

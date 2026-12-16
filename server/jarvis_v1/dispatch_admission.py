@@ -31,16 +31,36 @@ def claim_admit(queue):
     return admit
 
 
+BRIDGE_STATE = "WAITING_PROVIDER"
+
+
+def owner_admit(queue):
+    """TC-02: authority for a task that left the dispatcher and waits for a local-agent bridge. The dispatcher claim is released by then, so the proof is the
+    task itself: it must still be waiting for a provider AND be authorised for the server's owner scope (task_authorization, same rule as the claim path)."""
+    from jarvis_v1.principal_admission import _owner_scope
+    from jarvis_v1.task_authorization import authorize_task_access
+
+    def admit(task_id):
+        try:
+            record = queue.get(task_id)
+            if record.get("state") != BRIDGE_STATE:
+                return False
+            return bool(authorize_task_access(queue, record, _owner_scope()).allowed)
+        except Exception:  # noqa: BLE001 - unknown task, unreadable queue, unreadable scope: closed
+            return False
+    return admit
+
+
 def dispatch_admission_mode(mode=None):
     value = str(mode if mode is not None else os.environ.get(MODE_ENV, "enforce")).strip().lower()
     return "off" if value == "off" else "enforce"
 
 
-def build_dispatch_admit(queue, *, mode=None, state_path=None):
-    """-> callable(task_id) -> bool, or None only for the explicit operator rollback `off`."""
+def build_dispatch_admit(queue, *, mode=None, state_path=None, base=None):
+    """-> callable(task_id) -> bool, or None only for the explicit operator rollback `off`. `base` replaces the claim proof (the bridge uses owner_admit)."""
     if dispatch_admission_mode(mode) == "off":
         return None
-    base = claim_admit(queue)
+    base = base if base is not None else claim_admit(queue)
     path = state_path if state_path is not None else (os.environ.get(STATE_ENV) or None)
     if path is None:
         return base

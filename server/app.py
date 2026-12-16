@@ -1618,15 +1618,17 @@ JARVIS_SERVICE.set_multi_stage_executor(JARVIS_MULTI_STAGE_EXECUTOR)
 JARVIS_PROVIDER_CONNECTOR = ProviderConnectorV1(JARVIS_SERVICE.orchestrator,
                                                telegram_notifier=_jarvis_proactive_notify)
 JARVIS_SERVICE.set_provider_connector(JARVIS_PROVIDER_CONNECTOR)
+from jarvis_v1.dispatch_admission import build_dispatch_admit, dispatch_admission_mode, owner_admit  # noqa: E402
+JARVIS_BRIDGE_ADMIT = build_dispatch_admit(JARVIS_SERVICE.queue, base=owner_admit(JARVIS_SERVICE.queue))
 JARVIS_LOCAL_AGENT_BRIDGE = LocalAgentBridgeV1(
     JARVIS_SERVICE.orchestrator,
+    admit=JARVIS_BRIDGE_ADMIT,
     state_path=_JARVIS_STATE_DIR / "local_agent_bridge_v1.json",
     secret=os.environ.get("NEXUS_LOCAL_AGENT_BRIDGE_SECRET", ""),
     heartbeat_ttl=int(os.environ.get("NEXUS_LOCAL_AGENT_BRIDGE_HEARTBEAT_TTL", "45")),
     lease_seconds=int(os.environ.get("NEXUS_LOCAL_AGENT_BRIDGE_LEASE_SECONDS", "300")))
 if JARVIS_LOCAL_AGENT_BRIDGE.configured:
     JARVIS_SERVICE.orchestrator.set_local_bridge(JARVIS_LOCAL_AGENT_BRIDGE)
-from jarvis_v1.dispatch_admission import build_dispatch_admit, dispatch_admission_mode  # noqa: E402
 
 # TC-01: the main dispatcher now carries the authorisation perimeter the runtime already applies at effect time (claim + owner scope + optional owner STOP),
 # asked before execution and again as the effect gate. NEXUS_DISPATCH_ADMISSION=off is the explicit, reported operator rollback.
