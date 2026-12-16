@@ -68,3 +68,30 @@ def test_corrupt_memory(monkeypatch, tmp_path):
     result=project_verified_gaps()
     assert result["memory_state"] == "UNREADABLE"
     assert result["drafts"] == []
+
+
+def test_actual_sequence_research_binding():
+    from evolution_intake import project_verified_gaps
+    result=project_verified_gaps()
+    assert len(result["drafts"]) == 14
+    for d in result["drafts"]:
+        e=d["research_evidence"]
+        assert e["state"] == "REFERENCES_BOUND"
+        assert e["sequence_id"] == d["work_item_id"][3:]
+        assert e["claim_ids"] and e["source_ids"]
+        assert e["outcome_tested"] is False
+        assert e["validation"] == "NOT_VERIFIED"
+        assert d["research_first"] == "PENDING"
+        assert not d["executable"]
+
+def test_catalog_warning_blocks_binding(monkeypatch):
+    from evolution_intake import bind_sequence_research
+    from sequence_research_read_model import SequenceResearchCatalog
+    monkeypatch.setattr(SequenceResearchCatalog,"build",lambda self,force=False: {"warnings":[{"code":"INVALID"}]})
+    r={"drafts":[{"work_item_id":"WI-SEQ-0003","source_status":"NEEDS_ADDITIONAL_SPECIFICATION"}]}
+    assert bind_sequence_research(r)["drafts"][0]["research_evidence"]["state"] == "UNAVAILABLE"
+
+def test_mismatched_status_not_bound():
+    from evolution_intake import bind_sequence_research
+    r={"drafts":[{"work_item_id":"WI-SEQ-0003","source_status":"WRONG"}]}
+    assert bind_sequence_research(r)["drafts"][0]["research_evidence"]["state"] == "UNAVAILABLE"

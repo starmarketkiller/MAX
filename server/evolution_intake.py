@@ -64,6 +64,7 @@ def project_verified_gaps():
         if memory.verify():
             return unavailable("INVALID")
         result = project_gaps(CompanyControlPlane().build(), memory)
+        bind_sequence_research(result)
         if before != (sha256_file(path), sha256_file(checkpoint)):
             return unavailable("CHANGED")
         result.update(memory_state="VERIFIED_SNAPSHOT", memory_records=len(memory.records),
@@ -72,3 +73,39 @@ def project_verified_gaps():
         return result
     except (OSError, ValueError, KeyError, TypeError):
         return unavailable("UNREADABLE")
+
+
+def bind_sequence_research(result):
+    """Reuse the canonical sequence catalog; evidence pointers, not approval."""
+    from sequence_research_read_model import SequenceResearchCatalog, FILES
+    from research_scripts.research_intelligence_v1.memory import sha256_file
+
+    catalog = SequenceResearchCatalog()
+    try:
+        before = {name: sha256_file(catalog.artifact_dir / name) for name in FILES.values()}
+        data = catalog.build(force=True)
+        after = {name: sha256_file(catalog.artifact_dir / name) for name in FILES.values()}
+        valid = before == after and not data["warnings"]
+    except (OSError, ValueError, KeyError, TypeError):
+        valid = False
+    for draft in result["drafts"]:
+        evidence = {"state": "UNAVAILABLE", "claim_ids": [], "source_ids": [],
+                    "outcome_tested": None, "validation": "NOT_VERIFIED"}
+        key = draft["work_item_id"]
+        row = data["sequences"].get(key[3:]) if valid and key.startswith("WI-SEQ-") else None
+        if row and row.get("implementation_status") == draft["source_status"]:
+            evidence.update(state="REFERENCES_BOUND",
+                            sequence_id=row["sequence_id"],
+                            mechanism_id=row["mechanism_id"],
+                            claim_ids=sorted(set(row.get("source_claim_ids") or [])),
+                            source_ids=sorted({x["source_id"] for x in row.get("sources", [])}),
+                            outcome_tested=row.get("provenance", {}).get("outcome_tested"),
+                            catalog_hashes=before)
+        draft["research_evidence"] = evidence
+        draft["asset_coverage"] = {
+            "research": evidence["state"],
+            "acquired_repositories": "NOT_CHECKED",
+            "nexus_code": "NOT_CHECKED",
+            "experimental_evidence": "NOT_CHECKED",
+        }
+    return result
