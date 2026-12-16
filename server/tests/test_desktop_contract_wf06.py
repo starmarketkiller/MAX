@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 
 SERVER = Path(__file__).resolve().parents[1]
-for p in (str(SERVER), str(SERVER / "tests")):
+for p in (str(SERVER), str(SERVER / "tests"), str(SERVER / "orchestrator_v1")):      # `core` (the orchestrator package alias) must resolve when this file runs alone
     if p not in sys.path:
         sys.path.insert(0, p)
 
