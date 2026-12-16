@@ -69,11 +69,25 @@ def test_one_recovered_sample_resets_the_count(tmp_path):
     assert w.breach is None
 
 
-def test_unmeasurable_memory_is_recorded_and_never_a_breach(tmp_path):
-    w = dog(tmp_path, [None, None, None, None])
-    for _ in range(4):
+def test_a_few_unmeasurable_samples_are_recorded_and_are_not_a_breach(tmp_path):
+    w = dog(tmp_path, [None] * 5)
+    for _ in range(5):
         w.sample_once()
     assert w.breach is None and json.loads((tmp_path / "t.jsonl").read_text().splitlines()[0])["level"] == "UNKNOWN"
+
+
+def test_sustained_unmeasurable_memory_stops_the_mission_as_a_wait(tmp_path):
+    w = dog(tmp_path, [None] * 6)
+    for _ in range(6):
+        w.sample_once()
+    assert w.breach == "RESOURCE_RAM_UNMEASURABLE_ABORT" and ow.is_admission_denial(w.breach)
+
+
+def test_one_readable_sample_resets_the_unmeasurable_count(tmp_path):
+    w = dog(tmp_path, [None] * 5 + [8.0] + [None] * 5)
+    for _ in range(11):
+        w.sample_once()
+    assert w.breach is None
 
 
 def test_warn_is_not_a_breach(tmp_path):
@@ -284,3 +298,130 @@ def test_a_completed_task_without_durable_evidence_is_not_a_verified_result():
 
 def test_a_queued_task_is_not_interrupted():
     assert mr.classify({"state": "QUEUED", "action": "implement_fix"}, [])["state"] == mr.NOT_INTERRUPTED
+
+
+# ---- WF-06 convergence: model-use lease, unmeasurable policy in the runtime, honest recovery states ---------------------------------------
+@pytest.fixture
+def use_dir(tmp_path, monkeypatch):
+    d = tmp_path / "use"
+    d.mkdir()
+    monkeypatch.setenv("NEXUS_MODEL_USE_DIR", str(d))
+    return d
+
+
+def test_a_second_user_of_the_same_model_is_a_wait_and_the_first_is_not_disturbed(use_dir):
+    with ow.model_use("m1"):
+        with pytest.raises(ow.ModelInUse) as busy:
+            with ow.model_use("m1"):
+                pass
+        assert busy.value.reason == "RESOURCE_MODEL_IN_USE_m1" and ow.is_admission_denial(busy.value.reason)
+        with pytest.raises(ow.ModelInUse):
+            with ow.model_use("m1"):
+                pass
+
+
+def test_the_model_is_usable_again_after_release_and_after_an_exception(use_dir):
+    with ow.model_use("m1"):
+        pass
+    with pytest.raises(RuntimeError):
+        with ow.model_use("m1"):
+            raise RuntimeError("inside")
+    with ow.model_use("m1"):
+        pass
+
+
+def test_different_models_do_not_block_each_other(use_dir):
+    with ow.model_use("m1"):
+        with ow.model_use("m2"):
+            pass
+
+
+def test_a_hard_killed_holder_does_not_block_forever(use_dir):
+    script = ("import os,sys,time\nsys.path.insert(0, sys.argv[1])\nfrom orchestrator_v1.core import ollama_worker as ow\n"
+              "with ow.model_use(\"m9\"):\n    print(\"held\", flush=True)\n    time.sleep(120)\n")
+    child = subprocess.Popen([sys.executable, "-c", script, str(SERVER)], stdout=subprocess.PIPE, text=True, env={**__import__("os").environ})
+    try:
+        assert child.stdout.readline().strip() == "held"
+        with pytest.raises(ow.ModelInUse):
+            with ow.model_use("m9"):
+                pass
+        child.kill()
+        child.wait(timeout=10)
+        deadline = time.time() + 10
+        while True:
+            try:
+                with ow.model_use("m9", timeout=1.0):
+                    break
+            except ow.ModelInUse:
+                assert time.time() < deadline, "a dead holder kept the model locked"
+                time.sleep(0.2)
+    finally:
+        child.kill()
+
+
+def test_call_local_model_does_not_reach_ollama_while_another_user_holds_the_model(use_dir, monkeypatch):
+    monkeypatch.setattr(ow, "model_admission", lambda m, **k: (True, "ADMITTED"))
+    monkeypatch.setattr(ow, "list_installed_models", lambda **k: (["m1"], None))
+    monkeypatch.setattr(ow, "model_is_installed", lambda m, names: True)
+    monkeypatch.setattr(ow, "_unload_other_models", lambda m: None)
+    monkeypatch.setattr(ow.requests, "post", lambda *a, **k: (_ for _ in ()).throw(AssertionError("Ollama was called")))
+    with ow.model_use("m1"):
+        out = ow.call_local_model("hi", model="m1")
+    assert out["success"] is False and out["error"] == "RESOURCE_MODEL_IN_USE_m1"
+
+
+def test_a_mission_whose_model_is_in_use_by_another_never_spawns_the_agent_and_parks_as_a_wait(world, use_dir):
+    world.install(free_fn=lambda: 8.0)
+    submit(world)
+    with ow.model_use(ic.ow.DEFAULT_MODEL):
+        run(world)
+    r = rec(world)
+    assert world.agent.calls == [] and r["state"] == "BLOCKED" and (r.get("block") or {}).get("reason") == "RESOURCE"
+    assert verdict(world)["state"] == mr.WAITING_RESOURCE and world.released == [ic.ow.DEFAULT_MODEL]
+
+
+def test_unmeasurable_memory_during_the_mission_parks_it_as_a_wait(world):
+    world.install(free_fn=lambda: None)
+    submit(world)
+    run(world)
+    r = rec(world)
+    assert r["state"] == "BLOCKED" and (r.get("block") or {}).get("reason") == "RESOURCE" and not (r.get("result_packet") or {}).get("artifacts_created")
+
+
+def test_a_running_task_not_confirmed_orphaned_is_in_flight_unverified_not_interrupted(world):
+    m = ic.manifest("TASK_LIVE", pa.configured_owner_user())
+    world.orch.submit(m, action="implement_fix", action_params={"fixture_id": "listkit_chunk"})
+    world.orch.queue.claim_next("worker-alive", lease_seconds=60)
+    world.orch.queue.transition("TASK_LIVE", "RUNNING", executor="x")
+    v = verdict(world, "TASK_LIVE")
+    assert v["state"] == mr.IN_FLIGHT_UNVERIFIED and v["retry_allowed"] is False and v["automatic"] is False
+
+
+def test_when_recovery_is_disabled_a_running_task_stays_unverified_and_untouched(world, monkeypatch):
+    tq = sys.modules[type(world.orch.queue).__module__]      # the module the queue really lives in (orchestrator imports it as `core.task_queue`)
+
+    class Held:
+        reason = "COORDINATOR_HELD_BY_ANOTHER_PROCESS"
+
+        def acquire(self):
+            return False
+    monkeypatch.setattr(tq, "coordinator_for", lambda path: Held())
+    t = in_flight(world)
+    out = mr.recovery_report(world.orch.queue, world.orch.ledger, "recoverer")
+    v = next(x for x in out["tasks"] if x["task_id"] == t)
+    assert out["recovery_enabled"] is False and out["recovered"] == [] and rec(world, t)["state"] == "RUNNING"
+    assert v["state"] == mr.IN_FLIGHT_UNVERIFIED and v["retry_allowed"] is False
+
+
+def test_a_real_process_killed_mid_run_is_recovered_and_classified_retry_allowed_but_not_automatic(world, tmp_path):
+    m = ic.manifest("TASK_KILLED", pa.configured_owner_user())
+    world.orch.submit(m, action="implement_fix", action_params={"fixture_id": "listkit_chunk"})
+    script = ("import os,sys\nsys.path.insert(0, sys.argv[1])\nfrom orchestrator_v1.core.orchestrator import Orchestrator\n"
+              "o = Orchestrator(queue_path=sys.argv[2], ledger_path=sys.argv[3])\n"
+              "o.queue.claim_next(\"worker-dead\", lease_seconds=60)\no.queue.transition(\"TASK_KILLED\", \"RUNNING\", executor=\"x\")\nos._exit(3)\n")
+    done = subprocess.run([sys.executable, "-c", script, str(SERVER), str(tmp_path / "queue.json"), str(tmp_path / "ledger.jsonl")], timeout=60)
+    assert done.returncode == 3 and rec(world, "TASK_KILLED")["state"] == "RUNNING"
+    out = mr.recovery_report(world.orch.queue, world.orch.ledger, "recoverer")
+    v = next(x for x in out["tasks"] if x["task_id"] == "TASK_KILLED")
+    assert out["recovered"] == ["TASK_KILLED"] and v["state"] == mr.INTERRUPTED_RETRY_ALLOWED and v["automatic"] is False
+    assert rec(world, "TASK_KILLED")["state"] == "BLOCKED"          # never requeued

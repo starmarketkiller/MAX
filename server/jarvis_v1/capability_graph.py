@@ -164,6 +164,7 @@ def build_capability_graph(project_root: Path, agent_document: dict | None = Non
     _attach_mcp_plan_transport(project_root, providers, links, by_capability)
     _attach_observability(root, providers, links, by_capability)
     _attach_local_specialist(providers, links, by_capability)
+    _attach_desktop_executors(root, providers, links, by_capability)
 
     capabilities = []
     for capability_id in sorted(by_capability):
@@ -441,6 +442,34 @@ def _attach_local_specialist(providers, links, by_capability) -> None:
         "permissions": [],
         "source": "jarvis_v1.engineering_specialist",
     })
+
+
+DESKTOP_MANIFEST = "contracts/desktop_capabilities_v1.json"
+
+
+def _attach_desktop_executors(root, providers, links, by_capability) -> None:
+    """WF-06 / item 5: the canonical slot for desktop capabilities. Data-driven from a DECLARED manifest; no manifest, no provider (absence is not UNKNOWN
+    availability). Whatever the manifest claims, a desktop provider is registered as declared-only, execution NOT authorised, no permissions granted:
+    availability, testing and authorisation come only from the original authorisation path (jarvis_v1.desktop_executor_contract)."""
+    from jarvis_v1.desktop_executor_contract import load_manifest
+
+    manifest = load_manifest(Path(root) / DESKTOP_MANIFEST)
+    for row in manifest:
+        pid = "desktop:" + row["id"]
+        providers.append({
+            "provider_id": pid, "kind": "desktop_executor", "name": row["id"],
+            "source": {"repository": row["source_repository"], "commit": row["source_commit"], "network": False},
+            "trust_level": "EXTERNAL_UNQUALIFIED",
+            "permissions": {"tools": [], "file_access": "NONE", "terminal_access": False, "mt5_access": False},
+            "side_effects": sorted(row["side_effects"]), "cost": _cost("LOCAL_COMPUTE"),
+            "declared_availability": "DECLARED_ONLY", "local": True,
+            "evidence": _evidence(declared=True, observed=False, tested=False, available=False, blocked="NOT_QUALIFIED", unknown=None),
+            "registry_resolution_tested": False, "execution_authorized": False, "coding_agent": False,
+            "test_ref": "server/tests/test_desktop_contract_wf06.py",
+        })
+        for capability in row["capabilities"]:
+            by_capability.setdefault(capability, []).append(pid)
+            links.append({"capability_id": capability, "provider_id": pid, "permissions": [], "source": "contracts/desktop_capabilities_v1.json"})
 
 
 def provider_index(graph: dict) -> dict[str, dict]:

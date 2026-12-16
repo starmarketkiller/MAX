@@ -121,8 +121,14 @@ class ImplementExecutor:
             trace = Path(ws["root"]).parent / (Path(ws["root"]).name + "-resource.jsonl")
             watchdog = ow.MissionWatchdog(trace, mission_id=record["task_id"], interval_s=self.watch_interval_s, free_fn=self.free_fn).start()
             try:
-                rep = self.runner(ws, argv, timeout_s=self.timeout_s, max_procs=6, memory_mb=1500, allowed_exes=("python.exe", "aider.exe"),
-                                  extra_env={"OLLAMA_API_BASE": "http://127.0.0.1:11434"}, answer="n", abort_check=lambda: watchdog.breach)
+                try:
+                    # WF-06 / item 2: exclusive USE of the model among NEXUS callers (resident or loaded here); another user = a WAIT, the agent never starts.
+                    with ow.model_use(self.model):
+                        rep = self.runner(ws, argv, timeout_s=self.timeout_s, max_procs=6, memory_mb=1500, allowed_exes=("python.exe", "aider.exe"),
+                                          extra_env={"OLLAMA_API_BASE": "http://127.0.0.1:11434"}, answer="n", abort_check=lambda: watchdog.breach)
+                except ow.ModelInUse as busy:
+                    resource = watchdog.stop()
+                    return _fail(busy.reason, resource=resource, outcome="model_in_use_by_another_mission")
             finally:
                 resource = watchdog.stop()
             if rep.get("aborted"):

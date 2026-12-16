@@ -7,6 +7,7 @@ Four distinct states, never merged:
   UNCERTAIN_EFFECT         the execution stopped in flight and an effect may or may not have happened (or the action is not known to be effect-free):
                            NO automatic repetition, a person or a reconciler with proof decides.
   VERIFIED_RESULT          COMPLETED with durable evidence.
+  IN_FLIGHT_UNVERIFIED     still RUNNING and not confirmed orphaned by the original recovery: possibly alive. Never retried, never released.
 Anything else is NOT_INTERRUPTED. The in-flight RUNNING -> BLOCKED(ORPHANED_RUNNING_AFTER_RESTART) transition is the ORIGINAL TaskQueue.recover_orphaned_running."""
 from __future__ import annotations
 
@@ -15,6 +16,7 @@ INTERRUPTED_RETRY_ALLOWED = "INTERRUPTED_RETRY_ALLOWED"
 UNCERTAIN_EFFECT = "UNCERTAIN_EFFECT"
 VERIFIED_RESULT = "VERIFIED_RESULT"
 NOT_INTERRUPTED = "NOT_INTERRUPTED"
+IN_FLIGHT_UNVERIFIED = "IN_FLIGHT_UNVERIFIED"
 
 # Actions whose only effect is a result artefact (implement works in a throw-away workspace and applies nothing to any repository; the others read).
 EFFECT_FREE_ACTIONS = frozenset({"implement_fix", "knowledge_answer", "propose_fix"})
@@ -38,7 +40,10 @@ def classify(record, events):
     if state == "BLOCKED" and block.get("reason") == "RESOURCE" and not recovery:
         return _verdict(WAITING_RESOURCE, "parked for a resource; resumes when the canonical probe allows", retry_allowed=bool(block.get("auto_resume")))
     orphan = recovery.get("classification") == "ORPHANED_RUNNING_AFTER_RESTART"
-    if state == "RUNNING" or orphan:
+    if state == "RUNNING" and not orphan:
+        # Still RUNNING and never classified by the original orphan recovery: the executor may simply be alive. Interrupted is NOT known (WF-06 fix).
+        return _verdict(IN_FLIGHT_UNVERIFIED, "RUNNING and not confirmed orphaned: possibly alive; nothing may be repeated or released from here")
+    if orphan:
         if EFFECT_EVENTS & set(kinds) or "TASK_COMPLETED" in kinds:
             return _verdict(UNCERTAIN_EFFECT, "an effect was recorded before the interruption")
         if record.get("action") in EFFECT_FREE_ACTIONS:

@@ -99,7 +99,7 @@ def model_admission(model, *, residents=None, free_gb=None):
         if error:
             return False, "RESOURCE_STATE_UNREADABLE_" + error
     if model in residents:
-        return True, "RESIDENT_TARGET"
+        return True, "RESIDENT_TARGET"      # admitted without RAM (nothing to load); WF-06: concurrent USE is serialised by model_use(), not here
     need = MODEL_NEED_GB.get(model)
     if need is None:
         return False, f"RESOURCE_RAM_REQUIREMENT_UNKNOWN_{model}"
@@ -116,7 +116,7 @@ def model_admission(model, *, residents=None, free_gb=None):
 
 
 def is_admission_denial(reason):
-    return str(reason or "").startswith(("RESOURCE_RAM_", "RESOURCE_STATE_UNREADABLE_"))
+    return str(reason or "").startswith(("RESOURCE_RAM_", "RESOURCE_STATE_UNREADABLE_", "RESOURCE_MODEL_IN_USE_"))
 
 
 def _unload_other_models(keep_model):
@@ -223,9 +223,12 @@ def call_local_model(prompt, model=DEFAULT_MODEL, num_ctx=8192, timeout=180, jso
 
     t0 = time.time()
     try:
-        resp = requests.post(f"{OLLAMA_BASE}/api/generate", json=payload, timeout=timeout)
+        with model_use(model):
+            resp = requests.post(f"{OLLAMA_BASE}/api/generate", json=payload, timeout=timeout)
         wall = time.time() - t0
         data = resp.json()
+    except ModelInUse as busy:
+        return {"success": False, "response_text": None, "error": busy.reason, "wall_seconds": 0, "model": model}
     except Exception as e:  # noqa: BLE001
         return {"success": False, "response_text": None, "error": str(e),
                "wall_seconds": round(time.time() - t0, 2), "model": model}
@@ -282,6 +285,7 @@ def try_parse_json(text):
 PRESSURE_WARN_GB = 4.0
 PRESSURE_CRITICAL_GB = 3.5
 CRITICAL_CONSECUTIVE = 2
+UNMEASURABLE_CONSECUTIVE = 6      # ~3 s at the default 0.5 s interval: a heavy mission that cannot be supervised is stopped (it is a WAIT, resumable)
 
 
 def pressure_level(free_gb, *, warn=PRESSURE_WARN_GB, critical=PRESSURE_CRITICAL_GB):
@@ -297,10 +301,11 @@ class MissionWatchdog:
     or the owner's applications. UNKNOWN (unmeasurable) is recorded, never a breach: no guess."""
 
     def __init__(self, trace_path, *, mission_id, interval_s=0.5, free_fn=None, warn_gb=PRESSURE_WARN_GB, critical_gb=PRESSURE_CRITICAL_GB,
-                 consecutive=CRITICAL_CONSECUTIVE, clock=time.time):
+                 consecutive=CRITICAL_CONSECUTIVE, clock=time.time, unmeasurable_consecutive=UNMEASURABLE_CONSECUTIVE):
         self.trace_path, self.mission_id, self.interval_s = str(trace_path), mission_id, interval_s
         self.free_fn, self.warn_gb, self.critical_gb, self.consecutive, self.clock = free_fn or free_ram_gb, warn_gb, critical_gb, consecutive, clock
         self.breach, self.samples, self.min_free, self._run, self._crit, self._thread = None, 0, None, False, 0, None
+        self.unmeasurable_consecutive, self._unk = unmeasurable_consecutive, 0
         os.makedirs(os.path.dirname(os.path.abspath(self.trace_path)), exist_ok=True)
 
     def _write(self, row):
@@ -316,9 +321,15 @@ class MissionWatchdog:
         if free is not None and (self.min_free is None or free < self.min_free):
             self.min_free = free
         self._crit = self._crit + 1 if level == "CRITICAL" else 0
+        self._unk = self._unk + 1 if level == "UNKNOWN" else 0
         row = {"t": round(self.clock(), 3), "mission": self.mission_id, "free_gb": free, "level": level}
         if self.breach is None and self._crit >= self.consecutive:
             self.breach = f"RESOURCE_RAM_PRESSURE_ABORT_{free}GB"
+            row["breach"] = self.breach
+        if self.breach is None and self._unk >= self.unmeasurable_consecutive:
+            # Conservative policy (WF-06 item 3): memory that cannot be measured for a sustained stretch is not "fine". The mission cannot be supervised,
+            # so it stops (own tree only, as a WAIT). A few unreadable samples are only recorded; one readable sample resets the count.
+            self.breach = "RESOURCE_RAM_UNMEASURABLE_ABORT"
             row["breach"] = self.breach
         self._write(row)
         return row
@@ -345,3 +356,43 @@ class MissionWatchdog:
     def summary(self):
         return {"trace": self.trace_path, "samples": self.samples, "min_free_gb": self.min_free, "breach": self.breach,
                 "warn_gb": self.warn_gb, "critical_gb": self.critical_gb, "consecutive": self.consecutive}
+
+
+# ---- WF-06 / item 2: the lease of a model that is IN USE (resident or not) -------------------------------------------------------------------------
+# model_admission() answers "may a model be LOADED now"; it never knew who is USING a resident one. Two NEXUS callers on the same resident model
+# are now serialised by the existing IdentityLock primitive, one lock per model (no second lease system, no registry). It cannot see clients of
+# Ollama that do not go through NEXUS: those are reported by resident_models() and never touched.
+class ModelInUse(Exception):
+    def __init__(self, model, holder=None):
+        self.model, self.holder = model, holder
+        super().__init__(f"RESOURCE_MODEL_IN_USE_{model}")
+
+    @property
+    def reason(self):
+        return f"RESOURCE_MODEL_IN_USE_{self.model}"
+
+
+def model_use_path(model):
+    import re
+    import tempfile
+    directory = os.environ.get("NEXUS_MODEL_USE_DIR") or tempfile.gettempdir()
+    return os.path.join(directory, "nexus_model_use_" + re.sub(r"[^A-Za-z0-9_.-]", "_", str(model)) + ".lock")
+
+
+class model_use:
+    """`with model_use(model):` -> exclusive USE of one model among NEXUS callers; raises ModelInUse (a WAIT, see is_admission_denial) if another holds it.
+    The lock is released at exit and, if the holder dies, recovered by IdentityLock only when the owner is confirmed dead (never on age alone)."""
+
+    def __init__(self, model, timeout=0.25):
+        from .identity_lock import IdentityLock
+        self.model, self._lock = model, IdentityLock(model_use_path(model), timeout=timeout, label="model-use")
+
+    def __enter__(self):
+        try:
+            self._lock.__enter__()
+        except TimeoutError as exc:
+            raise ModelInUse(self.model) from exc
+        return self
+
+    def __exit__(self, *exc):
+        return self._lock.__exit__(*exc)
