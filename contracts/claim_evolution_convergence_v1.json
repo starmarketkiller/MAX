@@ -1,0 +1,16 @@
+{
+  "contract": "claim_evolution_convergence_v1",
+  "decision": "DISTINCT_UNDER_ONE_CONTRACT",
+  "baseline_tc04": "753606c7ed33db2fb6f68fd57fc15ebcd6d87c3d",
+  "evolution": "87b455efc43f91bc9c4ee698d11733420c2dc7c1",
+  "unify_stores": false,
+  "unify_tokens": false,
+  "automatic_execution": false,
+  "claims": ["DURABLE_DISPATCH", "BRIDGE_PICKUP"],
+  "recovered": {
+    "mission_planner": "jarvis_v1.mission_planner.consult_plan",
+    "mission_team": "jarvis_v1.team_collaboration.MissionTeam",
+    "team_exchange": "jarvis_v1.team_collaboration.TeamExchange",
+    "evolution_intake": "evolution_intake.project_gaps"
+  }
+}
