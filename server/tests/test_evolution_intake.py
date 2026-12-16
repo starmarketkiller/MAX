@@ -108,7 +108,7 @@ def test_original_implementation_inventory():
     assert i["current_code_verified"] is False
     assert i["operational"] is None
     assert i["sequence_mapping"] == "NOT_ESTABLISHED"
-    assert all(d["asset_coverage"]["nexus_code"] == "NOT_CHECKED" for d in result["drafts"])
+    assert all(d["asset_coverage"]["nexus_code"] in {"STATIC_REFERENCE_BOUND", "NO_EXPLICIT_REFERENCE", "UNRESOLVED_REFERENCE", "UNAVAILABLE"} for d in result["drafts"])
 
 def test_inventory_warning_fails_closed(monkeypatch):
     from evolution_intake import project_implementation_inventory
@@ -126,3 +126,27 @@ def test_inventory_detects_change(monkeypatch):
         return original(path) if len(calls)<=3 else "changed"
     monkeypatch.setattr(memory,"sha256_file",changed)
     assert project_implementation_inventory()["state"] == "UNAVAILABLE"
+
+
+def test_actual_detector_reference_binding():
+    from evolution_intake import project_verified_gaps
+    result = project_verified_gaps()
+    bound = {d["work_item_id"]: d["code_evidence"] for d in result["drafts"]
+             if d["code_evidence"]["state"] == "STATIC_REFERENCE_BOUND"}
+    assert set(bound) == {"WI-SEQ-0003", "WI-SEQ-0004", "WI-SEQ-0010", "WI-SEQ-0011", "WI-SEQ-0012"}
+    assert set(bound["WI-SEQ-0010"]["event_lines"]) == {"SWEEP", "RECLAIM"}
+    assert all(e["semantic_parity"] == "NOT_TESTED" and not e["executable"] for e in bound.values())
+
+def test_detector_wrong_mechanism_refused():
+    from evolution_intake import bind_detector_references
+    d = {"source_status": "NEEDS_ADDITIONAL_SPECIFICATION", "research_evidence":
+         {"sequence_id": "SEQ-0003", "mechanism_id": "WRONG"}, "asset_coverage": {}}
+    assert bind_detector_references({"drafts":[d]})["drafts"][0]["code_evidence"]["state"] == "UNAVAILABLE"
+
+def test_detector_source_change_refused(monkeypatch):
+    from evolution_intake import bind_detector_references
+    from research_scripts.research_intelligence_v1 import memory
+    monkeypatch.setattr(memory, "sha256_file", lambda path: "changed")
+    d = {"source_status": "NEEDS_ADDITIONAL_SPECIFICATION", "research_evidence":
+         {"sequence_id": "SEQ-0003", "mechanism_id": "MECH-06"}, "asset_coverage": {}}
+    assert bind_detector_references({"drafts":[d]})["drafts"][0]["code_evidence"]["state"] == "UNAVAILABLE"

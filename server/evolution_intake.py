@@ -65,6 +65,7 @@ def project_verified_gaps():
             return unavailable("INVALID")
         result = project_gaps(CompanyControlPlane().build(), memory)
         bind_sequence_research(result)
+        bind_detector_references(result)
         result["implementation_inventory"] = project_implementation_inventory()
         if before != (sha256_file(path), sha256_file(checkpoint)):
             return unavailable("CHANGED")
@@ -136,3 +137,68 @@ def project_implementation_inventory():
                 "sequence_mapping": "NOT_ESTABLISHED"}
     except (OSError, ValueError, KeyError, TypeError):
         return unavailable()
+
+
+def bind_detector_references(result):
+    """Resolve explicit historical detector references to static source locations.
+    No source execution, semantic parity claim, or readiness promotion.
+    """
+    import ast
+    import hashlib
+    import json
+    from pathlib import Path
+    from research_scripts.research_intelligence_v1.memory import sha256_file
+
+    root = Path(__file__).resolve().parent
+    registry = root / "research_scripts/phase7/phase7_3/phase7_3_eligible_sequence_families_v1.json"
+    code = root / "research_scripts/phase5/build_events.py"
+    # Exact reference vocabulary from the historical eligibility builder.
+    refs = {
+        "BREAKOUT (build_events.py, esistente)": ("BREAKOUT",),
+        "FAILED_BREAKOUT (build_events.py, esistente)": ("FAILED_BREAKOUT",),
+        "SWEEP (build_events.py, esistente)": ("SWEEP",),
+        "SWEEP+RECLAIM (build_events.py, esistente)": ("SWEEP", "RECLAIM"),
+        "SWEEP (build_events.py, esistente, assenza di RECLAIM)": ("SWEEP",),
+    }
+    valid = False
+    try:
+        raw = registry.read_bytes()
+        source = code.read_bytes()
+        registry_hash = hashlib.sha256(raw).hexdigest()
+        code_hash = hashlib.sha256(source).hexdigest()
+        doc = json.loads(raw)
+        rows = doc["payload"]["all_sequences"]
+        index = {r["sequence_id"]: r for r in rows}
+        tree = ast.parse(source, filename="build_events.py")
+        lines = {}
+        for node in ast.walk(tree):
+            if (isinstance(node, ast.Call) and isinstance(node.func, ast.Name)
+                    and node.func.id == "emit" and len(node.args) > 1
+                    and isinstance(node.args[1], ast.Constant)
+                    and isinstance(node.args[1].value, str)):
+                lines.setdefault(node.args[1].value, []).append(node.lineno)
+        valid = (len(index) == len(rows)
+                 and registry_hash == sha256_file(registry)
+                 and code_hash == sha256_file(code))
+    except (OSError, ValueError, KeyError, TypeError, SyntaxError):
+        pass
+    for draft in result["drafts"]:
+        evidence = {"state": "UNAVAILABLE", "semantic_parity": "NOT_TESTED",
+                    "executable": False}
+        research = draft.get("research_evidence", {})
+        row = index.get(research.get("sequence_id")) if valid else None
+        if row and row.get("mechanism_id") == research.get("mechanism_id") and row.get("readiness_status") == draft["source_status"]:
+            reference = row.get("existing_detector_reference")
+            names = refs.get(reference)
+            evidence.update(state="NO_EXPLICIT_REFERENCE" if reference is None else "UNRESOLVED_REFERENCE",
+                            historical_reference=reference,
+                            historical_blocking_gaps=row.get("blocking_gaps", []),
+                            registry_sha256=registry_hash)
+            if names and all(name in lines for name in names):
+                evidence.update(state="STATIC_REFERENCE_BOUND",
+                                source_path=code.relative_to(root.parent).as_posix(),
+                                source_sha256=code_hash,
+                                event_lines={name: sorted(lines[name]) for name in names})
+        draft["code_evidence"] = evidence
+        draft["asset_coverage"]["nexus_code"] = evidence["state"]
+    return result
