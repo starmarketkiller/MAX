@@ -72,6 +72,18 @@ def test_a_revoked_claim_is_refused(orch):
     assert admit("TASK_REV") is False
 
 
+def test_the_admit_re_verifies_the_proof_at_the_source_not_only_at_admission(orch, monkeypatch):
+    """The full check is the contract: a principal that was admitted but no longer holds (claim released/expired between the two instants) must be refused."""
+    class Stale:
+        def check(self, **kw):
+            assert kw.get("full") is True
+            raise pa.AdmissionDenied("CLAIM_NO_LONGER_HELD")
+    monkeypatch.setattr(pa, "admit_from_claim", lambda *a, **k: Stale())
+    submit(orch, "TASK_STALE")
+    claim(orch)
+    assert da.claim_admit(orch.queue)("TASK_STALE") is False
+
+
 def test_an_unreadable_queue_is_refused():
     class Broken:
         def get(self, task_id):
