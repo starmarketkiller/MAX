@@ -50,7 +50,10 @@ class LocalAgentBridgeV1:
     # an already-completed task_id: the Dynamic Specialist Review hands the
     # SAME task_id back to QUEUED after a human reject + reviewer rework, and
     # dispatch() must be able to queue a fresh job for it.
-    ACTIVE_JOB_STATES = {"QUEUED", "LEASED"}
+    # TC-05: FINALIZING = the bridge has ACCEPTED a result intent for the current pickup and the effect is being applied (fencing). A job in commit is
+    # "being worked on right now": it must not be re-dispatched, swept back to QUEUED, revoked, failed, renewed or resumed underneath the effect.
+    ACTIVE_JOB_STATES = {"QUEUED", "LEASED", "FINALIZING"}
+    APPLIED_TASK_STATES = frozenset({"COMPLETED", "WAITING_APPROVAL"})   # where accept_local_bridge_result() leaves the task when the effect was applied
 
     def __init__(self, orchestrator, *, state_path, secret="", heartbeat_ttl=45,
                  lease_seconds=300, max_requests_per_minute=60, clock=time.time, admission=None, admit=None,
@@ -307,8 +310,8 @@ class LocalAgentBridgeV1:
         with self._txn():
             data = self._load()
             job = data["jobs"].get(task_id)
-            if not job or job["status"] in ("COMPLETED", "FAILED", "REVOKED"):
-                return False
+            if not job or job["status"] in ("COMPLETED", "FAILED", "REVOKED", "FINALIZING"):
+                return False                                  # TC-05: a pickup whose effect is in commit cannot be withdrawn (the caller is told)
             job.update({"status": "REVOKED", "lease": None, "revoked_reason": str(reason)[:120], "updated_at": _iso()})
             self._save(data)
         self.ledger.append_once("TASK_BLOCKED", task_id, {"transport": "local_agent_bridge_v1", "failure_class": "PICKUP_REVOKED",
@@ -358,23 +361,110 @@ class LocalAgentBridgeV1:
                 if job.get("result_digest") != digest:
                     raise PermissionError("result id replayed with different payload")
                 return self.queue.get(task_id)
-            job = self._leased_job(data, task_id, bridge_id, lease_token)
-        if not self._admitted(task_id):                     # TC-02: a result is an effect: the authority must still hold when it is accepted
-            raise PermissionError("bridge authority withdrawn")
-        record = self.orchestrator.accept_local_bridge_result(
-            task_id, executor=job["executor"], response_text=response_text,
-            verification=verification, bridge_id=bridge_id)
+            if job and job["status"] == "FINALIZING":
+                self._same_intent(job, bridge_id, lease_token, result_id, digest)      # TC-05: only the SAME accepted intent may resume
+                replay = True
+            else:
+                job = self._leased_job(data, task_id, bridge_id, lease_token)
+                if not self._admitted(task_id):             # TC-02: a result is an effect: the authority must still hold when it is accepted
+                    raise PermissionError("bridge authority withdrawn")
+                lease = job["lease"]                         # TC-05 fencing: the intent is recorded under the SAME lock that validated the pickup
+                job["finalizing"] = {"claim_id": lease.get("claim_id"), "attempt": lease.get("attempt"), "bridge_id": bridge_id,
+                                     "result_id": result_id, "digest": digest, "since": _iso()}
+                job.update({"status": "FINALIZING", "updated_at": _iso()})
+                self._save(data)
+                replay = False
+            executor = job["executor"]
+        if replay and self._queue_state(task_id) in self.APPLIED_TASK_STATES:
+            record = self.queue.get(task_id)                 # the effect of this intent already happened (crash after it): do not apply twice
+        else:
+            if replay and not self._admitted(task_id):
+                raise PermissionError("bridge authority withdrawn")
+            try:
+                record = self.orchestrator.accept_local_bridge_result(
+                    task_id, executor=executor, response_text=response_text,
+                    verification=verification, bridge_id=bridge_id)
+            except BaseException as exc:
+                state = self._queue_state(task_id)
+                if state == "WAITING_PROVIDER":              # nothing was applied: hand the pickup back exactly as before the attempt
+                    self._abort_finalizing(task_id, result_id, digest)
+                    raise
+                if isinstance(exc, AssertionError) and state in self.APPLIED_TASK_STATES:
+                    record = self.queue.get(task_id)         # a concurrent finaliser applied the same effect: idempotent
+                else:
+                    raise                                   # effect state unknown: stay FINALIZING for reconcile_finalizing()
         with self._txn():
             data = self._load()
             job = data["jobs"][task_id]
-            job.update({"status": "COMPLETED", "lease": None, "result_id": result_id,
-                        "result_digest": digest, "updated_at": _iso()})
+            if job["status"] == "COMPLETED" and job.get("result_id") == result_id and job.get("result_digest") == digest:
+                return record                                # another finaliser of the same intent got here first
+            fin = job.get("finalizing") or {}
+            if job["status"] != "FINALIZING" or fin.get("result_id") != result_id or fin.get("digest") != digest:
+                raise PermissionError("finalization no longer owned")
+            job.update({"status": "COMPLETED", "lease": None, "finalizing": None,
+                        "result_id": result_id, "result_digest": digest, "updated_at": _iso()})
             self._save(data)
-        self.ledger.append("RESULT_DELIVERED", task_id,
-                           {"transport": "local_agent_bridge_v1", "bridge_id": bridge_id,
-                            "result_id": result_id},
-                           actor="local_agent_bridge_v1")
+        self._delivered(task_id, bridge_id, result_id)
         return record
+
+    # ---- TC-05: finalisation fencing helpers --------------------------------------------------------------------------------------------------
+    def _queue_state(self, task_id):
+        try:
+            return self.queue.get(task_id)["state"]
+        except KeyError:
+            return None
+
+    def _same_intent(self, job, bridge_id, lease_token, result_id, digest):
+        fin, lease = job.get("finalizing") or {}, job.get("lease") or {}
+        if (fin.get("bridge_id") != bridge_id or fin.get("result_id") != result_id or fin.get("digest") != digest
+                or not hmac.compare_digest(str(lease.get("token") or ""), str(lease_token or ""))):
+            raise PermissionError("finalization in progress for another result")
+
+    def _abort_finalizing(self, task_id, result_id, digest):
+        with self._txn():
+            data = self._load()
+            job = data["jobs"].get(task_id)
+            fin = (job or {}).get("finalizing") or {}
+            if job and job["status"] == "FINALIZING" and fin.get("result_id") == result_id and fin.get("digest") == digest:
+                job.update({"status": "LEASED", "finalizing": None, "updated_at": _iso()})
+                self._save(data)
+
+    def _delivered(self, task_id, bridge_id, result_id):
+        self.ledger.append_once("RESULT_DELIVERED", task_id,
+                                {"transport": "local_agent_bridge_v1", "bridge_id": bridge_id, "result_id": result_id},
+                                actor="local_agent_bridge_v1", dedupe_key=f"RESULT_DELIVERED:{task_id}:{result_id}")
+
+    def reconcile_finalizing(self):
+        """TC-05: recovery after an interruption between 'intent accepted' and 'bookkeeping written'. The TASK QUEUE is the source of truth for whether
+        the effect happened: applied -> the job becomes COMPLETED (reconciled, one RESULT_DELIVERED); still WAITING_PROVIDER -> nothing was applied, the
+        pickup goes back to LEASED; another task state -> the job is REVOKED (never reported as delivered); task unknown -> left FINALIZING (undecidable).
+        Idempotent. Returns the counts."""
+        counts = {"completed": 0, "reverted": 0, "revoked": 0, "undecided": 0}
+        delivered = []
+        with self._txn():
+            data = self._load()
+            for task_id, job in data["jobs"].items():
+                if job["status"] != "FINALIZING":
+                    continue
+                state, fin = self._queue_state(task_id), job.get("finalizing") or {}
+                if state in self.APPLIED_TASK_STATES:
+                    job.update({"status": "COMPLETED", "lease": None, "finalizing": None, "result_id": fin.get("result_id"),
+                                "result_digest": fin.get("digest"), "reconciled": True, "updated_at": _iso()})
+                    delivered.append((task_id, fin.get("bridge_id"), fin.get("result_id")))
+                    counts["completed"] += 1
+                elif state == "WAITING_PROVIDER":
+                    job.update({"status": "LEASED", "finalizing": None, "updated_at": _iso()})
+                    counts["reverted"] += 1
+                elif state is not None:
+                    job.update({"status": "REVOKED", "lease": None, "finalizing": None, "revoked_reason": "TASK_STATE_CHANGED", "updated_at": _iso()})
+                    counts["revoked"] += 1
+                else:
+                    counts["undecided"] += 1
+            if counts["completed"] or counts["reverted"] or counts["revoked"]:
+                self._save(data)
+        for task_id, bridge_id, result_id in delivered:
+            self._delivered(task_id, bridge_id, result_id)
+        return counts
 
     def report_failure(self, task_id, bridge_id, lease_token, failure_class):
         safe_failure = str(failure_class or "LOCAL_BRIDGE_FAILURE")[:120]

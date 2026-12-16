@@ -237,7 +237,7 @@ def test_active_job_states_are_exactly_queued_and_leased():
     # LOCAL_BRIDGE_REWORK_REDISPATCH_FIX_V1's own audit, pinned so a future
     # change to this module can't silently reintroduce a third "active" value
     # (e.g. a RUNNING/EXECUTING/CLAIMED alias) without a deliberate review.
-    assert LocalAgentBridgeV1.ACTIVE_JOB_STATES == {"QUEUED", "LEASED"}
+    assert LocalAgentBridgeV1.ACTIVE_JOB_STATES == {"QUEUED", "LEASED", "FINALIZING"}     # TC-05: a job in commit is active (deliberate contract extension)
 
 
 def test_completed_existing_job_allows_rework_redispatch(tmp_path):

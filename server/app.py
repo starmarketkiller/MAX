@@ -1633,12 +1633,17 @@ JARVIS_LOCAL_AGENT_BRIDGE = LocalAgentBridgeV1(
     lease_seconds=int(os.environ.get("NEXUS_LOCAL_AGENT_BRIDGE_LEASE_SECONDS", "300")),
     require_authenticated_identity=(JARVIS_BRIDGE_IDENTITY is not None
                                     or os.environ.get("NEXUS_BRIDGE_REQUIRE_AUTH_IDENTITY", "").strip().lower() in ("1", "true", "yes", "on")))
-try:                                   # TC-04: boot-time witness of the perimeter configuration + idempotent recovery of interrupted claims
-    config_witness(JARVIS_SERVICE.orchestrator.ledger, layer="dispatcher")
-    bridge_identity_config_witness(JARVIS_SERVICE.orchestrator.ledger, JARVIS_BRIDGE_IDENTITY)
-    JARVIS_LOCAL_AGENT_BRIDGE.reconcile_claim_events()
-except Exception:  # noqa: BLE001 - never blocks start-up
-    pass
+# TC-05: boot-time witness + recovery, ONE guarded step each: a failure in one never skips the others, and a failed recovery is recorded (never silent)
+BRIDGE_STARTUP_HEALTH = {}
+for _step, _call in (("dispatcher_config_witness", lambda: config_witness(JARVIS_SERVICE.orchestrator.ledger, layer="dispatcher")),
+                     ("identity_config_witness", lambda: bridge_identity_config_witness(JARVIS_SERVICE.orchestrator.ledger, JARVIS_BRIDGE_IDENTITY)),
+                     ("claim_events_reconcile", lambda: JARVIS_LOCAL_AGENT_BRIDGE.reconcile_claim_events()),
+                     ("finalizing_reconcile", lambda: JARVIS_LOCAL_AGENT_BRIDGE.reconcile_finalizing())):
+    try:
+        _call()
+        BRIDGE_STARTUP_HEALTH[_step] = "OK"
+    except Exception as _exc:  # noqa: BLE001 - never blocks start-up, never silent
+        BRIDGE_STARTUP_HEALTH[_step] = "FAILED:" + type(_exc).__name__
 if JARVIS_LOCAL_AGENT_BRIDGE.configured:
     JARVIS_SERVICE.orchestrator.set_local_bridge(JARVIS_LOCAL_AGENT_BRIDGE)
 
@@ -2554,7 +2559,7 @@ def _bridge_headers(x_nexus_bridge_id, x_nexus_bridge_timestamp,
 
 @app.get("/api/jarvis/local-bridge/status")
 def jarvis_local_bridge_status(user: str = Depends(require_user)):
-    return JARVIS_LOCAL_AGENT_BRIDGE.status()
+    return {**JARVIS_LOCAL_AGENT_BRIDGE.status(), "startup": dict(BRIDGE_STARTUP_HEALTH)}      # TC-05: a failed boot-time recovery is visible
 
 
 @app.post("/api/jarvis/local-bridge/heartbeat")
