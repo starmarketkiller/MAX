@@ -202,6 +202,7 @@ def test_revoking_a_pickup_kills_the_token_and_the_job_is_never_handed_out_again
     with pytest.raises(PermissionError):
         bridge.renew("TASK_V1", "pc-1", lease["token"])
     assert bridge.claim("pc-1", [CAP]) is None and job(bridge, "TASK_V1")["status"] == "REVOKED"
+    assert job(bridge, "TASK_V1")["lease"] is None            # the revoked token is not kept in the state file
 
 
 def test_revocation_is_idempotent_and_leaves_one_event(tmp_path):
