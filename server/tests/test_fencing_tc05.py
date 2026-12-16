@@ -229,6 +229,21 @@ def test_a_replay_before_the_effect_needs_the_authority_and_is_not_lost_when_it_
     assert bridge.submit_result(TASK, "pc-1", lease["token"], "r1", "text", {})["state"] == "COMPLETED" and effect.calls == 1
 
 
+def test_a_stop_after_the_claim_refuses_the_result_and_leaves_no_marker(tmp_path, monkeypatch):
+    orch, bridge = build(tmp_path)
+    path = state(tmp_path, "RUN")
+    bridge.admit = da.build_dispatch_admit(orch.queue, state_path=path, base=da.owner_admit(orch.queue))
+    waiting(orch, TASK)
+    lease = bridge.claim("pc-1", [CAP])["lease"]
+    effect = Effect(orch)
+    monkeypatch.setattr(orch, "accept_local_bridge_result", effect)
+    path.write_text(json.dumps({"mode": "STOP", "generation": 2}), encoding="utf-8")
+    with pytest.raises(PermissionError, match="authority withdrawn"):
+        bridge.submit_result(TASK, "pc-1", lease["token"], "r1", "text", {})
+    j = job(bridge, TASK)
+    assert effect.calls == 0 and j["status"] == "LEASED" and j.get("finalizing") is None and delivered(orch) == []
+
+
 # ---- two finalisers of the same intent ---------------------------------------------------------------------------------------------------------------
 def test_a_concurrent_finaliser_of_the_same_intent_is_idempotent(world, monkeypatch):
     orch, bridge, lease, _ = world
