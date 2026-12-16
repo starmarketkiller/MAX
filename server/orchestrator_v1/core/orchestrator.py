@@ -342,12 +342,25 @@ class Orchestrator:
             self.ledger.append("TOOL_USED", task_id, {"tool": "deterministic",
                               "model": call["model"], "wall_seconds": call.get("wall_seconds")})
         elif offline_executor is not None:
-            call = offline_executor.execute(record)
+            if getattr(offline_executor, "wants_admission", False):
+                # WF-05: an executor that opts in receives the admission DERIVED FROM THIS CLAIM and the effect gate (additive: legacy executors keep
+                # the one-argument call). A denial blocks the task with a stable code; nothing is executed.
+                from jarvis_v1.principal_admission import AdmissionDenied, admit_from_claim
+                try:
+                    call = offline_executor.execute(
+                        record, admit=lambda kinds: admit_from_claim(self.queue, task_id, claim_token or "", kinds=kinds), effect_gate=effect_gate)
+                except AdmissionDenied as exc:
+                    self.ledger.append("TASK_BLOCKED", task_id, {"reason": "EXECUTOR_ADMISSION_DENIED", "code": exc.reason})
+                    self.queue.transition(task_id, "BLOCKED", dispatch_last_error="EXECUTOR_ADMISSION_DENIED:" + exc.reason,
+                                          _claim_token=claim_token)
+                    return self.queue.get(task_id)
+            else:
+                call = offline_executor.execute(record)
             if not call.get("ledger_written"):
                 self.ledger.append("TOOL_USED", task_id, {
-                    "tool": "cursor_cli_offline", "task_id": task_id,
+                    "tool": call.get("tool_name") or "cursor_cli_offline", "task_id": task_id,
                     "outcome": call.get("outcome") or "unavailable",
-                    "provenance": "offline_fake"})
+                    "provenance": call.get("provenance") or "offline_fake"})
         else:
             retrieve = getattr(handler, "retrieve_with_admission", None)
             if retrieve is not None:
