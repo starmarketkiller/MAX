@@ -165,7 +165,7 @@ def test_a_static_reference_is_never_presented_as_correctness(cycle):
 def test_the_cited_repositories_are_listed_as_not_acquired(cycle):
     cited = [m for m in missions(cycle) if m["dependencies"]["repository_citations"]]
     assert {m["work_item_id"] for m in cited} == {"WI-SEQ-0003", "WI-SEQ-0018", "WI-SEQ-0019"}
-    assert all(any("CITATIONS_ONLY" in x for x in m["research_first"]["missing_evidence"]) for m in cited)
+    assert all(any("CITATIONS_ONLY" in x and "acquisition NOT_VERIFIED" in x and "reuse not authorized" in x for x in m["research_first"]["missing_evidence"]) for m in cited)
 
 
 def test_missing_evidence_is_never_hidden():

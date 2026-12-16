@@ -268,4 +268,5 @@ def test_nothing_in_production_imports_the_credential_bridge():
                 offenders.append(str(path.relative_to(SERVER)))
         except OSError:
             continue
-    assert offenders == []
+    # TC-05 / B: the ONE sanctioned importer is the opt-in composition module (default OFF, fail closed); nothing else may import the credential bridge
+    assert [o.replace(chr(92), '/') for o in offenders] == ['jarvis_v1/bridge_identity.py']
