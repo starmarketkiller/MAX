@@ -15,6 +15,7 @@ import secrets
 import threading
 import time
 import uuid
+from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -52,10 +53,14 @@ class LocalAgentBridgeV1:
     ACTIVE_JOB_STATES = {"QUEUED", "LEASED"}
 
     def __init__(self, orchestrator, *, state_path, secret="", heartbeat_ttl=45,
-                 lease_seconds=300, max_requests_per_minute=60, clock=time.time, admission=None, admit=None):
+                 lease_seconds=300, max_requests_per_minute=60, clock=time.time, admission=None, admit=None,
+                 require_authenticated_identity=False):
         self.orchestrator = orchestrator
         self.queue = orchestrator.queue
         self.admit = admit        # TC-02: callable(task_id) -> bool; None = no perimeter (explicit operator rollback)
+        # TC-04: True = a job is handed out ONLY when the bridge identity was authenticated by protocol-v2 admission (per-agent keys). With the legacy
+        # shared secret the bridge_id is a declared label, so this fails closed instead of pretending it is an identity.
+        self.require_authenticated_identity = bool(require_authenticated_identity)
         self.ledger = orchestrator.ledger
         self.state_path = Path(state_path)
         self.state_path.parent.mkdir(parents=True, exist_ok=True)
@@ -90,6 +95,14 @@ class LocalAgentBridgeV1:
     def _load(self):
         with self.state_path.open(encoding="utf-8") as handle:
             return json.load(handle)
+
+    @contextmanager
+    def _txn(self):
+        """TC-04: ONE critical section across threads AND processes for every read-modify-write of the state file (the RLock alone only serialised
+        threads: two server processes could hand the same job out twice)."""
+        from orchestrator_v1.core.identity_lock import IdentityLock
+        with self._lock, IdentityLock(self.state_path.with_suffix(self.state_path.suffix + ".lock"), timeout=10, label="local-bridge-state"):
+            yield
 
     def _save(self, data):
         temporary = self.state_path.with_suffix(self.state_path.suffix + ".tmp")
@@ -135,7 +148,7 @@ class LocalAgentBridgeV1:
 
     def heartbeat(self, bridge_id, capabilities, status="ONLINE"):
         allowed = sorted(set(capabilities or []) & self.CAPABILITIES)
-        with self._lock:
+        with self._txn():
             data = self._load()
             data["bridges"][bridge_id] = {
                 "bridge_id": bridge_id, "status": status if status in ("ONLINE", "DEGRADED") else "DEGRADED",
@@ -183,7 +196,7 @@ class LocalAgentBridgeV1:
         prompt = handler.build_prompt(task_record)
         client_record = {key: task_record.get(key) for key in
                          ("task_id", "manifest", "action", "action_params")}
-        with self._lock:
+        with self._txn():
             data = self._load()
             existing = data["jobs"].get(task_record["task_id"])
             if existing and existing["status"] in self.ACTIVE_JOB_STATES:
@@ -211,7 +224,9 @@ class LocalAgentBridgeV1:
             return None
         if self.status(bridge_id)["status"] == "OFFLINE":
             return None
-        with self._lock:
+        if self.require_authenticated_identity and self.admission is None:
+            return None                              # TC-04: no authenticated identity available -> nothing is handed out (fail closed)
+        with self._txn():
             data = self._load()
             now = datetime.now(timezone.utc)
             for job in sorted(data["jobs"].values(), key=lambda item: item["created_at"]):
@@ -233,17 +248,13 @@ class LocalAgentBridgeV1:
                 job["status"] = "LEASED"
                 job["attempts"] += 1
                 job["lease"] = {"bridge_id": bridge_id, "token": token,
-                                "expires_at": _iso(now + timedelta(seconds=self.lease_seconds))}
+                                "expires_at": _iso(now + timedelta(seconds=self.lease_seconds)),
+                                # TC-04: the pickup claim: unique id (never the token), attempt, the identity it was taken under, the task it covers
+                                "claim_id": hashlib.sha256(token.encode()).hexdigest()[:16], "attempt": job["attempts"],
+                                "identity": self._identity(bridge_id), "task_digest": self._task_digest(job)}
                 job["updated_at"] = _iso(now)
                 self._save(data)
-                self.ledger.append("TASK_CLAIMED", job["task_id"],
-                                   {"transport": "local_agent_bridge_v1", "bridge_id": bridge_id,
-                                    "attempt": job["attempts"]},
-                                   actor="local_agent_bridge_v1")
-                self.ledger.append("TASK_EXECUTION_STARTED", job["task_id"],
-                                   {"transport": "local_agent_bridge_v1", "bridge_id": bridge_id,
-                                    "attempt": job["attempts"]},
-                                   actor="local_agent_bridge_v1")
+                self._claim_events(job["task_id"], job["lease"], bridge_id)
                 return {key: job[key] for key in ("job_id", "task_id", "capability", "executor",
                                                    "model", "prompt", "task_record", "lease")}
             self._save(data)
@@ -257,6 +268,53 @@ class LocalAgentBridgeV1:
         except Exception:  # noqa: BLE001 - fail closed
             return False
 
+    def _identity(self, bridge_id):
+        authenticated = self.admission is not None
+        return {"bridge_id": bridge_id, "authenticated": authenticated,
+                "scheme": "NEXUS-BRIDGE-2" if authenticated else "SHARED_SECRET_DECLARED_ID"}
+
+    @staticmethod
+    def _task_digest(job):
+        return hashlib.sha256(json.dumps(job.get("task_record"), sort_keys=True, default=str).encode()).hexdigest()[:32]
+
+    def _claim_events(self, task_id, lease, bridge_id):
+        """TC-04: the claim events are idempotent per claim_id: a crash between the state write and the ledger, or a reconciler in another
+        process, can never leave a claim with zero or two events."""
+        for event_type in ("TASK_CLAIMED", "TASK_EXECUTION_STARTED"):
+            self.ledger.append_once(event_type, task_id,
+                                    {"transport": "local_agent_bridge_v1", "bridge_id": bridge_id, "attempt": lease["attempt"],
+                                     "claim_id": lease["claim_id"], "authenticated": lease["identity"]["authenticated"]},
+                                    actor="local_agent_bridge_v1", dedupe_key=f"{event_type}:{lease['claim_id']}")
+
+    def reconcile_claim_events(self):
+        """Idempotent recovery after an interruption: every LEASED job gets its claim events exactly once. Returns the number created."""
+        with self._txn():
+            leased = [(task_id, dict(job["lease"])) for task_id, job in self._load()["jobs"].items()
+                      if job["status"] == "LEASED" and (job.get("lease") or {}).get("claim_id")]
+        created = 0
+        for task_id, lease in leased:
+            for event_type in ("TASK_CLAIMED", "TASK_EXECUTION_STARTED"):
+                _, made = self.ledger.append_once(event_type, task_id,
+                                                  {"transport": "local_agent_bridge_v1", "bridge_id": lease["bridge_id"], "attempt": lease["attempt"],
+                                                   "claim_id": lease["claim_id"], "authenticated": lease["identity"]["authenticated"]},
+                                                  actor="local_agent_bridge_v1", dedupe_key=f"{event_type}:{lease['claim_id']}")
+                created += int(made)
+        return created
+
+    def revoke_pickup(self, task_id, reason="OWNER_REVOKED"):
+        """TC-04: withdraw a queued or handed-out job. Idempotent. The bridge's lease token stops working at once and the job is never handed out again
+        (the task itself stays under the owner's control). Returns True only the first time."""
+        with self._txn():
+            data = self._load()
+            job = data["jobs"].get(task_id)
+            if not job or job["status"] in ("COMPLETED", "FAILED", "REVOKED"):
+                return False
+            job.update({"status": "REVOKED", "lease": None, "revoked_reason": str(reason)[:120], "updated_at": _iso()})
+            self._save(data)
+        self.ledger.append_once("TASK_BLOCKED", task_id, {"transport": "local_agent_bridge_v1", "failure_class": "PICKUP_REVOKED",
+                                                           "reason": str(reason)[:120]}, actor="local_agent_bridge_v1", dedupe_key=f"PICKUP_REVOKED:{task_id}")
+        return True
+
     def _leased_job(self, data, task_id, bridge_id, lease_token):
         job = data["jobs"].get(task_id)
         if not job:
@@ -267,12 +325,18 @@ class LocalAgentBridgeV1:
             raise PermissionError("invalid bridge lease")
         if datetime.fromisoformat(lease["expires_at"]) <= datetime.now(timezone.utc):
             raise PermissionError("expired bridge lease")
+        if lease.get("task_digest") is not None and lease["task_digest"] != self._task_digest(job):
+            raise PermissionError("bridge claim no longer matches the task")      # TC-04: the task changed after the pickup
+        if (lease.get("identity") or {}).get("bridge_id") not in (None, bridge_id):
+            raise PermissionError("invalid bridge lease")
         return job
 
     def renew(self, task_id, bridge_id, lease_token):
-        with self._lock:
+        with self._txn():
             data = self._load()
             job = self._leased_job(data, task_id, bridge_id, lease_token)
+            if not self._admitted(task_id):          # TC-04: renewing EXTENDS the authority window: it must still hold
+                raise PermissionError("bridge authority withdrawn")
             job["lease"]["expires_at"] = _iso(datetime.now(timezone.utc) +
                                                  timedelta(seconds=self.lease_seconds))
             job["updated_at"] = _iso()
@@ -287,7 +351,7 @@ class LocalAgentBridgeV1:
             raise ValueError("result_id required")
         digest = hashlib.sha256(json.dumps({"response_text": response_text,
                                             "verification": verification}, sort_keys=True).encode()).hexdigest()
-        with self._lock:
+        with self._txn():
             data = self._load()
             job = data["jobs"].get(task_id)
             if job and job.get("result_id") == result_id:
@@ -300,7 +364,7 @@ class LocalAgentBridgeV1:
         record = self.orchestrator.accept_local_bridge_result(
             task_id, executor=job["executor"], response_text=response_text,
             verification=verification, bridge_id=bridge_id)
-        with self._lock:
+        with self._txn():
             data = self._load()
             job = data["jobs"][task_id]
             job.update({"status": "COMPLETED", "lease": None, "result_id": result_id,
@@ -316,7 +380,7 @@ class LocalAgentBridgeV1:
         safe_failure = str(failure_class or "LOCAL_BRIDGE_FAILURE")[:120]
         from core.ollama_worker import is_admission_denial
         waiting = is_admission_denial(safe_failure)
-        with self._lock:
+        with self._txn():
             data = self._load()
             job = self._leased_job(data, task_id, bridge_id, lease_token)
             retry = True if waiting else job["attempts"] < self.MAX_ATTEMPTS

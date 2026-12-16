@@ -1618,7 +1618,7 @@ JARVIS_SERVICE.set_multi_stage_executor(JARVIS_MULTI_STAGE_EXECUTOR)
 JARVIS_PROVIDER_CONNECTOR = ProviderConnectorV1(JARVIS_SERVICE.orchestrator,
                                                telegram_notifier=_jarvis_proactive_notify)
 JARVIS_SERVICE.set_provider_connector(JARVIS_PROVIDER_CONNECTOR)
-from jarvis_v1.dispatch_admission import build_dispatch_admit, dispatch_admission_mode, owner_admit  # noqa: E402
+from jarvis_v1.dispatch_admission import build_dispatch_admit, config_witness, dispatch_admission_mode, owner_admit  # noqa: E402
 from orchestrator_v1.core.blocked_policy import NonBlockingPolicy  # noqa: E402
 JARVIS_BRIDGE_ADMIT = build_dispatch_admit(JARVIS_SERVICE.queue, base=owner_admit(JARVIS_SERVICE.queue))
 JARVIS_LOCAL_AGENT_BRIDGE = LocalAgentBridgeV1(
@@ -1627,7 +1627,13 @@ JARVIS_LOCAL_AGENT_BRIDGE = LocalAgentBridgeV1(
     state_path=_JARVIS_STATE_DIR / "local_agent_bridge_v1.json",
     secret=os.environ.get("NEXUS_LOCAL_AGENT_BRIDGE_SECRET", ""),
     heartbeat_ttl=int(os.environ.get("NEXUS_LOCAL_AGENT_BRIDGE_HEARTBEAT_TTL", "45")),
-    lease_seconds=int(os.environ.get("NEXUS_LOCAL_AGENT_BRIDGE_LEASE_SECONDS", "300")))
+    lease_seconds=int(os.environ.get("NEXUS_LOCAL_AGENT_BRIDGE_LEASE_SECONDS", "300")),
+    require_authenticated_identity=os.environ.get("NEXUS_BRIDGE_REQUIRE_AUTH_IDENTITY", "").strip().lower() in ("1", "true", "yes", "on"))
+try:                                   # TC-04: boot-time witness of the perimeter configuration + idempotent recovery of interrupted claims
+    config_witness(JARVIS_SERVICE.orchestrator.ledger, layer="dispatcher")
+    JARVIS_LOCAL_AGENT_BRIDGE.reconcile_claim_events()
+except Exception:  # noqa: BLE001 - never blocks start-up
+    pass
 if JARVIS_LOCAL_AGENT_BRIDGE.configured:
     JARVIS_SERVICE.orchestrator.set_local_bridge(JARVIS_LOCAL_AGENT_BRIDGE)
 

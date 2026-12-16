@@ -51,6 +51,24 @@ def owner_admit(queue):
     return admit
 
 
+REQUIRED_ENV = "NEXUS_PROTECTIVE_STATE_REQUIRED"
+
+
+def state_required(value=None):
+    """TC-04: opt-in. True only for an explicit truthy value; the default stays 'not required' (no change for existing deployments)."""
+    raw = os.environ.get(REQUIRED_ENV) if value is None else value
+    return str(raw or "").strip().lower() in ("1", "true", "yes", "on")
+
+
+def config_witness(ledger, *, mode=None, state_path=None, layer="dispatcher"):
+    """TC-04: ONE canonical event per process start recording how the perimeter is configured, so a rollback (`off`), a missing STOP state or a required
+    but absent state is verifiable from the ledger and not only from an environment variable. No path, no secret: booleans and enums only."""
+    path = state_path if state_path is not None else (os.environ.get(STATE_ENV) or None)
+    return ledger.append("TOOL_USED", None, {"tool": "dispatch_admission_config", "layer": layer, "authority_check": "OFF" if dispatch_admission_mode(mode) == "off" else "ENFORCED",
+                                              "protective_state": "CONFIGURED" if path else ("REQUIRED_MISSING" if state_required() else "NONE")},
+                         actor="dispatch_admission")
+
+
 def dispatch_admission_mode(mode=None):
     value = str(mode if mode is not None else os.environ.get(MODE_ENV, "enforce")).strip().lower()
     return "off" if value == "off" else "enforce"
@@ -64,6 +82,8 @@ def build_dispatch_admit(queue, *, mode=None, state_path=None, base=None):
     base = None if off else (base if base is not None else claim_admit(queue))
     path = state_path if state_path is not None else (os.environ.get(STATE_ENV) or None)
     if path is None:
+        if state_required():
+            return lambda task_id: False        # TC-04: a state is REQUIRED but none is configured: fail closed, RUN is never invented
         return base
     from jarvis_v1.protective_state import ProtectiveState
     state = ProtectiveState(path)
