@@ -46,10 +46,26 @@ def test_absent_model_returns_before_generate(monkeypatch):
 
     monkeypatch.setattr(ollama_worker.requests, "get", get)
     monkeypatch.setattr(ollama_worker.requests, "post", post)
+    # TC-06: the admission is pinned. Before, this test read the live RAM and any model another agent had resident, so it failed
+    # whenever the machine was busy (TC05 suite: RESOURCE_RAM_INSUFFICIENT with an external qwen2.5 resident). Intent unchanged:
+    # an admitted call for an absent model must stop at MODEL_NOT_INSTALLED without ever calling generate.
+    monkeypatch.setattr(ollama_worker, "model_admission", lambda *a, **k: (True, None))
     result = ollama_worker.call_local_model(
         "ciao", model="ministral-3:3b", timeout=3, ensure_single_resident=False)
     assert result["success"] is False
     assert result["error"] == "MODEL_NOT_INSTALLED: ministral-3:3b"
+    assert posts == []
+
+
+def test_a_denied_admission_is_answered_before_the_installed_check_and_never_generates(monkeypatch):
+    """Documents the production order (admission first, then the installed check): with no RAM an absent model is reported as a
+    RESOURCE_RAM_* wait, not as MODEL_NOT_INSTALLED. Observation for the Resource Governor owner, deliberately not changed here."""
+    posts = []
+    monkeypatch.setattr(ollama_worker.requests, "get", lambda url, timeout=None: _Response(200, {"models": [{"name": "qwen2.5:3b-instruct"}]}))
+    monkeypatch.setattr(ollama_worker.requests, "post", lambda *a, **k: posts.append(a))
+    monkeypatch.setattr(ollama_worker, "model_admission", lambda *a, **k: (False, "RESOURCE_RAM_INSUFFICIENT_4.9GB_NEED_6.95GB"))
+    result = ollama_worker.call_local_model("ciao", model="ministral-3:3b", timeout=3, ensure_single_resident=False)
+    assert result["success"] is False and result["error"].startswith("RESOURCE_RAM_")
     assert posts == []
 
 

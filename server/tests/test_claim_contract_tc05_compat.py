@@ -31,7 +31,8 @@ def test_the_pickup_secret_never_enters_the_durable_dispatch_claim(tmp_path):
 
 def test_an_expired_pickup_returns_to_the_queue_only_while_it_is_still_leased(tmp_path):
     """The contract says 'an expired lease returns the job to QUEUED'. True for LEASED (here); NOT for FINALIZING (test_fencing_tc05)."""
-    assert "expired lease returns the job to QUEUED" in BRIDGE_PICKUP["recovery"]
+    assert "An expired LEASED pickup returns to QUEUED" in BRIDGE_PICKUP["recovery"]
+    assert "FINALIZING pickup is not returned to QUEUED" in BRIDGE_PICKUP["recovery"]
     orch, bridge = build(tmp_path)
     waiting(orch, TASK)
     first = bridge.claim("pc-1", [CAP])["lease"]
@@ -47,10 +48,13 @@ def test_the_bridge_never_uses_the_dispatchers_task_claim_proof():
     assert "PROOF_TASK_CLAIM" not in source and "admit_from_claim" not in source
 
 
-def test_known_open_the_dispatcher_claim_event_is_not_idempotent_yet():
-    """Cursor's own note. When the dispatcher moves to append_once this test must be updated, not deleted."""
+def test_the_dispatcher_claim_event_is_idempotent_per_task_and_attempt():
+    """History: TC05 recorded this as KNOWN OPEN (TASK_CLAIMED was a plain append). Cursor 1c5d47eb fixed it; TC06 keeps the test and
+    inverts it so the finding cannot silently come back. The residual is NOT closed by this: the queue transition and the ledger event are
+    still two stores (see test_tc06_result_commit)."""
     source = (ROOT / "orchestrator_v1" / "core" / "dispatcher.py").read_text(encoding="utf-8")
-    assert 'self.ledger.append("TASK_CLAIMED"' in source and 'append_once("TASK_CLAIMED"' not in source
+    assert 'append_once("TASK_CLAIMED"' in source and 'dedupe_key="TASK_CLAIMED:%s:%s" % (task_id, attempt)' in source
+    assert 'self.ledger.append("TASK_CLAIMED"' not in source
 
 
 def test_the_evolution_08_drafts_are_accepted_by_the_factory_handoff_but_never_enqueued():

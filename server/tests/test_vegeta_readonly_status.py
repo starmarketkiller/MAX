@@ -167,9 +167,14 @@ def test_pointer_file_reads_only_the_designated_gitdir(tmp_path, monkeypatch):
     assert _git_dir(child) is None
     assert _head(child, timeout_s=2) is None
     designated = _head(CANDIDATE, timeout_s=2)
-    assert designated["resolution"] == "gitdir-pointer"
-    assert designated["commit"]
-    assert (CANDIDATE / ".git").is_file()
+    # TC-06: the pointer resolution only exists when the candidate is a LINKED WORKTREE (".git" is a file). The isolated suite checkout is a
+    # real clone (".git" is a directory), where the same read is a plain gitdir: the key must be absent, not mistaken for a pointer.
+    if (CANDIDATE / ".git").is_file():
+        assert designated["resolution"] == "gitdir-pointer"
+        assert designated["commit"]
+    else:
+        assert (CANDIDATE / ".git").is_dir()
+        assert designated is not None and designated.get("resolution") != "gitdir-pointer"
     linked = tmp_path / "linked"
     gitdir = tmp_path / "linked.git"
     gitdir.mkdir()

@@ -225,6 +225,13 @@ class LedgerWitness(Witness):
         return best
 
 
+def open_vault_keyring(vault_path, backend=None):
+    """The ONE place a bridge identity module obtains the vault-backed keyring (TC-06). Callers outside this module must not name or
+    construct the credential vault (test_recomposition_credential_vault). -> (BridgeKeyring, protection backend)."""
+    protection = backend if backend is not None else cv.default_backend()
+    return BridgeKeyring(cv.CredentialVault(vault_path, protection)), protection
+
+
 class ProtectedAnchor:
     """Expected replay-inventory digest, protected at rest, generation-numbered, witnessed elsewhere. Lives outside the replay root."""
 

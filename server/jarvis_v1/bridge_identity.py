@@ -53,11 +53,9 @@ def build_admission(ledger, *, base_dir=None, backend=None, clock=time.time, ena
     if not anchor_path.parent.is_dir():
         return DenyAllAdmission("MISSING_ANCHOR_PERIMETER")
     try:
-        from jarvis_v1 import credential_vault as cv
         from jarvis_v1.bridge_admission import GuardedAdmission
-        from jarvis_v1.bridge_credentials import BridgeKeyring, LedgerWitness, ProtectedAnchor, VaultAdmission
-        protection = backend if backend is not None else cv.default_backend()
-        keyring = BridgeKeyring(cv.CredentialVault(vault_path, protection))
+        from jarvis_v1.bridge_credentials import LedgerWitness, ProtectedAnchor, VaultAdmission, open_vault_keyring
+        keyring, protection = open_vault_keyring(vault_path, backend)
         anchor = ProtectedAnchor(anchor_path, replay, protection, LedgerWitness(ledger))
         return GuardedAdmission(VaultAdmission(replay, keyring, clock), anchor)
     except Exception:  # noqa: BLE001 - any assembly problem is a refusal, never a fallback
