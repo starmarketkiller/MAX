@@ -66,6 +66,7 @@ def project_verified_gaps():
         result = project_gaps(CompanyControlPlane().build(), memory)
         bind_sequence_research(result)
         bind_detector_references(result)
+        bind_experimental_history(result, memory)
         result["implementation_inventory"] = project_implementation_inventory()
         if before != (sha256_file(path), sha256_file(checkpoint)):
             return unavailable("CHANGED")
@@ -201,4 +202,48 @@ def bind_detector_references(result):
                                 event_lines={name: sorted(lines[name]) for name in names})
         draft["code_evidence"] = evidence
         draft["asset_coverage"]["nexus_code"] = evidence["state"]
+    return result
+
+
+def bind_experimental_history(result, memory):
+    """Preserve exact-ID evidence and historical failure relationships.
+    A family name match is not a sequence equivalence claim.
+    """
+    from sequence_research_read_model import SequenceResearchCatalog, FILES
+    from research_scripts.research_intelligence_v1.memory import sha256_file
+
+    catalog = SequenceResearchCatalog()
+    valid = False
+    try:
+        before = {name: sha256_file(catalog.artifact_dir / name) for name in FILES.values()}
+        data = catalog.build(force=True)
+        valid = not data["warnings"] and before == {
+            name: sha256_file(catalog.artifact_dir / name) for name in FILES.values()}
+    except (OSError, ValueError, KeyError, TypeError):
+        pass
+    experiments = memory.of_type("EXPERIMENT")
+    result["experiment_inventory"] = {
+        "state": "HISTORICAL_RECORDS", "count": len(experiments),
+        "records": [{"record_id": r["record_id"], "family": r["family"],
+                     "result": r["body"].get("result"), "record_hash": r["record_hash"]}
+                    for r in experiments],
+        "current_runtime_verified": False}
+    for draft in result["drafts"]:
+        research = draft.get("research_evidence", {})
+        sid = research.get("sequence_id")
+        evidence = {"state": "UNAVAILABLE", "exact_experiment_refs": [],
+                    "failure_relation": None, "repeat_blocked": None,
+                    "outcome_validated": False}
+        row = data["sequences"].get(sid) if valid else None
+        if row and before == research.get("catalog_hashes") and row.get("mechanism_id") == research.get("mechanism_id"):
+            relation = row.get("failure_memory_relation")
+            matches = [r["record_id"] for r in experiments if r["family"] == sid]
+            evidence.update(state="HISTORICAL_FAILURE_CONTEXT",
+                            failure_relation=relation,
+                            failure_note=row.get("failure_memory_relation_note"),
+                            failure_patterns=(row.get("failure_memory") or {}).get("matched_registry_patterns", []),
+                            exact_experiment_refs=matches,
+                            repeat_blocked=relation == "DIRECT_REPEAT_OF_FAILED_IDEA")
+        draft["experimental_evidence"] = evidence
+        draft["asset_coverage"]["experimental_evidence"] = evidence["state"]
     return result

@@ -150,3 +150,24 @@ def test_detector_source_change_refused(monkeypatch):
     d = {"source_status": "NEEDS_ADDITIONAL_SPECIFICATION", "research_evidence":
          {"sequence_id": "SEQ-0003", "mechanism_id": "MECH-06"}, "asset_coverage": {}}
     assert bind_detector_references({"drafts":[d]})["drafts"][0]["code_evidence"]["state"] == "UNAVAILABLE"
+
+
+def test_actual_failure_history_preserved():
+    from evolution_intake import project_verified_gaps
+    r=project_verified_gaps()
+    assert r["experiment_inventory"]["count"] == 25
+    d={x["work_item_id"]:x["experimental_evidence"] for x in r["drafts"]}
+    assert d["WI-SEQ-0010"]["repeat_blocked"] is True
+    assert d["WI-SEQ-0011"]["failure_relation"] == "RELATED_TO_PREVIOUS_FAILURE"
+    assert d["WI-SEQ-0012"]["failure_relation"] == "RELATED_TO_PREVIOUS_FAILURE"
+    assert all(not e["exact_experiment_refs"] and not e["outcome_validated"] for e in d.values())
+    assert any(x["result"]=="NEGATIVE" for x in r["experiment_inventory"]["records"])
+
+def test_experimental_history_refuses_mismatched_hash():
+    from evolution_intake import bind_experimental_history
+    from research_scripts.research_intelligence_v1.memory import ResearchMemory
+    d={"research_evidence":{"sequence_id":"SEQ-0010","mechanism_id":"MECH-19","catalog_hashes":{}},
+       "asset_coverage":{}}
+    r=bind_experimental_history({"drafts":[d]},ResearchMemory())
+    assert r["drafts"][0]["experimental_evidence"]["state"]=="UNAVAILABLE"
+    assert r["drafts"][0]["experimental_evidence"]["repeat_blocked"] is None
