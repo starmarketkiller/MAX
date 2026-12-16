@@ -57,15 +57,18 @@ def dispatch_admission_mode(mode=None):
 
 
 def build_dispatch_admit(queue, *, mode=None, state_path=None, base=None):
-    """-> callable(task_id) -> bool, or None only for the explicit operator rollback `off`. `base` replaces the claim proof (the bridge uses owner_admit)."""
-    if dispatch_admission_mode(mode) == "off":
-        return None
-    base = base if base is not None else claim_admit(queue)
+    """-> callable(task_id) -> bool. `base` replaces the claim proof (the bridge uses owner_admit).
+    TC-03: the explicit rollback `off` removes the AUTHORITY check only. A configured owner STOP is never part of what is rolled back: with `off` and a
+    configured state the result is a STOP-only admit; with `off` and no state it is None (no perimeter at all, as before)."""
+    off = dispatch_admission_mode(mode) == "off"
+    base = None if off else (base if base is not None else claim_admit(queue))
     path = state_path if state_path is not None else (os.environ.get(STATE_ENV) or None)
     if path is None:
         return base
     from jarvis_v1.protective_state import ProtectiveState
     state = ProtectiveState(path)
+    if base is None:
+        return lambda task_id: state.stopped() is False
 
     def admit(task_id):
         if state.stopped():

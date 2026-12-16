@@ -78,12 +78,13 @@ def test_off_lets_a_foreign_author_task_run_and_gives_no_effect_gate(orch, monke
     assert len(seen) == 1 and seen[0].get("effect_gate") is None                                   # RISK pinned: no perimeter, no gate before an effect
 
 
-def test_off_ignores_a_configured_stop_at_the_dispatcher(orch, tmp_path, monkeypatch):
+def test_off_keeps_a_configured_stop_at_the_dispatcher(orch, tmp_path, monkeypatch):
+    """TC-03 changed this on purpose: TC-02 pinned that `off` dropped the owner STOP (a risk). The rollback now removes the authority check only."""
     seen = []
     monkeypatch.setattr(orch, "process_task", lambda task_id, **k: seen.append(task_id))
     submit(orch, "TASK_OFFSTOP")
     run_once(orch, da.build_dispatch_admit(orch.queue, mode="off", state_path=stop_file(tmp_path, "STOP")))
-    assert seen == ["TASK_OFFSTOP"]                                                                # RISK pinned: `off` also drops the owner STOP at this layer
+    assert seen == [] and orch.queue.get("TASK_OFFSTOP")["state"] == "BLOCKED"
 
 
 def test_the_default_is_enforced_even_with_a_stray_environment_value(orch, monkeypatch):

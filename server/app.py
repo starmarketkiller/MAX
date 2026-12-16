@@ -1619,6 +1619,7 @@ JARVIS_PROVIDER_CONNECTOR = ProviderConnectorV1(JARVIS_SERVICE.orchestrator,
                                                telegram_notifier=_jarvis_proactive_notify)
 JARVIS_SERVICE.set_provider_connector(JARVIS_PROVIDER_CONNECTOR)
 from jarvis_v1.dispatch_admission import build_dispatch_admit, dispatch_admission_mode, owner_admit  # noqa: E402
+from orchestrator_v1.core.blocked_policy import NonBlockingPolicy  # noqa: E402
 JARVIS_BRIDGE_ADMIT = build_dispatch_admit(JARVIS_SERVICE.queue, base=owner_admit(JARVIS_SERVICE.queue))
 JARVIS_LOCAL_AGENT_BRIDGE = LocalAgentBridgeV1(
     JARVIS_SERVICE.orchestrator,
@@ -1640,9 +1641,11 @@ JARVIS_DISPATCHER = DurableQueueDispatcher(
     shutdown_timeout_seconds=int(os.environ.get("NEXUS_QUEUE_DISPATCHER_SHUTDOWN_SECONDS", "25")),
     provider_connector=JARVIS_PROVIDER_CONNECTOR,
     yield_predicate=EXECUTIVE_INTERACTIVE_GATE.background_should_yield,
-    admit=JARVIS_DISPATCH_ADMIT)
+    admit=JARVIS_DISPATCH_ADMIT,
+    policy=NonBlockingPolicy(JARVIS_SERVICE.queue, JARVIS_SERVICE.orchestrator.ledger))
 JARVIS_SERVICE.set_dispatcher_status_provider(lambda: {
     "admission": "ENFORCED" if JARVIS_DISPATCH_ADMIT is not None else "OFF_BY_OPERATOR",
+    "bridge_admission": "ENFORCED" if JARVIS_BRIDGE_ADMIT is not None else "OFF_BY_OPERATOR",
     "enabled": QUEUE_DISPATCHER_ENABLED,
     "running": JARVIS_DISPATCHER.running,
     "status": "RUNNING" if QUEUE_DISPATCHER_ENABLED and JARVIS_DISPATCHER.running
