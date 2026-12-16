@@ -1,0 +1,25 @@
+event,reference_period,release_date_local,release_time_local,local_timezone,source_url,retrieved_at_utc,actual,forecast,previous,forecast_source,revision_note
+FOMC_STATEMENT,2023-03,2023-03-22,14:00,America/New_York,https://www.federalreserve.gov/newsevents/pressreleases/monetary20230322a.htm,2026-12-16T23:39:11Z,,,,,page: 'For release at' 14:00 EDT
+FOMC_STATEMENT,2023-05,2023-05-03,14:00,America/New_York,https://www.federalreserve.gov/newsevents/pressreleases/monetary20230503a.htm,2026-12-16T23:39:12Z,,,,,page: 'For release at' 14:00 EDT
+FOMC_STATEMENT,2023-06,2023-06-14,14:00,America/New_York,https://www.federalreserve.gov/newsevents/pressreleases/monetary20230614a.htm,2026-12-16T23:39:12Z,,,,,page: 'For release at' 14:00 EDT
+FOMC_STATEMENT,2023-07,2023-07-26,14:00,America/New_York,https://www.federalreserve.gov/newsevents/pressreleases/monetary20230726a.htm,2026-12-16T23:39:13Z,,,,,page: 'For release at' 14:00 EDT
+FOMC_STATEMENT,2023-09,2023-09-20,14:00,America/New_York,https://www.federalreserve.gov/newsevents/pressreleases/monetary20230920a.htm,2026-12-16T23:39:14Z,,,,,page: 'For release at' 14:00 EDT
+FOMC_STATEMENT,2023-11,2023-11-01,14:00,America/New_York,https://www.federalreserve.gov/newsevents/pressreleases/monetary20231101a.htm,2026-12-16T23:39:14Z,,,,,page: 'For release at' 14:00 EDT
+FOMC_STATEMENT,2023-12,2023-12-13,14:00,America/New_York,https://www.federalreserve.gov/newsevents/pressreleases/monetary20231213a.htm,2026-12-16T23:39:15Z,,,,,page: 'For release at' 14:00 EST
+FOMC_STATEMENT,2024-01,2024-01-31,14:00,America/New_York,https://www.federalreserve.gov/newsevents/pressreleases/monetary20240131a.htm,2026-12-16T23:39:15Z,,,,,page: 'For release at' 14:00 EST
+FOMC_STATEMENT,2024-03,2024-03-20,14:00,America/New_York,https://www.federalreserve.gov/newsevents/pressreleases/monetary20240320a.htm,2026-12-16T23:39:16Z,,,,,page: 'For release at' 14:00 EDT
+FOMC_STATEMENT,2024-05,2024-05-01,14:00,America/New_York,https://www.federalreserve.gov/newsevents/pressreleases/monetary20240501a.htm,2026-12-16T23:39:17Z,,,,,page: 'For release at' 14:00 EDT
+FOMC_STATEMENT,2024-06,2024-06-12,14:00,America/New_York,https://www.federalreserve.gov/newsevents/pressreleases/monetary20240612a.htm,2026-12-16T23:39:17Z,,,,,page: 'For release at' 14:00 EDT
+FOMC_STATEMENT,2024-07,2024-07-31,14:00,America/New_York,https://www.federalreserve.gov/newsevents/pressreleases/monetary20240731a.htm,2026-12-16T23:39:18Z,,,,,page: 'For release at' 14:00 EDT
+FOMC_STATEMENT,2024-09,2024-09-18,14:00,America/New_York,https://www.federalreserve.gov/newsevents/pressreleases/monetary20240918a.htm,2026-12-16T23:39:19Z,,,,,page: 'For release at' 14:00 EDT
+FOMC_STATEMENT,2024-11,2024-11-07,14:00,America/New_York,https://www.federalreserve.gov/newsevents/pressreleases/monetary20241107a.htm,2026-12-16T23:39:19Z,,,,,page: 'For release at' 14:00 EST
+FOMC_STATEMENT,2024-12,2024-12-18,14:00,America/New_York,https://www.federalreserve.gov/newsevents/pressreleases/monetary20241218a.htm,2026-12-16T23:39:20Z,,,,,page: 'For release at' 14:00 EST
+FOMC_STATEMENT,2025-01,2025-01-29,14:00,America/New_York,https://www.federalreserve.gov/newsevents/pressreleases/monetary20250129a.htm,2026-12-16T23:39:21Z,,,,,page: 'For release at' 14:00 EST
+FOMC_STATEMENT,2025-03,2025-03-19,14:00,America/New_York,https://www.federalreserve.gov/newsevents/pressreleases/monetary20250319a.htm,2026-12-16T23:39:21Z,,,,,page: 'For release at' 14:00 EDT
+FOMC_STATEMENT,2025-05,2025-05-07,14:00,America/New_York,https://www.federalreserve.gov/newsevents/pressreleases/monetary20250507a.htm,2026-12-16T23:39:22Z,,,,,page: 'For release at' 14:00 EDT
+FOMC_STATEMENT,2025-06,2025-06-18,14:00,America/New_York,https://www.federalreserve.gov/newsevents/pressreleases/monetary20250618a.htm,2026-12-16T23:39:23Z,,,,,page: 'For release at' 14:00 EDT
+FOMC_STATEMENT,2025-07,2025-07-30,14:00,America/New_York,https://www.federalreserve.gov/newsevents/pressreleases/monetary20250730a.htm,2026-12-16T23:39:23Z,,,,,page: 'For release at' 14:00 EDT
+FOMC_STATEMENT,2025-09,2025-09-17,14:00,America/New_York,https://www.federalreserve.gov/newsevents/pressreleases/monetary20250917a.htm,2026-12-16T23:39:25Z,,,,,page: 'For release at' 14:00 EDT
+FOMC_STATEMENT,2025-10,2025-10-29,14:00,America/New_York,https://www.federalreserve.gov/newsevents/pressreleases/monetary20251029a.htm,2026-12-16T23:39:25Z,,,,,page: 'For release at' 14:00 EDT
+FOMC_STATEMENT,2025-12,2025-12-10,14:00,America/New_York,https://www.federalreserve.gov/newsevents/pressreleases/monetary20251210a.htm,2026-12-16T23:39:26Z,,,,,page: 'For release at' 14:00 EST
+FOMC_STATEMENT,2026-01,2026-01-28,14:00,America/New_York,https://www.federalreserve.gov/newsevents/pressreleases/monetary20260128a.htm,2026-12-16T23:39:26Z,,,,,page: 'For release at' 14:00 EST

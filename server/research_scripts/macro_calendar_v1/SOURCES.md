@@ -27,6 +27,16 @@ Raggiungibilità provata da questo container cloud (solo `HEAD`/pagina indice). 
 5. La conversione UTC ed Europe/Rome la fa `to_utc_and_rome`. Nelle settimane di disallineamento DST (marzo e ottobre/novembre) un'uscita delle 08:30 di New York cade alle 13:30 di Roma invece che alle 14:30: `dst_mismatch` la marca.
 6. Allineamento con il prezzo: la barra M15 che contiene `release_utc` è quella dell'evento. Le barre del Behavior Lab sono in UTC, quindi non serve altra conversione.
 
+## Stato dello storico (2026-12-16)
+
+| Evento | Stato | File |
+|---|---|---|
+| FOMC_STATEMENT | **SOURCED** — 24 statement 2023-02-04 → 2026-02-04, ora letta pagina per pagina ("For release at 2:00 p.m. EST/EDT", etichetta DST verificata contro America/New_York). Esclusa la release 2025-08-22 (Longer-Run Goals, 10:00, non è uno statement di riunione). | `sourced/fomc_statements_sourced.csv`, rigenerabile con `python -m macro_calendar_v1.fomc_statements --start 2023-02-04 --end 2026-02-04 --out ...` |
+| NFP | **BLOCCATO** — bls.gov 403 dal cloud. ALFRED (`alfred.stlouisfed.org/release/downloaddates?rid=50`) risponde 200 ma dà solo le date, non l'orario. | — |
+| CPI | **BLOCCATO** — come NFP (ALFRED rid=10). | — |
+
+Decisione aperta (owner/VEGETA): accettare date ALFRED + orario convenzionale 08:30 marcato `revision_note=time_by_convention`, oppure leggere le pagine BLS dal PC con browser. Finché non è decisa, NFP e CPI restano assenti.
+
 ## Cosa manca per iniziare
 
 Una chiave FRED (gratuita, registrazione a nome dell'utente) per le vintage ALFRED, e un accesso da browser o dal PC alle pagine BLS. Senza queste due cose CPI e NFP non hanno un orario verificato né un actual alla prima uscita.
