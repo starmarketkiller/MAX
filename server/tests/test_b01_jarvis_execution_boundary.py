@@ -130,6 +130,10 @@ PACKAGE_EDGES.update({edge: "Arco indiretto introdotto dai commit AO05-AO08 (Cur
 WF04_WF05_EDGES = ['autoprog_boundary.py:subprocess_import', 'autoprog_sandbox.py:subprocess_import', 'autoprog_sandbox.py:subprocess_run_call', 'goal_engine.py:queue_submit_call', 'implement_cognitive.py:orchestrator_import', 'implement_cognitive.py:subprocess_import', 'implement_cognitive.py:subprocess_run_call', 'knowledge_cognitive.py:orchestrator_import', 'propose_cognitive.py:orchestrator_import']
 PACKAGE_EDGES.update({edge: "Arco indiretto introdotto dai moduli WF-04/WF-05, Desktop Accelerator 02 e Convergence (Claude) e non inventariato prima di Total Convergence 01. NOT_VERIFIED: nessuna evidenza di contenimento o di non esecuzione; l'inventario lo registra, non lo approva." for edge in WF04_WF05_EDGES})
 
+# TC04_EDGES (Total Convergence 04): arco indiretto della testimonianza di configurazione del perimetro (config_witness scrive il nome del livello). NOT_VERIFIED.
+TC04_EDGES = ['dispatch_admission.py:dispatcher_key_literal']
+PACKAGE_EDGES.update({edge: "Arco indiretto introdotto da config_witness (TC-04): il livello e' un'etichetta nell'evento di configurazione, non un percorso di esecuzione. NOT_VERIFIED: nessuna evidenza di contenimento; l'inventario lo registra, non lo approva." for edge in TC04_EDGES})
+
 OUTSIDE_CONTROLS = (
     {
         "path_id": "server/app.py:wires_dispatcher_and_bridge",
