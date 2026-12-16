@@ -171,3 +171,18 @@ def test_experimental_history_refuses_mismatched_hash():
     r=bind_experimental_history({"drafts":[d]},ResearchMemory())
     assert r["drafts"][0]["experimental_evidence"]["state"]=="UNAVAILABLE"
     assert r["drafts"][0]["experimental_evidence"]["repeat_blocked"] is None
+
+
+def test_original_repository_citations_not_acquisition():
+    from evolution_intake import project_verified_gaps
+    r=project_verified_gaps()
+    d=[x for x in r["drafts"] if x["repository_evidence"]["state"]=="CITATIONS_ONLY"]
+    assert {x["work_item_id"] for x in d}=={"WI-SEQ-0003","WI-SEQ-0018","WI-SEQ-0019"}
+    refs=[a for x in d for a in x["repository_evidence"]["references"]]
+    assert len({a["repository"] for a in refs})==4
+    assert all(a["acquisition"]=="NOT_VERIFIED" and not a["reuse_authorized"] for a in refs)
+
+def test_repository_binding_refuses_missing_hash():
+    from evolution_intake import bind_repository_references
+    d={"research_evidence":{"sequence_id":"SEQ-0003","mechanism_id":"MECH-06"},"asset_coverage":{}}
+    assert bind_repository_references({"drafts":[d]})["drafts"][0]["repository_evidence"]["state"]=="UNAVAILABLE"

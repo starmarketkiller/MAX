@@ -67,6 +67,7 @@ def project_verified_gaps():
         bind_sequence_research(result)
         bind_detector_references(result)
         bind_experimental_history(result, memory)
+        bind_repository_references(result)
         result["implementation_inventory"] = project_implementation_inventory()
         if before != (sha256_file(path), sha256_file(checkpoint)):
             return unavailable("CHANGED")
@@ -246,4 +247,43 @@ def bind_experimental_history(result, memory):
                             repeat_blocked=relation == "DIRECT_REPEAT_OF_FAILED_IDEA")
         draft["experimental_evidence"] = evidence
         draft["asset_coverage"]["experimental_evidence"] = evidence["state"]
+    return result
+
+
+def bind_repository_references(result):
+    """Distinguish catalog citations from acquired, inspected repositories."""
+    from urllib.parse import urlsplit
+    from sequence_research_read_model import SequenceResearchCatalog, FILES
+    from research_scripts.research_intelligence_v1.memory import sha256_file
+
+    catalog = SequenceResearchCatalog()
+    valid = False
+    try:
+        before = {name: sha256_file(catalog.artifact_dir / name) for name in FILES.values()}
+        data = catalog.build(force=True)
+        valid = not data["warnings"] and before == {
+            name: sha256_file(catalog.artifact_dir / name) for name in FILES.values()}
+    except (OSError, ValueError, KeyError, TypeError):
+        pass
+    for draft in result["drafts"]:
+        research = draft.get("research_evidence", {})
+        row = data["sequences"].get(research.get("sequence_id")) if valid else None
+        evidence = {"state": "UNAVAILABLE", "references": [], "acquisition_verified": False}
+        if row and before == research.get("catalog_hashes") and row.get("mechanism_id") == research.get("mechanism_id"):
+            refs = []
+            for source in row.get("sources", []):
+                if source.get("source_type") != "GITHUB_OPENSOURCE":
+                    continue
+                url = source.get("source_url", "")
+                parsed = urlsplit(url)
+                parts = parsed.path.strip("/").split("/")
+                if parsed.scheme != "https" or parsed.netloc != "github.com" or len(parts) != 2 or not all(parts):
+                    continue
+                refs.append({"source_id": source["source_id"], "repository": "/".join(parts),
+                             "acquisition": "NOT_VERIFIED", "license": "NOT_VERIFIED",
+                             "reuse_authorized": False})
+            evidence.update(state="CITATIONS_ONLY" if refs else "NO_CATALOG_REFERENCE",
+                            references=refs)
+        draft["repository_evidence"] = evidence
+        draft["asset_coverage"]["acquired_repositories"] = evidence["state"]
     return result
