@@ -1,0 +1,22 @@
+{
+  "baseline": "6641bb3891c46312f2ebb5634bfe9ee33dde55a7",
+  "contract": "authorized_mission_lifecycle_v1",
+  "decision": "DISTINCT_UNDER_ONE_CONTRACT",
+  "eliminated_owner_actions": [
+    "CONSULT_PLAN",
+    "ENQUEUE",
+    "CLAIM_ONCE"
+  ],
+  "files": {
+    "server/jarvis_v1/authorized_mission_lifecycle.py": "370cd368c4d41a8fb3841066a717c5f60ddb4728de8e8ca810812387cdf761fa",
+    "server/jarvis_v1/claim_evolution_contract.py": "63ec787c6f270797815d7350aefbb2e0614d0f23cb4741b8e5b13d7818847755"
+  },
+  "production_dispatcher_started": false,
+  "remaining_owner_actions": [
+    "APPROVE"
+  ],
+  "residual": [
+    "START_PRODUCTION_DISPATCHER",
+    "EVOLUTION_08_de28ece2_not_on_this_baseline"
+  ]
+}
