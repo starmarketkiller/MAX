@@ -16,6 +16,20 @@ ACTION_INPUT = "INPUT"               # keyboard/mouse: an EFFECT, needs the effe
 ACTION_CLASSES = {ACTION_READ: "read", ACTION_INPUT: "effect"}
 KIND = "desktop_action"              # the admission kind a claim must carry
 
+# TC-01: the declared capability ids (contracts/desktop_capabilities_v1.json) and the admission class they fall in. Conservative: only a pure screen read is READ;
+# a visual guide (draws on the screen), accessibility (can invoke controls) and input are all EFFECT-class and need the gate. `voice_interface` (microphone) and
+# any id not listed have NO class and are refused outright (DESKTOP_ACTION_CLASS_UNKNOWN): admitting a new kind of effect is a decision, not a default.
+CAPABILITY_ACTION_CLASS = {
+    "desktop_screen_read": ACTION_READ,
+    "desktop_visual_guide": ACTION_INPUT,
+    "desktop_accessibility": ACTION_INPUT,
+    "desktop_input": ACTION_INPUT,
+}
+
+
+def action_class_for(capability):
+    return CAPABILITY_ACTION_CLASS.get(capability)
+
 # Never a target, whatever the request says: the Owner's protected processes and anything that can trade. Matched case-insensitively on process and title.
 PROTECTED_TARGETS = ("metatester", "metaeditor", "terminal64", "metatrader", "teamviewer", "desktopcommander", "desktop commander")
 

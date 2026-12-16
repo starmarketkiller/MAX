@@ -458,7 +458,7 @@ def _attach_desktop_executors(root, providers, links, by_capability) -> None:
         pid = "desktop:" + row["id"]
         providers.append({
             "provider_id": pid, "kind": "desktop_executor", "name": row["id"],
-            "source": {"repository": row["source_repository"], "commit": row["source_commit"], "network": False},
+            "source": {"repository": row["source_repository"], "commit": row["source_commit"], "network": "provider_network_possible" in row["side_effects"]},
             "trust_level": "EXTERNAL_UNQUALIFIED",
             "permissions": {"tools": [], "file_access": "NONE", "terminal_access": False, "mt5_access": False},
             "side_effects": sorted(row["side_effects"]), "cost": _cost("LOCAL_COMPUTE"),

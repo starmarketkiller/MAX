@@ -1626,14 +1626,21 @@ JARVIS_LOCAL_AGENT_BRIDGE = LocalAgentBridgeV1(
     lease_seconds=int(os.environ.get("NEXUS_LOCAL_AGENT_BRIDGE_LEASE_SECONDS", "300")))
 if JARVIS_LOCAL_AGENT_BRIDGE.configured:
     JARVIS_SERVICE.orchestrator.set_local_bridge(JARVIS_LOCAL_AGENT_BRIDGE)
+from jarvis_v1.dispatch_admission import build_dispatch_admit, dispatch_admission_mode  # noqa: E402
+
+# TC-01: the main dispatcher now carries the authorisation perimeter the runtime already applies at effect time (claim + owner scope + optional owner STOP),
+# asked before execution and again as the effect gate. NEXUS_DISPATCH_ADMISSION=off is the explicit, reported operator rollback.
+JARVIS_DISPATCH_ADMIT = build_dispatch_admit(JARVIS_SERVICE.queue)
 JARVIS_DISPATCHER = DurableQueueDispatcher(
     JARVIS_SERVICE.orchestrator,
     poll_seconds=float(os.environ.get("NEXUS_QUEUE_DISPATCHER_POLL_SECONDS", "2")),
     lease_seconds=int(os.environ.get("NEXUS_QUEUE_DISPATCHER_LEASE_SECONDS", "900")),
     shutdown_timeout_seconds=int(os.environ.get("NEXUS_QUEUE_DISPATCHER_SHUTDOWN_SECONDS", "25")),
     provider_connector=JARVIS_PROVIDER_CONNECTOR,
-    yield_predicate=EXECUTIVE_INTERACTIVE_GATE.background_should_yield)
+    yield_predicate=EXECUTIVE_INTERACTIVE_GATE.background_should_yield,
+    admit=JARVIS_DISPATCH_ADMIT)
 JARVIS_SERVICE.set_dispatcher_status_provider(lambda: {
+    "admission": "ENFORCED" if JARVIS_DISPATCH_ADMIT is not None else "OFF_BY_OPERATOR",
     "enabled": QUEUE_DISPATCHER_ENABLED,
     "running": JARVIS_DISPATCHER.running,
     "status": "RUNNING" if QUEUE_DISPATCHER_ENABLED and JARVIS_DISPATCHER.running
