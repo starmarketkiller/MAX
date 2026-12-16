@@ -1638,12 +1638,20 @@ BRIDGE_STARTUP_HEALTH = {}
 for _step, _call in (("dispatcher_config_witness", lambda: config_witness(JARVIS_SERVICE.orchestrator.ledger, layer="dispatcher")),
                      ("identity_config_witness", lambda: bridge_identity_config_witness(JARVIS_SERVICE.orchestrator.ledger, JARVIS_BRIDGE_IDENTITY)),
                      ("claim_events_reconcile", lambda: JARVIS_LOCAL_AGENT_BRIDGE.reconcile_claim_events()),
-                     ("finalizing_reconcile", lambda: JARVIS_LOCAL_AGENT_BRIDGE.reconcile_finalizing())):
+                     ("finalizing_reconcile", lambda: JARVIS_LOCAL_AGENT_BRIDGE.reconcile_finalizing()),
+                     # TC-07: the delivery outbox is settled by the CANONICAL boot, after the finalizing reconcile that may have created owed deliveries
+                     ("delivery_reconcile", lambda: JARVIS_LOCAL_AGENT_BRIDGE.reconcile_delivery())):
     try:
         _call()
         BRIDGE_STARTUP_HEALTH[_step] = "OK"
     except Exception as _exc:  # noqa: BLE001 - never blocks start-up, never silent
         BRIDGE_STARTUP_HEALTH[_step] = "FAILED:" + type(_exc).__name__
+try:    # TC-07: a delivery that is blocked (no matching receipt / event not repairable) or a finalizing intent left unverified is visible, never silent
+    _delivery_health = JARVIS_LOCAL_AGENT_BRIDGE.delivery_health()
+    BRIDGE_STARTUP_HEALTH["delivery_health"] = "OK" if not (_delivery_health["blocked"] or _delivery_health["pending"] or _delivery_health["finalizing_open"]) else \
+        "DEGRADED:blocked=%d,pending=%d,finalizing_open=%d" % (_delivery_health["blocked"], _delivery_health["pending"], _delivery_health["finalizing_open"])
+except Exception as _exc:  # noqa: BLE001
+    BRIDGE_STARTUP_HEALTH["delivery_health"] = "FAILED:" + type(_exc).__name__
 if JARVIS_LOCAL_AGENT_BRIDGE.configured:
     JARVIS_SERVICE.orchestrator.set_local_bridge(JARVIS_LOCAL_AGENT_BRIDGE)
 

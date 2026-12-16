@@ -420,8 +420,10 @@ class LocalAgentBridgeV1:
             fin = job.get("finalizing") or {}
             if job["status"] != "FINALIZING" or fin.get("result_id") != result_id or fin.get("digest") != digest:
                 raise PermissionError("finalization no longer owned")
+            if not self._receipt_matches(task_id, receipt):     # TC-07: no completion without the receipt of THIS intent: stays FINALIZING (reconcile: unverified)
+                raise PermissionError("no matching receipt: the result is not completed")
             job.update({"status": "COMPLETED", "lease": None, "finalizing": None, "delivery": "PENDING", "result_bridge": bridge_id,
-                        "result_id": result_id, "result_digest": digest, "updated_at": _iso()})
+                        "receipt": receipt, "result_id": result_id, "result_digest": digest, "updated_at": _iso()})
             self._save(data)
         self._deliver(task_id, bridge_id, result_id)
         return record
@@ -451,28 +453,45 @@ class LocalAgentBridgeV1:
     def _deliver(self, task_id, bridge_id, result_id):
         """Outbox: the job is COMPLETED with delivery PENDING (one bridge-store write); the task event is repaired from the receipt (idempotent),
         RESULT_DELIVERED is written once, then the job is marked DELIVERED. Any step can be replayed after a crash."""
+        with self._txn():
+            stored = (self._load()["jobs"].get(task_id) or {}).get("receipt")
+        if not self._receipt_matches(task_id, stored):          # TC-07: a delivery needs the receipt of the intent, task, attempt, identity and result
+            self._set_delivery(task_id, result_id, "BLOCKED_NO_RECEIPT")
+            return False
         repair = getattr(self.orchestrator, "repair_local_bridge_events", None)
-        if callable(repair):
-            repair(task_id)
+        if callable(repair) and repair(task_id) is not True:    # the task event could not be written from the receipt: nothing is reported as delivered
+            self._set_delivery(task_id, result_id, "BLOCKED_EVENT_REPAIR")
+            return False
         self._delivered(task_id, bridge_id, result_id)
+        self._set_delivery(task_id, result_id, "DELIVERED")
+        return True
+
+    def _set_delivery(self, task_id, result_id, value):
         with self._txn():
             data = self._load()
             job = data["jobs"].get(task_id)
-            if job and job["status"] == "COMPLETED" and job.get("result_id") == result_id and job.get("delivery") == "PENDING":
-                job["delivery"] = "DELIVERED"
+            if job and job["status"] == "COMPLETED" and job.get("result_id") == result_id and job.get("delivery") in ("PENDING", "BLOCKED_NO_RECEIPT", "BLOCKED_EVENT_REPAIR"):
+                job["delivery"] = value
                 self._save(data)
 
     def _deliver_pending(self, task_id=None):
         with self._txn():
             owed = [(t, j.get("result_bridge"), j.get("result_id")) for t, j in self._load()["jobs"].items()
                     if (task_id is None or t == task_id) and j["status"] == "COMPLETED" and j.get("delivery") == "PENDING"]
-        for t, bridge_id, result_id in owed:
-            self._deliver(t, bridge_id, result_id)
-        return len(owed)
+        return sum(1 for t, bridge_id, result_id in owed if self._deliver(t, bridge_id, result_id))
 
     def reconcile_delivery(self):
-        """Recovery of the delivery outbox: every COMPLETED job with delivery PENDING gets its events exactly once. Returns the number owed and settled."""
+        """Recovery of the delivery outbox: every COMPLETED job with delivery PENDING that carries its exact receipt gets its events exactly once.
+        Returns the number SETTLED; blocked ones are counted by delivery_health()."""
         return self._deliver_pending(None)
+
+    def delivery_health(self):
+        """Counts for the boot witness: owed (PENDING), blocked (no receipt / event not repairable). Read-only."""
+        with self._txn():
+            jobs = list(self._load()["jobs"].values())
+        states = [j.get("delivery") for j in jobs if j["status"] == "COMPLETED"]
+        return {"pending": states.count("PENDING"), "blocked": sum(1 for s in states if str(s).startswith("BLOCKED")), "delivered": states.count("DELIVERED"),
+                "finalizing_open": sum(1 for j in jobs if j["status"] == "FINALIZING")}      # an intent no receipt could prove: at boot nothing is live, so it is a finding
 
     # ---- TC-05: finalisation fencing helpers --------------------------------------------------------------------------------------------------
     def _queue_state(self, task_id):
@@ -514,8 +533,9 @@ class LocalAgentBridgeV1:
                 if job["status"] != "FINALIZING":
                     continue
                 state, fin = self._queue_state(task_id), job.get("finalizing") or {}
-                if self._receipt_matches(task_id, self._receipt_of(task_id, job)):
-                    job.update({"status": "COMPLETED", "lease": None, "finalizing": None, "result_id": fin.get("result_id"),
+                proved = self._receipt_of(task_id, job)
+                if self._receipt_matches(task_id, proved):
+                    job.update({"status": "COMPLETED", "lease": None, "finalizing": None, "receipt": proved, "result_id": fin.get("result_id"),
                                 "result_digest": fin.get("digest"), "reconciled": True, "delivery": "PENDING",
                                 "result_bridge": fin.get("bridge_id"), "updated_at": _iso()})
                     delivered.append((task_id, fin.get("bridge_id"), fin.get("result_id")))

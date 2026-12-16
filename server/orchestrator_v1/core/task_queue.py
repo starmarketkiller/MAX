@@ -502,8 +502,9 @@ class TaskQueue:
             self._save(data)
             return record
 
-    def finalize_research_extraction(self, task_id, *, expected_record, packet, extraction):
-        """Seal exact quotes in the same transaction as the approval transition."""
+    def finalize_research_extraction(self, task_id, *, expected_record, packet, extraction, receipt=None):
+        """Seal exact quotes in the same transaction as the approval transition. TC-07: when the result came through the local bridge the exact
+        receipt (task, claim, attempt, bridge, identity scheme, digests, result id) is persisted by THIS write, never by a later one."""
         from core.research_extraction_handler import ResearchExtractionHandler
         with self._write_transaction():
             data = self._load()
@@ -533,6 +534,8 @@ class TaskQueue:
                           decision_mode=self._stamp_mode(),
                           proposal_seal={"fingerprint_version": "ACCEPT_ONLY_V2",
                             "request_fingerprint": self._proposal_fingerprint(manifest, packet, params)})
+            if receipt:
+                record["bridge_receipt"] = dict(receipt, applied_state="WAITING_APPROVAL")
             self._save(data)
             return record
 

@@ -564,7 +564,7 @@ class Orchestrator:
             self.queue.transition(task_id, "BLOCKED", dispatch_last_error=str(error)[:500])
         return self.queue.get(task_id)
 
-    def _finalize_research_extraction(self, record, verified, *, executor, tool_label):
+    def _finalize_research_extraction(self, record, verified, *, executor, tool_label, receipt=None):
         """Shared local/bridge return gate for source-bound proposals only."""
         task_id = record["task_id"]
         packet = build_result_packet(
@@ -577,15 +577,10 @@ class Orchestrator:
             unresolved_issues=["Independent review required."], suggested_next_tasks=[],
             escalation_needed=False)
         saved = self.queue.finalize_research_extraction(task_id, expected_record=record,
-                    packet=packet, extraction=verified.parsed_output)
-        from core.review_receipt import proposal_fingerprint, required_event_key, legacy_required_match
-        source_sha = saved["action_params"]["source_sha256"]
+                    packet=packet, extraction=verified.parsed_output, receipt=receipt)      # TC-07: the receipt is written by this very queue write
         # Finalization is durable above; append_once keeps a repeated or reconciled attempt to exactly one event.
-        self.ledger.append_once("APPROVAL_REQUIRED", task_id, {
-            "approval_effect": "ACCEPT_ONLY", "source_sha256": source_sha,
-            "execution_authorized": False},
-            dedupe_key=required_event_key(task_id, proposal_fingerprint(saved)),
-            legacy_match=legacy_required_match(task_id, source_sha))
+        payload, kwargs = self._research_required_event(saved)
+        self.ledger.append_once("APPROVAL_REQUIRED", task_id, payload, **kwargs)
         return saved
 
     def accept_local_bridge_result(self, task_id, *, executor, response_text,
@@ -609,7 +604,7 @@ class Orchestrator:
         parsed = verified.parsed_output
         if record.get("action") == "research_extraction":
             return self._finalize_research_extraction(record, verified, executor=executor,
-                                                       tool_label="local_agent_bridge_v1")
+                                                       tool_label="local_agent_bridge_v1", receipt=receipt)
         if not hasattr(handler, "verify_bridge_submission"):
             apply_result = handler.apply(record, verified)
             if apply_result.touches_real_repo_files:
@@ -629,7 +624,7 @@ class Orchestrator:
                                   local_bridge={"status": "COMPLETED", "bridge_id": bridge_id,
                                                 "verification": "PASSED"},
                                   **self._receipt_fields(receipt, "COMPLETED"))
-            event_type, payload, key = self._bridge_result_event("COMPLETED", record, bridge_id)
+            event_type, payload, key = self._bridge_result_event("COMPLETED", record, bridge_id, (receipt or {}).get("result_id"))
             self.ledger.append_once(event_type, task_id, payload, actor="local_agent_bridge_v1", dedupe_key=key)
             return self.queue.get(task_id)
         tests = parsed.get("test_results") or []
@@ -659,7 +654,7 @@ class Orchestrator:
                               proposed_patch=proposed_patch,
                               approval_effect="REQUEUE",
                               **self._receipt_fields(receipt, "WAITING_APPROVAL"))
-        event_type, payload, key = self._bridge_result_event("WAITING_APPROVAL", record, bridge_id)
+        event_type, payload, key = self._bridge_result_event("WAITING_APPROVAL", record, bridge_id, (receipt or {}).get("result_id"))
         self.ledger.append_once(event_type, task_id, payload, actor="local_agent_bridge_v1", dedupe_key=key)
         return self.queue.get(task_id)
 
@@ -673,13 +668,24 @@ class Orchestrator:
         return {"bridge_receipt": dict(receipt, applied_state=applied_state)}
 
     @staticmethod
-    def _bridge_result_event(applied_state, record, bridge_id):
-        """ONE definition of the task-level event for an applied bridge result, shared by the write and by its repair, so they cannot diverge."""
+    def _bridge_result_event(applied_state, record, bridge_id, result_id=None):
+        """ONE definition of the task-level event for an applied bridge result, shared by the write and by its repair, so they cannot diverge.
+        TC-07: the key carries the result id, so two LEGITIMATE results of the same task from the same bridge (a REQUEUE after a reject) never
+        share a key and the second event is never swallowed. Without a receipt (legacy caller) the old key is kept."""
         task_id = record["task_id"]
+        suffix = (":" + str(result_id)) if result_id else ""
         if applied_state == "COMPLETED":
-            return ("TASK_COMPLETED", {"handler": record["action"], "bridge_id": bridge_id}, "TASK_COMPLETED:%s:%s" % (task_id, bridge_id))
+            return ("TASK_COMPLETED", {"handler": record["action"], "bridge_id": bridge_id}, "TASK_COMPLETED:%s:%s%s" % (task_id, bridge_id, suffix))
         return ("APPROVAL_REQUIRED", {"reason": "local bridge produced a bounded verified repository patch", "bridge_id": bridge_id},
-                "APPROVAL_REQUIRED:%s:%s" % (task_id, bridge_id))
+                "APPROVAL_REQUIRED:%s:%s%s" % (task_id, bridge_id, suffix))
+
+    @staticmethod
+    def _research_required_event(saved):
+        """ONE definition of the research_extraction approval event (ACCEPT_ONLY, no execution authority), shared by the write and its repair."""
+        from core.review_receipt import proposal_fingerprint, required_event_key, legacy_required_match
+        task_id, source_sha = saved["task_id"], saved["action_params"]["source_sha256"]
+        return ({"approval_effect": "ACCEPT_ONLY", "source_sha256": source_sha, "execution_authorized": False},
+                {"dedupe_key": required_event_key(task_id, proposal_fingerprint(saved)), "legacy_match": legacy_required_match(task_id, source_sha)})
 
     def repair_local_bridge_events(self, task_id):
         """The queue transition and the ledger event are two stores. If a crash left the transition (with its receipt) without the event, write it
@@ -689,7 +695,13 @@ class Orchestrator:
         receipt = record.get("bridge_receipt")
         if not isinstance(receipt, dict) or receipt.get("applied_state") not in ("COMPLETED", "WAITING_APPROVAL") or not receipt.get("bridge_id"):
             return False
-        event_type, payload, key = self._bridge_result_event(receipt["applied_state"], record, receipt["bridge_id"])
+        if record.get("action") == "research_extraction":
+            if receipt["applied_state"] != "WAITING_APPROVAL" or not (record.get("action_params") or {}).get("source_sha256"):
+                return False
+            payload, kwargs = self._research_required_event(record)
+            self.ledger.append_once("APPROVAL_REQUIRED", task_id, payload, **kwargs)
+            return True
+        event_type, payload, key = self._bridge_result_event(receipt["applied_state"], record, receipt["bridge_id"], receipt.get("result_id"))
         self.ledger.append_once(event_type, task_id, payload, actor="local_agent_bridge_v1", dedupe_key=key)
         return True
 
