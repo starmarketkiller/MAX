@@ -283,11 +283,29 @@ class LocalAgentBridgeV1:
     def _claim_events(self, task_id, lease, bridge_id):
         """TC-04: the claim events are idempotent per claim_id: a crash between the state write and the ledger, or a reconciler in another
         process, can never leave a claim with zero or two events."""
-        for event_type in ("TASK_CLAIMED", "TASK_EXECUTION_STARTED"):
-            self.ledger.append_once(event_type, task_id,
-                                    {"transport": "local_agent_bridge_v1", "bridge_id": bridge_id, "attempt": lease["attempt"],
-                                     "claim_id": lease["claim_id"], "authenticated": lease["identity"]["authenticated"]},
-                                    actor="local_agent_bridge_v1", dedupe_key=f"{event_type}:{lease['claim_id']}")
+        # TC-06: the PICKUP is only a claim. TASK_EXECUTION_STARTED is written by report_start(), i.e. only when the authenticated worker says it began.
+        self.ledger.append_once("TASK_CLAIMED", task_id,
+                                {"transport": "local_agent_bridge_v1", "bridge_id": bridge_id, "attempt": lease["attempt"],
+                                 "claim_id": lease["claim_id"], "authenticated": lease["identity"]["authenticated"]},
+                                actor="local_agent_bridge_v1", dedupe_key=f"TASK_CLAIMED:{lease['claim_id']}")
+
+    def report_start(self, task_id, bridge_id, lease_token):
+        """TC-06: the worker reports that it actually began. Idempotent per claim; needs the live lease and the authority. A pickup is not a start."""
+        with self._txn():
+            data = self._load()
+            job = self._leased_job(data, task_id, bridge_id, lease_token)
+            if not self._admitted(task_id):
+                raise PermissionError("bridge authority withdrawn")
+            lease = dict(job["lease"])
+            if not job.get("started"):
+                job["started"] = {"claim_id": lease["claim_id"], "attempt": lease["attempt"], "at": _iso()}
+                self._save(data)
+        _, made = self.ledger.append_once(
+            "TASK_EXECUTION_STARTED", task_id,
+            {"transport": "local_agent_bridge_v1", "bridge_id": bridge_id, "attempt": lease["attempt"], "claim_id": lease["claim_id"],
+             "authenticated": lease["identity"]["authenticated"], "reported_by": "worker"},
+            actor="local_agent_bridge_v1", dedupe_key=f"TASK_EXECUTION_STARTED:{lease['claim_id']}")
+        return {"task_id": task_id, "claim_id": lease["claim_id"], "attempt": lease["attempt"], "started": True, "first": bool(made)}
 
     def reconcile_claim_events(self):
         """Idempotent recovery after an interruption: every LEASED job gets its claim events exactly once. Returns the number created."""
@@ -296,12 +314,11 @@ class LocalAgentBridgeV1:
                       if job["status"] == "LEASED" and (job.get("lease") or {}).get("claim_id")]
         created = 0
         for task_id, lease in leased:
-            for event_type in ("TASK_CLAIMED", "TASK_EXECUTION_STARTED"):
-                _, made = self.ledger.append_once(event_type, task_id,
-                                                  {"transport": "local_agent_bridge_v1", "bridge_id": lease["bridge_id"], "attempt": lease["attempt"],
-                                                   "claim_id": lease["claim_id"], "authenticated": lease["identity"]["authenticated"]},
-                                                  actor="local_agent_bridge_v1", dedupe_key=f"{event_type}:{lease['claim_id']}")
-                created += int(made)
+            _, made = self.ledger.append_once("TASK_CLAIMED", task_id,
+                                              {"transport": "local_agent_bridge_v1", "bridge_id": lease["bridge_id"], "attempt": lease["attempt"],
+                                               "claim_id": lease["claim_id"], "authenticated": lease["identity"]["authenticated"]},
+                                              actor="local_agent_bridge_v1", dedupe_key=f"TASK_CLAIMED:{lease['claim_id']}")
+            created += int(made)
         return created
 
     def revoke_pickup(self, task_id, reason="OWNER_REVOKED"):
@@ -354,6 +371,7 @@ class LocalAgentBridgeV1:
             raise ValueError("result_id required")
         digest = hashlib.sha256(json.dumps({"response_text": response_text,
                                             "verification": verification}, sort_keys=True).encode()).hexdigest()
+        self._deliver_pending(task_id)                       # TC-06: a call after an interruption first completes a delivery already owed
         with self._txn():
             data = self._load()
             job = data["jobs"].get(task_id)
@@ -375,22 +393,23 @@ class LocalAgentBridgeV1:
                 self._save(data)
                 replay = False
             executor = job["executor"]
-        if replay and self._queue_state(task_id) in self.APPLIED_TASK_STATES:
-            record = self.queue.get(task_id)                 # the effect of this intent already happened (crash after it): do not apply twice
+            receipt = self._receipt_of(task_id, job)
+        if replay and self._receipt_matches(task_id, receipt):
+            record = self.queue.get(task_id)                 # TC-06: the queue carries THIS intent's exact receipt: the effect happened, never apply it twice
         else:
             if replay and not self._admitted(task_id):
                 raise PermissionError("bridge authority withdrawn")
             try:
                 record = self.orchestrator.accept_local_bridge_result(
                     task_id, executor=executor, response_text=response_text,
-                    verification=verification, bridge_id=bridge_id)
+                    verification=verification, bridge_id=bridge_id, receipt=receipt)
             except BaseException as exc:
                 state = self._queue_state(task_id)
                 if state == "WAITING_PROVIDER":              # nothing was applied: hand the pickup back exactly as before the attempt
                     self._abort_finalizing(task_id, result_id, digest)
                     raise
-                if isinstance(exc, AssertionError) and state in self.APPLIED_TASK_STATES:
-                    record = self.queue.get(task_id)         # a concurrent finaliser applied the same effect: idempotent
+                if isinstance(exc, AssertionError) and self._receipt_matches(task_id, receipt):
+                    record = self.queue.get(task_id)         # a concurrent finaliser applied the SAME intent (same receipt): idempotent
                 else:
                     raise                                   # effect state unknown: stay FINALIZING for reconcile_finalizing()
         with self._txn():
@@ -401,11 +420,59 @@ class LocalAgentBridgeV1:
             fin = job.get("finalizing") or {}
             if job["status"] != "FINALIZING" or fin.get("result_id") != result_id or fin.get("digest") != digest:
                 raise PermissionError("finalization no longer owned")
-            job.update({"status": "COMPLETED", "lease": None, "finalizing": None,
+            job.update({"status": "COMPLETED", "lease": None, "finalizing": None, "delivery": "PENDING", "result_bridge": bridge_id,
                         "result_id": result_id, "result_digest": digest, "updated_at": _iso()})
             self._save(data)
-        self._delivered(task_id, bridge_id, result_id)
+        self._deliver(task_id, bridge_id, result_id)
         return record
+
+    # ---- TC-06: exact receipt and delivery outbox ----------------------------------------------------------------------------------------
+    RECEIPT_KEYS = ("schema", "task_id", "claim_id", "attempt", "bridge_id", "identity", "task_digest", "result_id", "result_digest")
+
+    def _receipt_of(self, task_id, job):
+        """What the queue must carry for THIS intent: task, claim, attempt, bridge, the identity it was taken under (scheme and flag only: no secret),
+        the task digest and the result id/digest. Built from the intent and the lease, both written under the validating lock."""
+        fin, lease = job.get("finalizing") or {}, job.get("lease") or {}
+        ident = lease.get("identity") or {}
+        return {"schema": "bridge-receipt-v1", "task_id": task_id, "claim_id": fin.get("claim_id"), "attempt": fin.get("attempt"),
+                "bridge_id": fin.get("bridge_id"), "identity": {"authenticated": bool(ident.get("authenticated")), "scheme": ident.get("scheme")},
+                "task_digest": lease.get("task_digest"), "result_id": fin.get("result_id"), "result_digest": fin.get("digest")}
+
+    def _receipt_matches(self, task_id, expected):
+        """True only when the task record carries a receipt equal to `expected` on every key. A state of COMPLETED or WAITING_APPROVAL alone proves nothing."""
+        try:
+            stored = self.queue.get(task_id).get("bridge_receipt")
+        except KeyError:
+            return False
+        if not isinstance(stored, dict) or not isinstance(expected, dict):
+            return False
+        return all(stored.get(key) == expected.get(key) and expected.get(key) is not None for key in self.RECEIPT_KEYS)
+
+    def _deliver(self, task_id, bridge_id, result_id):
+        """Outbox: the job is COMPLETED with delivery PENDING (one bridge-store write); the task event is repaired from the receipt (idempotent),
+        RESULT_DELIVERED is written once, then the job is marked DELIVERED. Any step can be replayed after a crash."""
+        repair = getattr(self.orchestrator, "repair_local_bridge_events", None)
+        if callable(repair):
+            repair(task_id)
+        self._delivered(task_id, bridge_id, result_id)
+        with self._txn():
+            data = self._load()
+            job = data["jobs"].get(task_id)
+            if job and job["status"] == "COMPLETED" and job.get("result_id") == result_id and job.get("delivery") == "PENDING":
+                job["delivery"] = "DELIVERED"
+                self._save(data)
+
+    def _deliver_pending(self, task_id=None):
+        with self._txn():
+            owed = [(t, j.get("result_bridge"), j.get("result_id")) for t, j in self._load()["jobs"].items()
+                    if (task_id is None or t == task_id) and j["status"] == "COMPLETED" and j.get("delivery") == "PENDING"]
+        for t, bridge_id, result_id in owed:
+            self._deliver(t, bridge_id, result_id)
+        return len(owed)
+
+    def reconcile_delivery(self):
+        """Recovery of the delivery outbox: every COMPLETED job with delivery PENDING gets its events exactly once. Returns the number owed and settled."""
+        return self._deliver_pending(None)
 
     # ---- TC-05: finalisation fencing helpers --------------------------------------------------------------------------------------------------
     def _queue_state(self, task_id):
@@ -439,7 +506,7 @@ class LocalAgentBridgeV1:
         the effect happened: applied -> the job becomes COMPLETED (reconciled, one RESULT_DELIVERED); still WAITING_PROVIDER -> nothing was applied, the
         pickup goes back to LEASED; another task state -> the job is REVOKED (never reported as delivered); task unknown -> left FINALIZING (undecidable).
         Idempotent. Returns the counts."""
-        counts = {"completed": 0, "reverted": 0, "revoked": 0, "undecided": 0}
+        counts = {"completed": 0, "reverted": 0, "revoked": 0, "undecided": 0, "unverified": 0}
         delivered = []
         with self._txn():
             data = self._load()
@@ -447,11 +514,14 @@ class LocalAgentBridgeV1:
                 if job["status"] != "FINALIZING":
                     continue
                 state, fin = self._queue_state(task_id), job.get("finalizing") or {}
-                if state in self.APPLIED_TASK_STATES:
+                if self._receipt_matches(task_id, self._receipt_of(task_id, job)):
                     job.update({"status": "COMPLETED", "lease": None, "finalizing": None, "result_id": fin.get("result_id"),
-                                "result_digest": fin.get("digest"), "reconciled": True, "updated_at": _iso()})
+                                "result_digest": fin.get("digest"), "reconciled": True, "delivery": "PENDING",
+                                "result_bridge": fin.get("bridge_id"), "updated_at": _iso()})
                     delivered.append((task_id, fin.get("bridge_id"), fin.get("result_id")))
                     counts["completed"] += 1
+                elif state in self.APPLIED_TASK_STATES:
+                    counts["unverified"] += 1       # TC-06: applied state WITHOUT this intent's exact receipt: not proof, left FINALIZING, never delivered
                 elif state == "WAITING_PROVIDER":
                     job.update({"status": "LEASED", "finalizing": None, "updated_at": _iso()})
                     counts["reverted"] += 1
@@ -463,7 +533,7 @@ class LocalAgentBridgeV1:
             if counts["completed"] or counts["reverted"] or counts["revoked"]:
                 self._save(data)
         for task_id, bridge_id, result_id in delivered:
-            self._delivered(task_id, bridge_id, result_id)
+            self._deliver(task_id, bridge_id, result_id)
         return counts
 
     def report_failure(self, task_id, bridge_id, lease_token, failure_class):

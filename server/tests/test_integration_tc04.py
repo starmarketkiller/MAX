@@ -145,12 +145,14 @@ def test_an_expired_claim_is_taken_over_once_and_the_old_token_is_dead(tmp_path)
 
 
 # ---- idempotent claim events and recovery after an interruption -----------------------------------------------------------------------
-def test_a_claim_leaves_exactly_one_pair_of_events(tmp_path):
+def test_a_pickup_leaves_exactly_one_claim_event_and_no_start_event(tmp_path):
+    """History: TC04 asserted a PAIR (claim + start) at pickup. TC-06 (M2) removed the start from the pickup: a pickup is not an execution;
+    TASK_EXECUTION_STARTED is written only when the authenticated worker reports it (test_result_commit_tc06)."""
     orch, bridge = build(tmp_path)
     waiting(orch, "TASK_E1")
     claim_id = bridge.claim("pc-1", [CAP])["lease"]["claim_id"]
     assert [e["payload"]["claim_id"] for e in events(orch, "TASK_CLAIMED", "TASK_E1")] == [claim_id]
-    assert len(events(orch, "TASK_EXECUTION_STARTED", "TASK_E1")) == 1
+    assert events(orch, "TASK_EXECUTION_STARTED", "TASK_E1") == []
     assert bridge.reconcile_claim_events() == 0                                  # nothing to add: idempotent
 
 
@@ -162,7 +164,7 @@ def test_an_interruption_between_the_state_write_and_the_events_is_reconciled_on
         bridge.claim("pc-1", [CAP])
     assert job(bridge, "TASK_E2")["status"] == "LEASED" and events(orch, "TASK_CLAIMED", "TASK_E2") == []
     restarted = LocalAgentBridgeV1(orch, state_path=bridge.state_path, secret="s" * 48)
-    assert restarted.reconcile_claim_events() == 2
+    assert restarted.reconcile_claim_events() == 1                                 # TC-06: one claim event (no start event at pickup)
     assert restarted.reconcile_claim_events() == 0 and len(events(orch, "TASK_CLAIMED", "TASK_E2")) == 1
 
 

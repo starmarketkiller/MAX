@@ -589,7 +589,7 @@ class Orchestrator:
         return saved
 
     def accept_local_bridge_result(self, task_id, *, executor, response_text,
-                                   verification, bridge_id):
+                                   verification, bridge_id, receipt=None):
         """Validate a bounded client receipt and finalize it through the usual gate."""
         record = self.queue.get(task_id)
         if record["state"] != "WAITING_PROVIDER":
@@ -627,11 +627,10 @@ class Orchestrator:
                 unresolved_issues=[], suggested_next_tasks=[], escalation_needed=False)
             self.queue.transition(task_id, "COMPLETED", result_packet=packet,
                                   local_bridge={"status": "COMPLETED", "bridge_id": bridge_id,
-                                                "verification": "PASSED"})
-            self.ledger.append_once("TASK_COMPLETED", task_id,
-                               {"handler": record["action"], "bridge_id": bridge_id},
-                               actor="local_agent_bridge_v1",
-                               dedupe_key="TASK_COMPLETED:%s:%s" % (task_id, bridge_id))
+                                                "verification": "PASSED"},
+                                  **self._receipt_fields(receipt, "COMPLETED"))
+            event_type, payload, key = self._bridge_result_event("COMPLETED", record, bridge_id)
+            self.ledger.append_once(event_type, task_id, payload, actor="local_agent_bridge_v1", dedupe_key=key)
             return self.queue.get(task_id)
         tests = parsed.get("test_results") or []
         artifacts = [f"local-bridge://{bridge_id}/{task_id}"] + [
@@ -658,13 +657,41 @@ class Orchestrator:
                               local_bridge={"status": "COMPLETED", "bridge_id": bridge_id,
                                             "verification": "PASSED"},
                               proposed_patch=proposed_patch,
-                              approval_effect="REQUEUE")
-        self.ledger.append_once("APPROVAL_REQUIRED", task_id,
-                           {"reason": "local bridge produced a bounded verified repository patch",
-                            "bridge_id": bridge_id},
-                           actor="local_agent_bridge_v1",
-                           dedupe_key="APPROVAL_REQUIRED:%s:%s" % (task_id, bridge_id))
+                              approval_effect="REQUEUE",
+                              **self._receipt_fields(receipt, "WAITING_APPROVAL"))
+        event_type, payload, key = self._bridge_result_event("WAITING_APPROVAL", record, bridge_id)
+        self.ledger.append_once(event_type, task_id, payload, actor="local_agent_bridge_v1", dedupe_key=key)
         return self.queue.get(task_id)
+
+    # ---- TC-06: the bridge result receipt lives in the SAME queue transition as the applied state ------------------------------------------------
+    @staticmethod
+    def _receipt_fields(receipt, applied_state):
+        """The exact bridge receipt (task, claim, attempt, bridge, identity scheme, task digest, result id/digest; no secret) is written by the very
+        transition that applies the result: one store, one write. No receipt (legacy caller) -> nothing is added and nothing can later be proven."""
+        if not receipt:
+            return {}
+        return {"bridge_receipt": dict(receipt, applied_state=applied_state)}
+
+    @staticmethod
+    def _bridge_result_event(applied_state, record, bridge_id):
+        """ONE definition of the task-level event for an applied bridge result, shared by the write and by its repair, so they cannot diverge."""
+        task_id = record["task_id"]
+        if applied_state == "COMPLETED":
+            return ("TASK_COMPLETED", {"handler": record["action"], "bridge_id": bridge_id}, "TASK_COMPLETED:%s:%s" % (task_id, bridge_id))
+        return ("APPROVAL_REQUIRED", {"reason": "local bridge produced a bounded verified repository patch", "bridge_id": bridge_id},
+                "APPROVAL_REQUIRED:%s:%s" % (task_id, bridge_id))
+
+    def repair_local_bridge_events(self, task_id):
+        """The queue transition and the ledger event are two stores. If a crash left the transition (with its receipt) without the event, write it
+        once (same dedupe key as the original, so never twice). Uses the state the receipt recorded, not the task's current state. False when the
+        record carries no receipt (nothing to prove, nothing written)."""
+        record = self.queue.get(task_id)
+        receipt = record.get("bridge_receipt")
+        if not isinstance(receipt, dict) or receipt.get("applied_state") not in ("COMPLETED", "WAITING_APPROVAL") or not receipt.get("bridge_id"):
+            return False
+        event_type, payload, key = self._bridge_result_event(receipt["applied_state"], record, receipt["bridge_id"])
+        self.ledger.append_once(event_type, task_id, payload, actor="local_agent_bridge_v1", dedupe_key=key)
+        return True
 
     def _apply_lock(self, task_id):
         with self._apply_guard:

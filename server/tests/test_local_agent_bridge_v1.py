@@ -121,7 +121,7 @@ def test_claim_is_capability_bound_and_single_lease(tmp_path):
     assert set(first["task_record"]) == {"task_id", "manifest", "action", "action_params"}
     assert "dispatch_claim" not in first["task_record"]
     event_types = [item["event_type"] for item in orch.ledger.read_for_task(task_id)]
-    assert "TASK_CLAIMED" in event_types and "TASK_EXECUTION_STARTED" in event_types
+    assert "TASK_CLAIMED" in event_types and "TASK_EXECUTION_STARTED" not in event_types      # TC-06: a pickup is not a start
     assert bridge.claim("pc-1", ["complex_code_change"]) is None
     with pytest.raises(PermissionError):
         bridge.renew(task_id, "pc-1", "wrong-lease")

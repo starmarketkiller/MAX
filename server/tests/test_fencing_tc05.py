@@ -24,8 +24,8 @@ TASK = "TASK_F1"
 class Effect:
     """Stands in for orchestrator.accept_local_bridge_result: same preconditions (WAITING_PROVIDER), same destination state, optional fault AFTER the effect."""
 
-    def __init__(self, orch, *, then=None, fail_before=None):
-        self.orch, self.calls, self.then, self.fail_before = orch, 0, then, fail_before
+    def __init__(self, orch, *, then=None, fail_before=None, with_receipt=True):
+        self.orch, self.calls, self.then, self.fail_before, self.with_receipt = orch, 0, then, fail_before, with_receipt
 
     def __call__(self, task_id, **kwargs):
         self.calls += 1
@@ -33,7 +33,10 @@ class Effect:
             raise self.fail_before
         if self.orch.queue.get(task_id)["state"] != "WAITING_PROVIDER":
             raise AssertionError("local bridge result requires WAITING_PROVIDER")
-        self.orch.queue.transition(task_id, "COMPLETED", local_bridge={"status": "COMPLETED", "bridge_id": kwargs.get("bridge_id")})
+        # TC-06: like the real orchestrator, the exact receipt is written by the SAME transition that applies the result.
+        # with_receipt=False simulates a legacy/other path that applied the result without one (it must never be reconciled as delivered).
+        extra = {"bridge_receipt": dict(kwargs["receipt"], applied_state="COMPLETED")} if self.with_receipt and kwargs.get("receipt") else {}
+        self.orch.queue.transition(task_id, "COMPLETED", local_bridge={"status": "COMPLETED", "bridge_id": kwargs.get("bridge_id")}, **extra)
         if self.then is not None:
             self.then()
         return self.orch.queue.get(task_id)
@@ -163,10 +166,10 @@ def test_reconciliation_after_a_restart_completes_exactly_once_and_is_idempotent
     orch, bridge, lease, tmp = world
     crash_after_effect(world, monkeypatch)
     restarted = LocalAgentBridgeV1(orch, state_path=tmp / "bridge.json", secret="s" * 48)      # a new instance over the same persisted state
-    assert restarted.reconcile_finalizing() == {"completed": 1, "reverted": 0, "revoked": 0, "undecided": 0}
+    assert restarted.reconcile_finalizing() == {"completed": 1, "reverted": 0, "revoked": 0, "undecided": 0, "unverified": 0}
     j = job(restarted, TASK)
     assert j["status"] == "COMPLETED" and j["reconciled"] is True and j["result_id"] == "r1" and len(delivered(orch)) == 1
-    assert restarted.reconcile_finalizing() == {"completed": 0, "reverted": 0, "revoked": 0, "undecided": 0}
+    assert restarted.reconcile_finalizing() == {"completed": 0, "reverted": 0, "revoked": 0, "undecided": 0, "unverified": 0}
     assert len(delivered(orch)) == 1
 
 
