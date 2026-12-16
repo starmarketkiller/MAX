@@ -170,8 +170,8 @@ def graph(root):
     return cg.build_capability_graph(root, agent_document={"payload": {"agents": []}}, agent_source="test")
 
 
-def test_without_a_manifest_the_graph_has_no_desktop_provider():
-    assert not [p for p in graph(SERVER.parent)["providers"] if p["kind"] == "desktop_executor"]
+def test_without_a_manifest_the_graph_has_no_desktop_provider(tmp_path):
+    assert not [p for p in graph(tmp_path)["providers"] if p["kind"] == "desktop_executor"]
 
 
 def test_a_declared_desktop_provider_is_registered_as_declared_only(tmp_path):

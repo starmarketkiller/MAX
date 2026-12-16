@@ -1,0 +1,50 @@
+{
+  "providers": [
+    {
+      "id": "freefall",
+      "source_repository": "https://github.com/walidboulanouar/freefall",
+      "source_commit": "6066e577444ff92e4ec599dcc36925b476e09cd6",
+      "capabilities": [
+        "desktop_screen_read",
+        "desktop_visual_guide",
+        "desktop_input"
+      ],
+      "side_effects": [
+        "screen_capture",
+        "input",
+        "provider_network_possible"
+      ]
+    },
+    {
+      "id": "parachuting",
+      "source_repository": "https://github.com/pesach/parachuting",
+      "source_commit": "cc77b22e9237201eb42080930a2e851ff3bf045c",
+      "capabilities": [
+        "desktop_screen_read",
+        "desktop_accessibility",
+        "desktop_input"
+      ],
+      "side_effects": [
+        "screen_capture",
+        "input",
+        "provider_network_possible"
+      ]
+    },
+    {
+      "id": "openultron",
+      "source_repository": "https://github.com/codeWithNitish01/OpenUltron",
+      "source_commit": "3f405afc939c42a1c8987cd1327f0653f127294c",
+      "capabilities": [
+        "desktop_accessibility",
+        "desktop_input",
+        "voice_interface"
+      ],
+      "side_effects": [
+        "microphone",
+        "screen_capture",
+        "input",
+        "provider_network_possible"
+      ]
+    }
+  ]
+}
