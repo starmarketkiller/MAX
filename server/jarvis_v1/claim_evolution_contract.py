@@ -46,11 +46,13 @@ BRIDGE_PICKUP = {
     "admit": "jarvis_v1.dispatch_admission.owner_admit",
     "required_task_state": "WAITING_PROVIDER",
     "identity_v2": False,
+    "proof_task_claim": False,
+    "bridge_scheme": "NEXUS-BRIDGE-2",
     "service_delegation": False,
     "mission_team": False,
-    "recovery": "reconcile_claim_events is idempotent; an expired lease returns the job to QUEUED",
+    "recovery": "An expired LEASED pickup returns to QUEUED. A FINALIZING pickup is not returned to QUEUED; reconcile_finalizing closes it. That fence is TC05 and is not reimplemented here.",
     "stop": "claim, renew and result all re-check admit",
-    "revocation": "revoke_pickup sets REVOKED and drops the token",
+    "revocation": "revoke_pickup sets REVOKED and drops the token, and returns False while the job is FINALIZING",
     "resource_governor": "not consulted; a model wait returns the bridge attempt",
     "ace": "knowledge-reuse ACE gates are advisory and are not authority for this claim",
 }
@@ -60,6 +62,7 @@ RECOVERED = {
     "mission_team": "jarvis_v1.team_collaboration.MissionTeam",
     "team_exchange": "jarvis_v1.team_collaboration.TeamExchange",
     "evolution_intake": "evolution_intake.project_gaps",
+    "evolution_08": "evolution_intake.project_mission_drafts",
 }
 
 # What still needs the owner. Nothing here performs the step.
@@ -74,7 +77,7 @@ MISSING_LINKS = (
     "An evolution draft is not a mission and is not queued.",
     "MissionTeam binds only a live durable dispatch claim. WAITING_PROVIDER is not an active identity state.",
     "A bridge pickup token is not a dispatch claim token.",
-    "Dispatcher TASK_CLAIMED is not append_once. That fix belongs to the dispatcher, not to a second claim store.",
+    "Dispatcher TASK_CLAIMED is append_once on task id and attempt. A crash between a queue transition and the ledger event is still not one transaction, and observe() does not repair it.",
     "Neither claim asks the Resource Governor. A busy model stays a wait inside the call, not a failed claim.",
 )
 

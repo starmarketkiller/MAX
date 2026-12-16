@@ -182,9 +182,11 @@ class DurableQueueDispatcher:
             return self.provider_connector.run_once() if self.provider_connector else False
         task_id = record["task_id"]
         token = record["dispatch_claim"]["token"]
-        self.ledger.append("TASK_CLAIMED", task_id,
-            {"owner_id": self.owner_id, "attempt": record.get("dispatch_attempts", 1)},
-            actor="durable_queue_dispatcher_v1")
+        attempt = record.get("dispatch_attempts", 1)
+        self.ledger.append_once("TASK_CLAIMED", task_id,
+            {"owner_id": self.owner_id, "attempt": attempt},
+            actor="durable_queue_dispatcher_v1",
+            dedupe_key="TASK_CLAIMED:%s:%s" % (task_id, attempt))
         try:
             if self.admit is not None and not self.admit(task_id):
                 self.queue.transition(task_id, "BLOCKED",

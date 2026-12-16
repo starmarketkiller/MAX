@@ -11,6 +11,10 @@
     "mission_planner": "jarvis_v1.mission_planner.consult_plan",
     "mission_team": "jarvis_v1.team_collaboration.MissionTeam",
     "team_exchange": "jarvis_v1.team_collaboration.TeamExchange",
-    "evolution_intake": "evolution_intake.project_gaps"
-  }
+    "evolution_intake": "evolution_intake.project_gaps",
+    "evolution_08": "evolution_intake.project_mission_drafts"
+  },
+  "bridge_pickup_finalizing": "An expired LEASED pickup returns to QUEUED. FINALIZING does not. revoke_pickup returns False during FINALIZING. The fence stays on TC05.",
+  "bridge_scheme": "NEXUS-BRIDGE-2",
+  "proof_task_claim_on_pickup": false
 }

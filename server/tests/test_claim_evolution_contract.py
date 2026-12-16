@@ -26,6 +26,10 @@ def test_the_decision_keeps_the_claims_distinct():
     assert durable["mission_team"] is True
     assert pickup["mission_team"] is False
     assert pickup["identity_v2"] is False
+    assert pickup["proof_task_claim"] is False
+    assert pickup["bridge_scheme"] == "NEXUS-BRIDGE-2"
+    assert "FINALIZING" in pickup["recovery"]
+    assert "returns False while the job is FINALIZING" in pickup["revocation"]
     assert "WAITING_PROVIDER" not in ACTIVE_STATES
 
 

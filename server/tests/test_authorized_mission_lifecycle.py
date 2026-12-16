@@ -92,7 +92,7 @@ def test_the_manifest_hashes_the_implementation():
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     for name, digest in manifest["files"].items():
         assert hashlib.sha256((root / name).read_bytes()).hexdigest() == digest
-    assert hashlib.sha256(manifest_path.read_bytes()).hexdigest() == "0628f3dcd1e84143b1a99843244bc76dc8dfaa86f0ae2867786cd5c6ae6f00dd"
+    assert hashlib.sha256(manifest_path.read_bytes()).hexdigest() == "20acfb42b0a7fbf04d2796c00fa3c27d19a240ab9150661c77c2ab5edaa289aa"
     assert manifest["production_dispatcher_started"] is False
     assert manifest["remaining_owner_actions"] == ["APPROVE"]
 

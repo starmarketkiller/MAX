@@ -625,11 +625,13 @@ class Orchestrator:
                 verifier_errors=[], commit=None, push_status="NOT_APPLICABLE",
                 decision="COMPLETED", confidence="MEDIUM", limitations=[],
                 unresolved_issues=[], suggested_next_tasks=[], escalation_needed=False)
-            self.ledger.append("TASK_COMPLETED", task_id,
-                               {"handler": record["action"], "bridge_id": bridge_id})
             self.queue.transition(task_id, "COMPLETED", result_packet=packet,
                                   local_bridge={"status": "COMPLETED", "bridge_id": bridge_id,
                                                 "verification": "PASSED"})
+            self.ledger.append_once("TASK_COMPLETED", task_id,
+                               {"handler": record["action"], "bridge_id": bridge_id},
+                               actor="local_agent_bridge_v1",
+                               dedupe_key="TASK_COMPLETED:%s:%s" % (task_id, bridge_id))
             return self.queue.get(task_id)
         tests = parsed.get("test_results") or []
         artifacts = [f"local-bridge://{bridge_id}/{task_id}"] + [
@@ -648,9 +650,6 @@ class Orchestrator:
                                                "not applied to canonical repository"],
             unresolved_issues=[], suggested_next_tasks=["review and approve the proposed patch"],
             escalation_needed=False)
-        self.ledger.append("APPROVAL_REQUIRED", task_id,
-                           {"reason": "local bridge produced a bounded verified repository patch",
-                            "bridge_id": bridge_id})
         # Kept on the record, not only referenced by the local-bridge:// path,
         # so a later human REJECT can hand the real content to a specialist
         # reviewer (see core/context_packet.py:build_review_packet).
@@ -660,6 +659,11 @@ class Orchestrator:
                                             "verification": "PASSED"},
                               proposed_patch=proposed_patch,
                               approval_effect="REQUEUE")
+        self.ledger.append_once("APPROVAL_REQUIRED", task_id,
+                           {"reason": "local bridge produced a bounded verified repository patch",
+                            "bridge_id": bridge_id},
+                           actor="local_agent_bridge_v1",
+                           dedupe_key="APPROVAL_REQUIRED:%s:%s" % (task_id, bridge_id))
         return self.queue.get(task_id)
 
     def _apply_lock(self, task_id):

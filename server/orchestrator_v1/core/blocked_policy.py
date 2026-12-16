@@ -82,7 +82,7 @@ class NonBlockingPolicy:
             self.ledger.append_once(event_type, task_id, payload, actor="non_blocking_policy", dedupe_key=key)
 
     # ------------------------------------------------------------------ block
-    def block(self, task_id, reason, needs, detail=None):
+    def block(self, task_id, reason, needs, detail=None, until=None):
         needs = _clean(reason, needs)
         fp = fingerprint(reason, needs)
         with self.queue._write_transaction():
@@ -102,6 +102,8 @@ class NonBlockingPolicy:
                      "auto_resume": same < MAX_SAME_FINGERPRINT_RESUMES, "attempts": same, "history": history[-MAX_HISTORY:]}
             if detail is not None:
                 block["detail"] = str(detail)[:120]
+            if until is not None:
+                block["until"] = until
             if state == "BLOCKED":
                 self.queue.annotate(task_id, block=block, dispatch_last_error="%s:%s" % (reason, fp[:12]))
             else:
@@ -120,6 +122,9 @@ class NonBlockingPolicy:
             for record in sorted(candidates, key=lambda r: r["task_id"]):
                 task_id, block = record["task_id"], record.get("block")
                 if record.get("recovery") or not block or not block.get("auto_resume", False):
+                    unresumable.append(task_id)
+                    continue
+                if block.get("until") is not None and self.clock() >= block["until"]:
                     unresumable.append(task_id)
                     continue
                 if not all(self._satisfied(n, data, cache) for n in block["needs"]):

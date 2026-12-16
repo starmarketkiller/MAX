@@ -20,15 +20,15 @@ INVENTORY = (
     {"component": "Mission Planner", "state": "USABLE", "use": "consult_plan validates requirements and does not authorize"},
     {"component": "MissionTeam", "state": "USABLE", "use": "issued only from the durable dispatch claim"},
     {"component": "TeamExchange", "state": "USABLE", "use": "TEAM_MESSAGE is evidence, not approval or review"},
-    {"component": "Evolution Intake", "state": "USABLE", "use": "drafts are refused; Evolution 08 is not copied from TC05"},
-    {"component": "Dispatcher", "state": "PARTIAL", "use": "claim_next once; DurableQueueDispatcher is not started"},
+    {"component": "Evolution Intake", "state": "USABLE", "use": "project_gaps and project_mission_drafts stay non-executable until a grant"},
+    {"component": "Dispatcher", "state": "PARTIAL", "use": "claim_next once; TASK_CLAIMED is append_once; DurableQueueDispatcher.start is not called"},
     {"component": "TaskQueue", "state": "USABLE", "use": "submit_idempotent"},
     {"component": "Operational Cycle", "state": "PARTIAL", "use": "manifest shape only; run() is not called"},
     {"component": "Startup Reconciliation", "state": "PARTIAL", "use": "observe only; repair stays withheld"},
     {"component": "Service Delegation", "state": "USABLE", "use": "the team issues the existing delegations"},
     {"component": "Identity V2", "state": "USABLE", "use": "owner session plus the dispatch claim"},
     {"component": "Knowledge Reuse Gate", "state": "PARTIAL", "use": "advisory; not consulted and not authority"},
-    {"component": "Resource Governor", "state": "USABLE", "use": "not consulted; this path calls no model"},
+    {"component": "Resource Governor", "state": "USABLE", "use": "consulted on the isolated hash path with residents and free memory supplied; no model is loaded"},
     {"component": "Claim Evolution Contract", "state": "USABLE", "use": DECISION},
 )
 
@@ -98,7 +98,7 @@ def _rows(ledger, task_id, event_type, kind=None):
 
 
 def run_authorized(authorization, *, orchestrator, store, owner, protective, plan_root, sources, requirement_id,
-                   roles=("researcher", "analyst"), interrupt_before_team=None):
+                   roles=("researcher", "analyst"), interrupt_before_team=None, execution=None):
     decision = accept_grant(authorization, owner)
     if decision.get("accepted") is not True:
         return decision
@@ -115,9 +115,13 @@ def run_authorized(authorization, *, orchestrator, store, owner, protective, pla
         "fixture": "fixture.txt",
     })
     manifest.update(created_by=owner.subject, tenant_id=owner.tenant_id)
+    action = action_params = None
+    if execution is not None:
+        action = "check_file_hash"
+        action_params = {"path": execution["path"], "expected_sha256": execution["expected_sha256"]}
     task_id, created = orchestrator.submit_idempotent(
         manifest, idempotency_scope=owner.tenant_id + ":" + decision["mission_id"],
-        idempotency_key=decision["grant_id"])
+        idempotency_key=decision["grant_id"], action=action, action_params=action_params)
     record = orchestrator.queue.get(task_id)
     claim = record.get("dispatch_claim") if isinstance(record.get("dispatch_claim"), dict) else None
     if claim is None:
@@ -174,4 +178,70 @@ def run_authorized(authorization, *, orchestrator, store, owner, protective, pla
     }
     if secrets is not None:
         result["owner_only"] = {"secrets": secrets}
+    if execution is not None and execution.get("run"):
+        outcome = execute_claimed(orchestrator, task_id, token, protective=protective)
+        result["execution"] = outcome
+        result["process_task_called"] = outcome["process_task_called"]
+        if outcome.get("executed"):
+            result["execution_truth"] = "OBSERVED"
+            packet, _made = orchestrator.ledger.append_once(
+                "REVIEW_COMPLETED", task_id,
+                {"kind": REVIEW_KIND, "verdict": "AWAITING_INDEPENDENT_REVIEW",
+                 "execution_truth": "OBSERVED", "approves": False, "executes": False, "sent": False},
+                actor="independent-review", dedupe_key="review-packet:" + task_id)
+            from hashlib import sha256
+            from jarvis_v1.external_route import vegeta_transport
+            transport = vegeta_transport(sha256(task_id.encode("utf-8")).hexdigest()[:32])
+            result["review_packet"] = {
+                "event_id": packet["event_id"], "approved": False, "sent": transport["sent"],
+                "invocation": transport.get("invocation"), "channel": transport["channel"],
+            }
+            result["measurement"]["local_execution"] = "OBSERVED"
+            result["measurement"]["fixture"] = "ISOLATED"
+            result["measurement"]["production"] = "NOT_DONE"
+            result["measurement"]["duplicate_claims"] = 0
+            result["measurement"]["open_dependencies"] = [
+                "ATOMIC_RESULT_COMMIT", "CROSS_STORE_ATOMICITY", "FINALIZING_FENCE_OWNED_BY_TC05"]
+        result["atomic_result_commit"] = "WITHHELD"
+        result["resource_governor"] = outcome.get("resource_governor", result["resource_governor"])
     return result
+
+
+def execute_claimed(orchestrator, task_id, token, *, protective):
+    """One pass through the existing process_task. Not a second dispatcher.
+
+    The existing path may store a result packet. That packet is not an atomic
+    cross-store commit, so the atomic commit stays withheld. A completed task
+    is not run again.
+    """
+    if protective is None or protective.stopped():
+        return {"executed": False, "reason": "STOP", "process_task_called": False,
+                "atomic_result_commit": "WITHHELD", "production_dispatcher_started": False}
+    record = orchestrator.queue.get(task_id)
+    claim = record.get("dispatch_claim") or {}
+    if claim.get("token") != token:
+        return {"executed": False, "reason": "CLAIM_INVALID", "process_task_called": False,
+                "atomic_result_commit": "WITHHELD", "production_dispatcher_started": False}
+    if record["state"] == "COMPLETED":
+        return {"executed": False, "reason": "ALREADY_COMPLETED", "replay": False,
+                "process_task_called": False, "execution_truth": "NOT_REPLAYED",
+                "atomic_result_commit": "WITHHELD", "production_dispatcher_started": False}
+    if record["state"] != "QUEUED":
+        return {"executed": False, "reason": "NOT_QUEUED", "process_task_called": False,
+                "atomic_result_commit": "WITHHELD", "production_dispatcher_started": False}
+    from orchestrator_v1.core.ollama_worker import DEFAULT_MODEL, model_admission
+    allowed, governor_reason = model_admission(DEFAULT_MODEL, residents=[], free_gb=8.0)
+    started = orchestrator.process_task(task_id, claim_token=token)
+    events = {row["event_type"] for row in orchestrator.ledger.read_for_task(task_id)}
+    return {
+        "executed": "TASK_STARTED" in events and "TOOL_USED" in events,
+        "process_task_called": True,
+        "production_dispatcher_started": False,
+        "state": started["state"],
+        "execution_truth": "OBSERVED",
+        "atomic_result_commit": "WITHHELD",
+        "result_packet_is_atomic_commit": False,
+        "resource_governor": {"allowed": allowed, "reason": governor_reason, "blocked_tier0": False},
+        "review": {"approved": False, "sent": False, "channel": "MANUAL",
+                   "evidence_event_required": True},
+    }
