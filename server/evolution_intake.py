@@ -3,6 +3,52 @@ Drafts are not Research Memory records, approvals, or runnable missions.
 """
 from research_scripts.research_intelligence_v1 import gates, review
 
+class CatalogSnapshot:
+    """ONE verified acquisition of the 12-artifact sequence catalog, shared by the binders of a single cycle (Evolution 08).
+    Same guarantees as the three private acquisitions it replaces: artifact hashes before and after the build must match and the catalog
+    must carry no warnings; plus a final `revalidate()` so a change anywhere in the cycle invalidates the whole snapshot.
+    Per-cycle only: nothing is persisted and nothing is cached across cycles (an artifact changed between cycles is simply re-read)."""
+
+    def __init__(self, catalog=None):
+        from sequence_research_read_model import SequenceResearchCatalog
+        self.catalog = catalog if catalog is not None else SequenceResearchCatalog()
+        self.hashes, self.data, self.valid = {}, None, False
+        self.acquisitions = self.consultations = self.reads = 0
+        self._acquire()
+
+    def _hash_all(self):
+        from sequence_research_read_model import FILES
+        from research_scripts.research_intelligence_v1.memory import sha256_file
+        names = list(FILES.values())
+        self.reads += len(names)
+        return {name: sha256_file(self.catalog.artifact_dir / name) for name in names}
+
+    def _acquire(self):
+        self.acquisitions += 1
+        try:
+            before = self._hash_all()
+            data = self.catalog.build(force=True)
+            after = self._hash_all()
+            self.hashes, self.data = before, data
+            self.valid = before == after and not data["warnings"]
+        except (OSError, ValueError, KeyError, TypeError):
+            self.valid = False
+
+    def revalidate(self):
+        """True only if the snapshot was valid and no artifact changed since it was taken."""
+        if not self.valid:
+            return False
+        try:
+            return self._hash_all() == self.hashes
+        except (OSError, ValueError, KeyError, TypeError):
+            return False
+
+    def report(self):
+        return {"state": "SHARED_SNAPSHOT" if self.valid else "UNAVAILABLE", "acquisitions": self.acquisitions,
+                "consultations": self.consultations, "artifact_reads": self.reads, "artifacts": len(self.hashes),
+                "scope": "SINGLE_CYCLE_NOT_PERSISTED"}
+
+
 def project_gaps(model, memory=None):
     """Project blocked work items into bounded reconnaissance drafts."""
     if not isinstance(model, dict):
@@ -63,14 +109,19 @@ def project_verified_gaps():
         memory = ResearchMemory(str(path))
         if memory.verify():
             return unavailable("INVALID")
+        snapshot = CatalogSnapshot()
         result = project_gaps(CompanyControlPlane().build(), memory)
-        bind_sequence_research(result)
+        bind_sequence_research(result, snapshot)
         bind_detector_references(result)
-        bind_experimental_history(result, memory)
-        bind_repository_references(result)
+        bind_experimental_history(result, memory, snapshot)
+        bind_repository_references(result, snapshot)
         result["implementation_inventory"] = project_implementation_inventory()
         if before != (sha256_file(path), sha256_file(checkpoint)):
             return unavailable("CHANGED")
+        if not snapshot.revalidate():
+            return unavailable("CATALOG_CHANGED")
+        result["evidence_pool"] = snapshot.report()
+        result["mission_drafts"] = project_mission_drafts(result)
         result.update(memory_state="VERIFIED_SNAPSHOT", memory_records=len(memory.records),
                       memory_head=memory.head_hash(), memory_sha256=before[0],
                       checkpoint_sha256=before[1])
@@ -79,19 +130,11 @@ def project_verified_gaps():
         return unavailable("UNREADABLE")
 
 
-def bind_sequence_research(result):
-    """Reuse the canonical sequence catalog; evidence pointers, not approval."""
-    from sequence_research_read_model import SequenceResearchCatalog, FILES
-    from research_scripts.research_intelligence_v1.memory import sha256_file
-
-    catalog = SequenceResearchCatalog()
-    try:
-        before = {name: sha256_file(catalog.artifact_dir / name) for name in FILES.values()}
-        data = catalog.build(force=True)
-        after = {name: sha256_file(catalog.artifact_dir / name) for name in FILES.values()}
-        valid = before == after and not data["warnings"]
-    except (OSError, ValueError, KeyError, TypeError):
-        valid = False
+def bind_sequence_research(result, snapshot=None):
+    """Reuse the canonical sequence catalog; evidence pointers, not approval. `snapshot` = the cycle's shared acquisition (None: acquire one)."""
+    snap = snapshot if snapshot is not None else CatalogSnapshot()
+    snap.consultations += 1
+    before, data, valid = snap.hashes, snap.data, snap.valid
     for draft in result["drafts"]:
         evidence = {"state": "UNAVAILABLE", "claim_ids": [], "source_ids": [],
                     "outcome_tested": None, "validation": "NOT_VERIFIED"}
@@ -206,22 +249,13 @@ def bind_detector_references(result):
     return result
 
 
-def bind_experimental_history(result, memory):
+def bind_experimental_history(result, memory, snapshot=None):
     """Preserve exact-ID evidence and historical failure relationships.
     A family name match is not a sequence equivalence claim.
     """
-    from sequence_research_read_model import SequenceResearchCatalog, FILES
-    from research_scripts.research_intelligence_v1.memory import sha256_file
-
-    catalog = SequenceResearchCatalog()
-    valid = False
-    try:
-        before = {name: sha256_file(catalog.artifact_dir / name) for name in FILES.values()}
-        data = catalog.build(force=True)
-        valid = not data["warnings"] and before == {
-            name: sha256_file(catalog.artifact_dir / name) for name in FILES.values()}
-    except (OSError, ValueError, KeyError, TypeError):
-        pass
+    snap = snapshot if snapshot is not None else CatalogSnapshot()
+    snap.consultations += 1
+    before, data, valid = snap.hashes, snap.data, snap.valid
     experiments = memory.of_type("EXPERIMENT")
     result["experiment_inventory"] = {
         "state": "HISTORICAL_RECORDS", "count": len(experiments),
@@ -250,21 +284,12 @@ def bind_experimental_history(result, memory):
     return result
 
 
-def bind_repository_references(result):
+def bind_repository_references(result, snapshot=None):
     """Distinguish catalog citations from acquired, inspected repositories."""
     from urllib.parse import urlsplit
-    from sequence_research_read_model import SequenceResearchCatalog, FILES
-    from research_scripts.research_intelligence_v1.memory import sha256_file
-
-    catalog = SequenceResearchCatalog()
-    valid = False
-    try:
-        before = {name: sha256_file(catalog.artifact_dir / name) for name in FILES.values()}
-        data = catalog.build(force=True)
-        valid = not data["warnings"] and before == {
-            name: sha256_file(catalog.artifact_dir / name) for name in FILES.values()}
-    except (OSError, ValueError, KeyError, TypeError):
-        pass
+    snap = snapshot if snapshot is not None else CatalogSnapshot()
+    snap.consultations += 1
+    before, data, valid = snap.hashes, snap.data, snap.valid
     for draft in result["drafts"]:
         research = draft.get("research_evidence", {})
         row = data["sequences"].get(research.get("sequence_id")) if valid else None
@@ -287,3 +312,88 @@ def bind_repository_references(result):
         draft["repository_evidence"] = evidence
         draft["asset_coverage"]["acquired_repositories"] = evidence["state"]
     return result
+
+
+# ---------------------------------------------------------------- Evolution 08 - Mission Factory
+RECONNAISSANCE_COMPETENCIES = ("research_recovery", "repository_inspection", "code_inspection",
+                               "experimental_evidence_review", "alternatives_comparison")
+DISPOSITIONS = ("REUSE", "ADAPT", "REJECT", "RETEST", "UNDETERMINED")
+
+
+def _disposition(draft):
+    """Proposed, never decided. REUSE is not assignable here: no current implementation is verified (static references are not proof).
+    UNDETERMINED is used when no REUSE/ADAPT/REJECT/RETEST basis exists in the evidence: nothing is invented to fill the four-way set."""
+    exp = draft.get("experimental_evidence", {})
+    code = draft.get("code_evidence", {})
+    if exp.get("repeat_blocked") is True:
+        return "REJECT", "Direct repeat of a previously failed idea (failure memory); needs a materially new hypothesis before any mission."
+    if exp.get("failure_relation") == "RELATED_TO_PREVIOUS_FAILURE":
+        return "RETEST", "Related to a previous failure: prior evidence exists and must be re-examined; family-name matches are not equivalence."
+    if code.get("state") == "STATIC_REFERENCE_BOUND":
+        return "ADAPT", "Explicit historical detector reference resolved statically in the original source; functional correctness NOT tested."
+    return "UNDETERMINED", "No explicit detector reference and no failure relation in the recovered evidence: the reuse/adapt target is not established."
+
+
+def project_mission_drafts(result):
+    """Structured, NON-executable mission drafts over the gap drafts (read-only, derived only from recovered evidence).
+    Reuses the Mission Planner's vocabulary (PLANNED_NOT_AUTHORIZED) but not its Master-V100 parser. Never writes the queue,
+    never approves, never changes an authorization level, never marks Research First complete."""
+    from jarvis_v1.mission_planner import PLAN_STATE
+    import hashlib
+    missions = []
+    for draft in result.get("drafts", []):
+        research, code = draft.get("research_evidence", {}), draft.get("code_evidence", {})
+        exp, repo = draft.get("experimental_evidence", {}), draft.get("repository_evidence", {})
+        coverage = dict(draft.get("asset_coverage", {}))
+        missing = []
+        if research.get("state") != "REFERENCES_BOUND":
+            missing.append("research: " + str(research.get("state")))
+        if code.get("state") != "STATIC_REFERENCE_BOUND":
+            missing.append("nexus_code: " + str(code.get("state")))
+        if exp.get("state") != "HISTORICAL_FAILURE_CONTEXT":
+            missing.append("experimental_evidence: " + str(exp.get("state")))
+        if repo.get("state") == "CITATIONS_ONLY":
+            missing.append("acquired_repositories: CITATIONS_ONLY (acquisition NOT_VERIFIED, reuse not authorized)")
+        elif repo.get("state") != "NO_CATALOG_REFERENCE":
+            missing.append("acquired_repositories: " + str(repo.get("state")))
+        if not exp.get("exact_experiment_refs"):
+            missing.append("experimental_evidence: no exact experiment record in Research Memory")
+        missing.append("outcome: not validated (outcome_validated=False)")
+        disposition, reason = _disposition(draft)
+        missions.append({
+            "mission_id": "MD-" + hashlib.sha256(draft["id"].encode()).hexdigest()[:12],
+            "draft_id": draft["id"], "work_item_id": draft["work_item_id"], "state": PLAN_STATE, "executable": False,
+            "objective": "Reconnaissance of blocked work item %s (%s): recover evidence and define acceptance tests; no implementation." % (
+                draft["work_item_id"], draft.get("source_status")),
+            "department_id": draft["department_id"],
+            "required_competencies": list(RECONNAISSANCE_COMPETENCIES),
+            "evidence_recovered": {"sequence_id": research.get("sequence_id"), "mechanism_id": research.get("mechanism_id"),
+                                   "claims": len(research.get("claim_ids") or []), "sources": len(research.get("source_ids") or []),
+                                   "catalog_hashes_bound": bool(research.get("catalog_hashes")),
+                                   "failure_relation": exp.get("failure_relation"), "repeat_blocked": exp.get("repeat_blocked")},
+            "implementation_refs": ({"kind": "STATIC_REFERENCE", "path": code.get("source_path"), "sha256": code.get("source_sha256"),
+                                     "event_lines": code.get("event_lines"), "semantic_parity": code.get("semantic_parity")}
+                                    if code.get("state") == "STATIC_REFERENCE_BOUND" else None),
+            "dependencies": {"historical_blocking_gaps": code.get("historical_blocking_gaps", []),
+                             "repository_citations": [r["repository"] for r in repo.get("references", [])]},
+            "research_first": {"state": draft.get("research_first"), "coverage": coverage, "missing_evidence": missing},
+            "constraints": ["not executable", "no write to the production queue", "no self-approval", "no authorization change",
+                            "frozen/live components untouched"],
+            "acceptance_criteria": ["every missing_evidence item is resolved or explicitly waived by the owner",
+                                    "a recovery note exists for each of the five reconnaissance competencies",
+                                    "no static reference is presented as functional correctness"],
+            "independent_review": {"required": True, "conditions": ["reviewer is not the author", "missing_evidence reviewed item by item"]},
+            "authorization_level": "NONE_DRAFT", "requires": list(draft["body"]["requires"]),
+            "proposed_disposition": disposition, "disposition_reason": reason, "verification": "NOT_VERIFIED"})
+    missions.sort(key=lambda m: m["mission_id"])
+    return {"count": len(missions), "executable": False, "missions": missions,
+            "summary": {"dispositions": {d: sum(1 for m in missions if m["proposed_disposition"] == d) for d in DISPOSITIONS},
+                        "static_detector_references": sum(1 for m in missions if m["implementation_refs"]),
+                        "without_explicit_reference": sum(1 for m in missions if not m["implementation_refs"]),
+                        "repeat_blocked": sorted(m["work_item_id"] for m in missions if m["evidence_recovered"]["repeat_blocked"]),
+                        "related_to_failure": sorted(m["work_item_id"] for m in missions
+                                                     if m["evidence_recovered"]["failure_relation"] == "RELATED_TO_PREVIOUS_FAILURE"),
+                        "exact_experiment_matches": sum(1 for d in result.get("drafts", [])
+                                                        if d.get("experimental_evidence", {}).get("exact_experiment_refs")),
+                        "repositories_cited_not_acquired": len({r for m in missions for r in m["dependencies"]["repository_citations"]}),
+                        "research_first_pending": sum(1 for m in missions if m["research_first"]["state"] == "PENDING")}}
