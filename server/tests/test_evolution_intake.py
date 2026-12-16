@@ -39,3 +39,32 @@ def test_prior_decision_prevents_duplicate():
         def current(self, key):
             return {"record_id": key + ".D1", "body": {"status": "REJECTED"}}
     assert not project_gaps({"work_items":[item()]}, Memory())["drafts"]
+
+
+def test_verified_original_memory():
+    from evolution_intake import project_verified_gaps
+    from research_scripts.research_intelligence_v1.memory import DEFAULT_PATH, sha256_file
+    before=sha256_file(DEFAULT_PATH)
+    result=project_verified_gaps()
+    assert result["memory_state"] == "VERIFIED_SNAPSHOT"
+    assert result["memory_records"] > 0
+    assert result["memory_sha256"] == before == sha256_file(DEFAULT_PATH)
+    assert not result["executable"]
+
+def test_missing_memory(monkeypatch, tmp_path):
+    from evolution_intake import project_verified_gaps
+    from research_scripts.research_intelligence_v1 import memory
+    monkeypatch.setattr(memory,"DEFAULT_PATH",str(tmp_path/"absent.jsonl"))
+    assert project_verified_gaps()["memory_state"] == "MISSING"
+    assert not list(tmp_path.iterdir())
+
+def test_corrupt_memory(monkeypatch, tmp_path):
+    from evolution_intake import project_verified_gaps
+    from research_scripts.research_intelligence_v1 import memory
+    p=tmp_path/"memory.jsonl"
+    p.write_text("invalid json",encoding="utf-8")
+    (tmp_path/"memory.checkpoints.jsonl").write_text("",encoding="utf-8")
+    monkeypatch.setattr(memory,"DEFAULT_PATH",str(p))
+    result=project_verified_gaps()
+    assert result["memory_state"] == "UNREADABLE"
+    assert result["drafts"] == []

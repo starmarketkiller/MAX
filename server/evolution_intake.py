@@ -40,3 +40,35 @@ def project_gaps(model, memory=None):
     return {"drafts": sorted(drafts, key=lambda x: x["id"]),
             "scope": "BLOCKED_COMPANY_WORK_ITEMS", "executable": False,
             "memory_checked": memory is not None}
+
+
+def project_verified_gaps():
+    """Read the repository's original research memory; never create it.
+    
+    This is an offline candidate projection, not a live runtime endpoint.
+    """
+    from pathlib import Path
+    from company_control_plane import CompanyControlPlane
+    from research_scripts.research_intelligence_v1.memory import ResearchMemory, DEFAULT_PATH, sha256_file
+
+    path = Path(DEFAULT_PATH)
+    checkpoint = path.with_name(path.stem + ".checkpoints.jsonl")
+    def unavailable(reason):
+        return {"drafts": [], "executable": False, "memory_checked": False,
+                "memory_state": reason}
+    try:
+        if not path.is_file() or not checkpoint.is_file():
+            return unavailable("MISSING")
+        before = (sha256_file(path), sha256_file(checkpoint))
+        memory = ResearchMemory(str(path))
+        if memory.verify():
+            return unavailable("INVALID")
+        result = project_gaps(CompanyControlPlane().build(), memory)
+        if before != (sha256_file(path), sha256_file(checkpoint)):
+            return unavailable("CHANGED")
+        result.update(memory_state="VERIFIED_SNAPSHOT", memory_records=len(memory.records),
+                      memory_head=memory.head_hash(), memory_sha256=before[0],
+                      checkpoint_sha256=before[1])
+        return result
+    except (OSError, ValueError, KeyError, TypeError):
+        return unavailable("UNREADABLE")
