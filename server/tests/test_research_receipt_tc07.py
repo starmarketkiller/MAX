@@ -139,3 +139,32 @@ def test_two_legitimate_results_of_one_task_from_one_bridge_keep_two_events(tmp_
     assert key1 != key2
     assert Orchestrator._bridge_result_event("COMPLETED", {"task_id": "T", "action": "a"}, "pc-1", "r1")[2] != \
         Orchestrator._bridge_result_event("COMPLETED", {"task_id": "T", "action": "a"}, "pc-1", "r2")[2]
+
+
+def test_a_replay_with_an_applied_state_but_no_receipt_applies_the_effect_again_under_the_guard_not_by_trust(tmp_path, monkeypatch):
+    """R04: the replay must NOT take 'state is applied' as proof. With no receipt it re-enters the effect (which refuses: not WAITING_PROVIDER) and the job
+    stays FINALIZING; trusting the state would skip the effect call (calls == 1)."""
+    from test_fencing_tc05 import Effect
+    orch, bridge, lease = world(tmp_path)
+    effect = Effect(orch, with_receipt=False, then=lambda: (_ for _ in ()).throw(OSError("died after the effect")))
+    monkeypatch.setattr(orch, "accept_local_bridge_result", effect)
+    with pytest.raises(OSError):
+        bridge.submit_result(TASK, "pc-1", lease["token"], "r1", RESPONSE, VER)
+    assert effect.calls == 1 and job(bridge)["status"] == "FINALIZING"
+    with pytest.raises(AssertionError):
+        bridge.submit_result(TASK, "pc-1", lease["token"], "r1", RESPONSE, VER)
+    assert effect.calls == 2, "the replay trusted the applied state instead of the receipt"
+    assert job(bridge)["status"] == "FINALIZING" and events(orch, "RESULT_DELIVERED") == []
+
+
+def test_a_delivery_whose_event_cannot_be_repaired_from_the_receipt_is_blocked_not_delivered(tmp_path, monkeypatch):
+    """R07: the receipt matches on every binding key but the recorded applied_state is not repairable: nothing is reported as delivered."""
+    orch, bridge, lease = world(tmp_path)
+    monkeypatch.setattr(bridge, "_delivered", lambda *a, **k: (_ for _ in ()).throw(OSError("died before RESULT_DELIVERED")))
+    with pytest.raises(OSError):
+        bridge.submit_result(TASK, "pc-1", lease["token"], "r1", RESPONSE, VER)
+    assert job(bridge)["delivery"] == "PENDING"
+    orch.queue.annotate(TASK, bridge_receipt=dict(orch.queue.get(TASK)["bridge_receipt"], applied_state="BOGUS"))
+    restarted = ResearchBridge(orch, state_path=bridge.state_path, secret="s" * 48)
+    assert restarted.reconcile_delivery() == 0
+    assert job(restarted)["delivery"] == "BLOCKED_EVENT_REPAIR" and events(orch, "RESULT_DELIVERED") == []

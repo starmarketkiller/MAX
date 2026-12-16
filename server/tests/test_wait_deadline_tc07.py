@@ -63,7 +63,9 @@ def test_an_expired_wait_is_not_resumed_even_when_the_need_is_now_satisfied_and_
     first = policy.evaluate()
     assert first["resumed"] == [] and first["unresumable"] == ["TASK_WAIT"]
     assert orch.queue.get("TASK_WAIT")["state"] == "BLOCKED"          # stays with the owner, nothing is repeated
-    policy.evaluate(); policy.evaluate()
+    for _ in range(3):
+        clock.now += 7                                               # the clock moves: a key that depended on it would write again
+        policy.evaluate()
     assert len(expired(orch)) == 1                                    # one event, however many passes
 
 
