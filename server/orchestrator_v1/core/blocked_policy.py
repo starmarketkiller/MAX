@@ -81,6 +81,16 @@ class NonBlockingPolicy:
         if self.ledger is not None:
             self.ledger.append_once(event_type, task_id, payload, actor="non_blocking_policy", dedupe_key=key)
 
+    @staticmethod
+    def until_from_iso(iso_deadline):
+        """TC-07: converts an EXISTING absolute deadline (the multi-stage plan's `task_absolute_deadline_at`, itself configured by NEXUS_TASK_ABSOLUTE_DEADLINE)
+        into the `until` this policy enforces. It introduces no threshold: no deadline in, None out (the wait stays unbounded, as before)."""
+        if not iso_deadline:
+            return None
+        from datetime import datetime, timezone
+        value = datetime.fromisoformat(str(iso_deadline))
+        return (value if value.tzinfo else value.replace(tzinfo=timezone.utc)).timestamp()
+
     # ------------------------------------------------------------------ block
     def block(self, task_id, reason, needs, detail=None, until=None):
         needs = _clean(reason, needs)
@@ -125,6 +135,10 @@ class NonBlockingPolicy:
                     unresumable.append(task_id)
                     continue
                 if block.get("until") is not None and self.clock() >= block["until"]:
+                    # TC-07: a wait that outlived its deadline is made OBSERVABLE (one event, existing TASK_BLOCKED type: no schema change) and is never
+                    # auto-resumed. It stays BLOCKED for the owner: an expired wait is not a licence to repeat anything.
+                    self._log("TASK_BLOCKED", task_id, {"reason": "WAIT_DEADLINE_EXPIRED", "fingerprint": block["fingerprint"], "until": block["until"],
+                                                        "auto_resume": False}, "nbp-expired-%s-%s" % (task_id, block["fingerprint"][:16]))
                     unresumable.append(task_id)
                     continue
                 if not all(self._satisfied(n, data, cache) for n in block["needs"]):
