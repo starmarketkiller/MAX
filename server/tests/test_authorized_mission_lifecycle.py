@@ -90,9 +90,11 @@ def test_the_manifest_hashes_the_implementation():
     root = Path(__file__).resolve().parents[2]
     manifest_path = root / "contracts" / "authorized_mission_lifecycle_v1.json"
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    def lf(path):                                   # TC-06: line-ending-normalised, the pin must not depend on the checkout (CRLF vs LF)
+        return hashlib.sha256(path.read_bytes().replace(b"\r\n", b"\n")).hexdigest()
     for name, digest in manifest["files"].items():
-        assert hashlib.sha256((root / name).read_bytes()).hexdigest() == digest
-    assert hashlib.sha256(manifest_path.read_bytes()).hexdigest() == "20acfb42b0a7fbf04d2796c00fa3c27d19a240ab9150661c77c2ab5edaa289aa"
+        assert lf(root / name) == digest, name
+    assert lf(manifest_path) == "abff2d9018f2719fa3ae49226eb79ba42c7667bed6956054f5417e2af5c68d2f"
     assert manifest["production_dispatcher_started"] is False
     assert manifest["remaining_owner_actions"] == ["APPROVE"]
 

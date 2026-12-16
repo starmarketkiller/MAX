@@ -12,12 +12,12 @@
     "CLAIM_ONCE"
   ],
   "files": {
-    "server/jarvis_v1/authorized_mission_lifecycle.py": "e5ac3f97207ff3a01b4fe079d30d902560e191186bbce4e3f76f484a0020007a",
-    "server/jarvis_v1/claim_evolution_contract.py": "b98d919a72e85f2c0a2b4796ada5fc6fdb03942703a48ced60218b1be356697d",
-    "server/orchestrator_v1/core/blocked_policy.py": "c02b336ae3f821017726a1d45791e5042724f97d33e5bc7c088cad994b62c840",
-    "server/orchestrator_v1/core/dispatcher.py": "b9948d506c14ab53d96971fc9e2da68ed22960ba636bceb6f1b7a6e9bb8961f9",
-    "server/orchestrator_v1/core/orchestrator.py": "33cceb64846c5c55c5c62139e8f8be92a1eb960ab44b4e14be8c4bc59b4255eb",
-    "contracts/claim_evolution_convergence_v1.json": "d8a8cfc4c856fc426156b8bab657ad3abe82d3a44efde508dc457b7ce92828f9"
+    "server/jarvis_v1/authorized_mission_lifecycle.py": "17f84820f12329d27b8fb54518b4f0412408f403ed37959a9110b50f6fd2573a",
+    "server/jarvis_v1/claim_evolution_contract.py": "aa13ec83bc0246994eb27084a24e5f31a01823c6f71fbfb743093fcf79fa5079",
+    "server/orchestrator_v1/core/blocked_policy.py": "f7c255fdc2693aa9da3c9a8dd67320919b664dee873650e7798837a419ae9c1d",
+    "server/orchestrator_v1/core/dispatcher.py": "6bbfa61f72062e1680a7897cd193035202e68a9434caeafd70e65a0a6b336ed2",
+    "server/orchestrator_v1/core/orchestrator.py": "c2eeae0d031810cb918be3cb19e5430948e34ff1bbd70bde20a755a65142ca13",
+    "contracts/claim_evolution_convergence_v1.json": "259e05d1ce57b7008cb7cf95a2161d7b1f8feccc3470381e882ed1bf1bca5cb2"
   },
   "production_dispatcher_started": false,
   "local_execution": "OPT_IN_ISOLATED_HASH",
@@ -30,5 +30,7 @@
     "ATOMIC_RESULT_COMMIT",
     "CROSS_STORE_ATOMICITY",
     "FINALIZING_FENCE_OWNED_BY_TC05"
-  ]
+  ],
+  "hash_normalisation": "LF (CRLF folded to LF before hashing): the pin must not depend on the checkout's line endings",
+  "tc06_note": "bridge result path: exact receipt in the queue transition + delivery outbox (local_agent_bridge/orchestrator); this lifecycle's own opt-in run still withholds the atomic result commit, cross-store atomicity is NOT claimed"
 }
