@@ -262,7 +262,7 @@ def rebaseline(workspace):
 
 
 def run_confined(workspace, argv, *, timeout_s=60, max_procs=4, memory_mb=1500, allowed_exes=(),
-                 canaries=(), monitored_dirs=(), extra_env=None, answer="n"):
+                 canaries=(), monitored_dirs=(), extra_env=None, answer="n", abort_check=None):
     """Run argv with cwd=workspace root. Returns a report; never raises for child behaviour."""
     root = Path(workspace["root"])
     current = inventory(root)
@@ -283,7 +283,7 @@ def run_confined(workspace, argv, *, timeout_s=60, max_procs=4, memory_mb=1500, 
 
     job = _make_job(max_procs, memory_mb)
     out_f, err_f = open(logs / "stdout.txt", "wb"), open(logs / "stderr.txt", "wb")
-    seen, violations, timed_out, peak = set(), [], False, 0
+    seen, violations, timed_out, peak, aborted = set(), [], False, 0, None
     t0 = time.time()
     proc = subprocess.Popen([str(a) for a in argv], cwd=root, env=env, stdin=subprocess.PIPE, stdout=out_f, stderr=err_f,
                             creationflags=0x4 | 0x08000000)       # CREATE_SUSPENDED | CREATE_NO_WINDOW
@@ -311,6 +311,13 @@ def run_confined(workspace, argv, *, timeout_s=60, max_procs=4, memory_mb=1500, 
                 timed_out = True
                 _k32.TerminateJobObject(job, 1)
                 break
+            if abort_check is not None:
+                # WF-06: a caller-supplied reason to stop (e.g. resource pressure). Only THIS job object is terminated: the mission's own tree.
+                reason = abort_check()
+                if reason:
+                    aborted = str(reason)
+                    _k32.TerminateJobObject(job, 1)
+                    break
             time.sleep(0.03)
         proc.wait(timeout=10)
     finally:
@@ -336,7 +343,7 @@ def run_confined(workspace, argv, *, timeout_s=60, max_procs=4, memory_mb=1500, 
         if _shallow(m) != fp:
             violations.append("MONITORED_DIR_CHANGED:" + Path(m).name)
     return {
-        "exit_code": proc.returncode, "timed_out": timed_out, "seconds": round(time.time() - t0, 2),
+        "exit_code": proc.returncode, "timed_out": timed_out, "aborted": aborted, "seconds": round(time.time() - t0, 2),
         "applied": [r for r in changed if r in writable], "created": created, "deleted": deleted,
         "violations": violations, "processes_seen": sorted(seen), "peak_processes": peak,
         "limits": {"timeout_s": timeout_s, "max_procs": max_procs, "memory_mb": memory_mb},

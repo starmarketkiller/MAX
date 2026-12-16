@@ -83,11 +83,13 @@ class ImplementExecutor:
     """The `offline_executor` of the IMPLEMENT handler. `runner` defaults to the A02 confinement; tests pass a fake agent."""
     wants_admission = True
 
-    def __init__(self, runner=None, work_parent=None, timeout_s=900, model=None):
+    def __init__(self, runner=None, work_parent=None, timeout_s=900, model=None, free_fn=None, watch_interval_s=0.5):
         self.runner = runner or ab.run_confined
         self.work_parent = work_parent or tempfile.gettempdir()
         self.timeout_s = timeout_s
         self.model = model or ow.DEFAULT_MODEL
+        self.free_fn = free_fn                       # tests inject a pressure source; None = the real physical-RAM reading
+        self.watch_interval_s = watch_interval_s
 
     def execute(self, record, *, admit, effect_gate=None):
         params = record.get("action_params") or {}
@@ -114,8 +116,17 @@ class ImplementExecutor:
             argv += ["--chat-history-file", str(home / "chat.md"), "--input-history-file", str(home / "input.txt"),
                      "--llm-history-file", str(home / "llm.txt"), "--no-restore-chat-history"]
             t0 = time.perf_counter()
-            rep = self.runner(ws, argv, timeout_s=self.timeout_s, max_procs=6, memory_mb=1500, allowed_exes=("python.exe", "aider.exe"),
-                              extra_env={"OLLAMA_API_BASE": "http://127.0.0.1:11434"}, answer="n")
+            # WF-06: every RAM sample of this mission is persisted as it is taken (outside the workspace), and a sustained CRITICAL reading stops THIS
+            # mission's process tree only. The abort is a WAIT (RESOURCE_RAM_* -> NonBlockingPolicy), never a failure, never an escalation.
+            trace = Path(ws["root"]).parent / (Path(ws["root"]).name + "-resource.jsonl")
+            watchdog = ow.MissionWatchdog(trace, mission_id=record["task_id"], interval_s=self.watch_interval_s, free_fn=self.free_fn).start()
+            try:
+                rep = self.runner(ws, argv, timeout_s=self.timeout_s, max_procs=6, memory_mb=1500, allowed_exes=("python.exe", "aider.exe"),
+                                  extra_env={"OLLAMA_API_BASE": "http://127.0.0.1:11434"}, answer="n", abort_check=lambda: watchdog.breach)
+            finally:
+                resource = watchdog.stop()
+            if rep.get("aborted"):
+                return _fail(str(rep["aborted"]), resource=resource, outcome="aborted_for_resource_pressure")
             green_ok, green_line = _run_tests(ws["root"])
             after = {rel: (Path(ws["root"]) / rel).read_bytes() for rel in fx["files"] if (Path(ws["root"]) / rel).exists()}
             report = {
@@ -128,7 +139,7 @@ class ImplementExecutor:
                 "agent_edit_applied": "Applied edit" in str(rep.get("stdout", "")),
                 "agent_stdout_tail": str(rep.get("stdout", ""))[-1200:], "agent_stderr_tail": str(rep.get("stderr", ""))[-400:],
                 "admission": {"proof_kind": principal.proof_kind, "task_id": principal.task_id, "proof_id": principal.proof_id},
-                "agent_wall_seconds": round(time.perf_counter() - t0, 2),
+                "agent_wall_seconds": round(time.perf_counter() - t0, 2), "resource": resource,
             }
             return {"success": True, "model": self.model, "response_text": json.dumps(report), "wall_seconds": report["agent_wall_seconds"],
                     "error": None, "tool_name": "aider_confined", "provenance": "local_confined_agent", "outcome": "agent_ran",
@@ -186,7 +197,7 @@ class ImplementHandler(LocalTaskHandler):
         out = {"fixture_id": rep["fixture_id"], "split": rep["split"], "checks": visible["checks"], "diff": diffs,
                "before_sha256": rep["before_sha256"], "after_sha256": rep["after_sha256"], "tests_before": rep["tests_before"],
                "tests_after": rep["tests_after"], "boundary": rep["boundary"], "admission": rep["admission"],
-               "agent_wall_seconds": rep["agent_wall_seconds"], "authority": AUTHORITY, "applied_to_repository": False}
+               "agent_wall_seconds": rep["agent_wall_seconds"], "resource": rep.get("resource"), "authority": AUTHORITY, "applied_to_repository": False}
         return ApplyResult(artifacts_created=[encode_bounded_output(ACTION, task_record["task_id"], out)])
 
 

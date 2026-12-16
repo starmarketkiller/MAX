@@ -273,3 +273,75 @@ def try_parse_json(text):
         except (json.JSONDecodeError, ValueError):
             pass
     return None
+
+
+# ---- WF-06 / RESOURCE STABILITY: monitoring DURING a mission -------------------------------------------------------------------------------------
+# Parameters, not truths. WARN is the existing post-load floor of the cognitive window. CRITICAL is a conservative proposal below the lowest HEALTHY sample
+# ever recorded in a real run (4.31 GiB). Neither is calibrated against the external process reaper that ended WF-05's real run: its trigger is UNKNOWN,
+# so this governor leaves a trace and stops ITS OWN mission early; it cannot promise to prevent a kill whose cause it cannot observe.
+PRESSURE_WARN_GB = 4.0
+PRESSURE_CRITICAL_GB = 3.5
+CRITICAL_CONSECUTIVE = 2
+
+
+def pressure_level(free_gb, *, warn=PRESSURE_WARN_GB, critical=PRESSURE_CRITICAL_GB):
+    if free_gb is None:
+        return "UNKNOWN"
+    return "CRITICAL" if free_gb < critical else ("WARN" if free_gb < warn else "OK")
+
+
+class MissionWatchdog:
+    """Samples physical free RAM while ONE mission runs and writes every sample to an append-only JSONL, flushed and fsynced, so a killed process still
+    leaves its trace (the WF-05 run lost its RAM samples because they lived only in memory until the end). After `consecutive` CRITICAL samples it
+    sets `breach`; whoever runs the mission polls it and stops ONLY the mission's own processes. It never touches other processes, other agents' models
+    or the owner's applications. UNKNOWN (unmeasurable) is recorded, never a breach: no guess."""
+
+    def __init__(self, trace_path, *, mission_id, interval_s=0.5, free_fn=None, warn_gb=PRESSURE_WARN_GB, critical_gb=PRESSURE_CRITICAL_GB,
+                 consecutive=CRITICAL_CONSECUTIVE, clock=time.time):
+        self.trace_path, self.mission_id, self.interval_s = str(trace_path), mission_id, interval_s
+        self.free_fn, self.warn_gb, self.critical_gb, self.consecutive, self.clock = free_fn or free_ram_gb, warn_gb, critical_gb, consecutive, clock
+        self.breach, self.samples, self.min_free, self._run, self._crit, self._thread = None, 0, None, False, 0, None
+        os.makedirs(os.path.dirname(os.path.abspath(self.trace_path)), exist_ok=True)
+
+    def _write(self, row):
+        with open(self.trace_path, "a", encoding="utf-8") as f:
+            f.write(json.dumps(row) + "\n")
+            f.flush()
+            os.fsync(f.fileno())
+
+    def sample_once(self):
+        free = self.free_fn()
+        level = pressure_level(free, warn=self.warn_gb, critical=self.critical_gb)
+        self.samples += 1
+        if free is not None and (self.min_free is None or free < self.min_free):
+            self.min_free = free
+        self._crit = self._crit + 1 if level == "CRITICAL" else 0
+        row = {"t": round(self.clock(), 3), "mission": self.mission_id, "free_gb": free, "level": level}
+        if self.breach is None and self._crit >= self.consecutive:
+            self.breach = f"RESOURCE_RAM_PRESSURE_ABORT_{free}GB"
+            row["breach"] = self.breach
+        self._write(row)
+        return row
+
+    def _loop(self):
+        while self._run:
+            self.sample_once()
+            time.sleep(self.interval_s)
+
+    def start(self):
+        import threading
+        self._run = True
+        self.sample_once()
+        self._thread = threading.Thread(target=self._loop, daemon=True)
+        self._thread.start()
+        return self
+
+    def stop(self):
+        self._run = False
+        if self._thread is not None:
+            self._thread.join(timeout=max(2.0, self.interval_s * 4))
+        return self.summary()
+
+    def summary(self):
+        return {"trace": self.trace_path, "samples": self.samples, "min_free_gb": self.min_free, "breach": self.breach,
+                "warn_gb": self.warn_gb, "critical_gb": self.critical_gb, "consecutive": self.consecutive}
