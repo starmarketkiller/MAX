@@ -63,3 +63,10 @@ Delta separato: nessun sistema di aggiornamento concorrente del registro master 
 - Download Wayback di `empsit_07052024.pdf`: ancora connessione resettata dal proxy. Gap 2024-07-05 non risolto.
 - Branch `ccr-26f03e64-uu7dri` in fast-forward su `yhjlgk` (e879ede). Suite macro MEG: **38/38 passano**.
 - Nessuna missione Research eseguibile dal cloud; MEG attende la decisione (a)/(b) e le barre M15 dal PC. Nessun lavoro inventato.
+
+## Verifica successiva: 2026-12-17 07:37 UTC (stato di attesa)
+- Archivio `C:\Users\User\ClaudeWork\`: ancora **NON ACCESSIBILE** (Desktop Commander: NOT_FOUND).
+- Nessun avanzamento dalle 06:38: `origin/main` a 111431a, nessun branch nuovo, issue/PR invariate (#81 per GOKU, non toccata).
+- Download Wayback di `empsit_07052024.pdf` (forma `id_`): ancora connessione resettata dal proxy. Gap 2024-07-05 non risolto.
+- Branch `ccr-26f03e64-410cex` in fast-forward su `uu7dri` (a5eb476). Test `tests/test_macro_*` (calendario + MEG): **49/49 passano**.
+- Nessuna missione Research eseguibile dal cloud; MEG attende la decisione (a)/(b) e le barre M15 dal PC. Nessun lavoro inventato.
