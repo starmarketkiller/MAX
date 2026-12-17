@@ -41,3 +41,11 @@ Delta separato: nessun sistema di aggiornamento concorrente del registro master 
 - Nessun avanzamento dalle 02:40: `origin/main` sempre a 111431a, nessun branch nuovo, PR #73–#80 ferme all'11-11. La issue #81 (NXS-GK-001) è per GOKU, quindi non la tocco.
 - Branch `ccr-26f03e64-jh9vyo` portato in fast-forward su `e6gyqd` (a88fd11). Suite macro MEG: **38/38 passano**.
 - Nessuna missione Research eseguibile dal cloud. MEG attende la decisione sul 2024-07-05 e le barre M15 dal PC. Nessun lavoro inventato.
+
+## Verifica successiva: 2026-12-17 04:37 UTC (stato di attesa)
+- Archivio `C:\Users\User\ClaudeWork\`: ancora **NON ACCESSIBILE** (Desktop Commander: NOT_FOUND).
+- Nessun avanzamento dalle 03:38: `origin/main` a 111431a, nessun branch nuovo, issue/PR invariate (#81 per GOKU, non toccata).
+- Tentativo di chiudere il gap NFP 2024-07-05 dal cloud: l'API di disponibilità di archive.org conferma uno snapshot del PDF originale BLS (`bls.gov/news.release/archives/empsit_07052024.pdf`, snapshot 2026-11-28, status 200). Il download da `web.archive.org` però fallisce: connessione resettata al TLS handshake dal proxy (6 tentativi, curl e urllib). **Non risolto**; nessuna riga aggiunta al calendario.
+- Utile per l'opzione (a) dal PC: oltre a bls.gov diretto, lo snapshot Wayback sopra è una seconda fonte del documento originale.
+- Branch `ccr-26f03e64-h8xfw8` in fast-forward su `jh9vyo` (cb1b6ff). Nessuna missione Research eseguibile dal cloud; nessun lavoro inventato.
+- Classificazione: **SOLO PREPARAZIONE** (fonte alternativa individuata, non acquisita).
