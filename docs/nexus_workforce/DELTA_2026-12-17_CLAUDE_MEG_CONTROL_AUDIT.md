@@ -49,3 +49,10 @@ Delta separato: nessun sistema di aggiornamento concorrente del registro master 
 - Utile per l'opzione (a) dal PC: oltre a bls.gov diretto, lo snapshot Wayback sopra è una seconda fonte del documento originale.
 - Branch `ccr-26f03e64-h8xfw8` in fast-forward su `jh9vyo` (cb1b6ff). Nessuna missione Research eseguibile dal cloud; nessun lavoro inventato.
 - Classificazione: **SOLO PREPARAZIONE** (fonte alternativa individuata, non acquisita).
+
+## Verifica successiva: 2026-12-17 05:37 UTC (stato di attesa)
+- Archivio `C:\Users\User\ClaudeWork\`: ancora **NON ACCESSIBILE** (Desktop Commander: NOT_FOUND).
+- Nessun avanzamento dalle 04:43: `origin/main` a 111431a, nessun branch nuovo, issue/PR invariate (#81 per GOKU, non toccata).
+- Download Wayback dello snapshot BLS `empsit_07052024.pdf` ritentato: ancora connessione resettata dal proxy. Gap 2024-07-05 non risolto.
+- Branch `ccr-26f03e64-yhjlgk` in fast-forward su `h8xfw8` (db7ae06). Suite macro MEG: **38/38 passano**.
+- Nessuna missione Research eseguibile dal cloud; MEG attende la decisione (a)/(b) e le barre M15 dal PC. Nessun lavoro inventato.
