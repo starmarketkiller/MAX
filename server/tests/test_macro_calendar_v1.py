@@ -29,7 +29,9 @@ def test_conversion_follows_each_side_dst(day, clock, utc_hm, rome_hm, mismatch)
 
 def test_conventions_declare_where_they_were_checked():
     assert RELEASE_CONVENTIONS["FOMC_STATEMENT"]["local_time"] == "14:00"
-    assert "403" in RELEASE_CONVENTIONS["CPI"]["verified"]
+    for event in ("CPI", "NFP"):
+        assert "403" in RELEASE_CONVENTIONS[event]["verified"]
+        assert "FRASER" in RELEASE_CONVENTIONS[event]["verified"]
 
 
 def test_validation_refuses_invented_or_unsourced_values():

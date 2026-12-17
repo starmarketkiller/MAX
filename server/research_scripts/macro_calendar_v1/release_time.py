@@ -21,8 +21,8 @@ ROME = ZoneInfo("Europe/Rome")
 # Release clock conventions, as published by each agency. `verified` says where
 # this repository has checked it; anything else must be confirmed per event.
 RELEASE_CONVENTIONS = {
-    "CPI": {"agency": "BLS", "local_time": "08:30", "verified": "per release: BLS PDF embargo line, archived on FRASER (bls_releases.py), 2023-02..2026-01"},
-    "NFP": {"agency": "BLS (Employment Situation)", "local_time": "08:30", "verified": "per release: BLS PDF embargo line, archived on FRASER (bls_releases.py), 2023-02..2026-01"},
+    "CPI": {"agency": "BLS", "local_time": "08:30", "verified": "bls.gov answers 403 from cloud; read per release from the BLS PDF embargo line archived on FRASER (bls_releases.py), 2023-02..2026-01"},
+    "NFP": {"agency": "BLS (Employment Situation)", "local_time": "08:30", "verified": "bls.gov answers 403 from cloud; read per release from the BLS PDF embargo line archived on FRASER (bls_releases.py), 2023-02..2026-01"},
     "PCE": {"agency": "BEA (Personal Income and Outlays)", "local_time": "08:30", "verified": "bea.gov/news/schedule, read 2026-10-11"},
     "FOMC_STATEMENT": {"agency": "Federal Reserve", "local_time": "14:00", "verified": "federalreserve.gov press releases 2025-01-29 and 2025-09-17, 'For release at 2:00 p.m.'"},
 }
