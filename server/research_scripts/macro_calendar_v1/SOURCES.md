@@ -27,15 +27,20 @@ Raggiungibilità provata da questo container cloud (solo `HEAD`/pagina indice). 
 5. La conversione UTC ed Europe/Rome la fa `to_utc_and_rome`. Nelle settimane di disallineamento DST (marzo e ottobre/novembre) un'uscita delle 08:30 di New York cade alle 13:30 di Roma invece che alle 14:30: `dst_mismatch` la marca.
 6. Allineamento con il prezzo: la barra M15 che contiene `release_utc` è quella dell'evento. Le barre del Behavior Lab sono in UTC, quindi non serve altra conversione.
 
-## Stato dello storico (2026-12-16)
+## Stato dello storico (2026-12-17)
 
 | Evento | Stato | File |
 |---|---|---|
 | FOMC_STATEMENT | **SOURCED** — 24 statement 2023-02-04 → 2026-02-04, ora letta pagina per pagina ("For release at 2:00 p.m. EST/EDT", etichetta DST verificata contro America/New_York). Esclusa la release 2025-08-22 (Longer-Run Goals, 10:00, non è uno statement di riunione). | `sourced/fomc_statements_sourced.csv`, rigenerabile con `python -m macro_calendar_v1.fomc_statements --start 2023-02-04 --end 2026-02-04 --out ...` |
-| NFP | **BLOCCATO** — bls.gov 403 dal cloud. ALFRED (`alfred.stlouisfed.org/release/downloaddates?rid=50`) risponde 200 ma dà solo le date, non l'orario. | — |
-| CPI | **BLOCCATO** — come NFP (ALFRED rid=10). | — |
+| NFP | **SOURCED** — 33 release (rilascio 2023-02-04 → 2026-02-04). Ora letta release per release dalla riga d'embargo del PDF BLS originale ("embargoed until 8:30 a.m. (ET) Friday, ..."), archiviato su FRASER (St. Louis Fed); data PDF = `dateIssued` FRASER, giorno della settimana e mese del titolo controllati. **Lacuna nota: giugno 2024 (uscito 2024-07-05) manca su FRASER**, lasciato assente. Ottobre 2025 non ha release propria (shutdown). | `sourced/nfp_cpi_sourced.csv`, rigenerabile con `python -m macro_calendar_v1.bls_releases --start 2023-02-04 --end 2026-02-04 --out ...` |
+| CPI | **SOURCED** — 35 release, stesso metodo. Ottobre 2025 non pubblicato (shutdown). | come sopra |
+| MEG (tre eventi) | **unione esatta** dei due file sopra (92 righe), passa `assert_event_coverage` su discovery_a, discovery_b, internal_validation. | `sourced/meg_nfp_cpi_fomc_sourced.csv` |
 
-Decisione aperta (owner/VEGETA): accettare date ALFRED + orario convenzionale 08:30 marcato `revision_note=time_by_convention`, oppure leggere le pagine BLS dal PC con browser. Finché non è decisa, NFP e CPI restano assenti.
+Verifica incrociata: tutte le 68 date NFP/CPI coincidono con le date di release ALFRED (rid=50, rid=10). Le date ALFRED in più sono revisioni annuali (benchmark, fattori stagionali) e 2024-07-05, cioè la lacuna di giugno 2024.
+
+FRASER rifiuta client con User-Agent personalizzati o da browser: il builder usa lo User-Agent di default di `urllib`.
+
+Decisione aperta (owner/VEGETA): il 2024-07-05 è un giorno NFP senza riga. Così com'è può comparire come giorno di controllo per eventi del venerdì in discovery_a (contaminazione verso lo zero). Opzioni: (a) leggere il PDF di giugno 2024 dal PC (bls.gov) e aggiungerlo; (b) escludere la data dai controlli con una regola scritta prima del run. Nessuna delle due è stata applicata qui.
 
 ## Cosa manca per iniziare
 

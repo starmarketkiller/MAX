@@ -21,6 +21,8 @@ A sourced CSV with **pre-release** timestamps is required. Schema = `macro_calen
 
 **Status 2026-12-16:** `FOMC_STATEMENT` rows are sourced and committed in `../macro_calendar_v1/sourced/fomc_statements_sourced.csv` (24 statements, federalreserve.gov, real mode, no synthetic flag). NFP and CPI are still missing (BLS 403 from cloud): the full three-event run stays blocked; a FOMC-only run would need a prereg amendment (new hypothesis_id), not a silent `event_types` change.
 
+**Status 2026-12-17 (NFP/CPI):** NFP (33) and CPI (35) release times are sourced from the original BLS PDFs archived on FRASER (`../macro_calendar_v1/bls_releases.py`, `sourced/nfp_cpi_sourced.csv`). The three-event calendar is `../macro_calendar_v1/sourced/meg_nfp_cpi_fomc_sourced.csv` (92 rows) and passes the coverage guard on every split. **Before the first run:** decide the 2024-07-05 NFP gap (June 2024 release missing from FRASER), see `SOURCES.md`.
+
 **Coverage guard (2026-12-17):** `run_experiment` refuses (`CalendarError`) a calendar that has no row for one of the preregistered event types inside the split being run (for `combined_discoveries`, inside each of discovery_a and discovery_b). The committed FOMC-only CSV is therefore refused on its own, by design: run it only after merging NFP/CPI rows.
 
 Forecast/consensus may be empty for phase 1. Directional phase 2 needs a **new** `hypothesis_id` plus licensed pre-release consensus.
