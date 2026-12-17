@@ -27,7 +27,7 @@ import time
 from datetime import datetime, timezone
 
 from . import prereg as prereg_mod
-from .calendar_loader import load_events_csv
+from .calendar_loader import assert_event_coverage, load_events_csv
 from .decision import decide
 from .stats import summarize
 from .windows import build_event_rows
@@ -158,6 +158,14 @@ def main(argv=None):
         args.calendar_csv,
         allow_synthetic=args.allow_synthetic_calendar,
         event_types=prereg["params"]["event_types"],
+    )
+    coverage_splits = (
+        ("discovery_a", "discovery_b") if args.split == "combined_discoveries" else (args.split,)
+    )
+    assert_event_coverage(
+        events,
+        prereg["params"]["event_types"],
+        {name: prereg_mod.split_window(prereg, name) for name in coverage_splits},
     )
     bars = load_bars_csv(args.bars_csv)
 

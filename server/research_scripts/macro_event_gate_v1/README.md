@@ -21,6 +21,8 @@ A sourced CSV with **pre-release** timestamps is required. Schema = `macro_calen
 
 **Status 2026-12-16:** `FOMC_STATEMENT` rows are sourced and committed in `../macro_calendar_v1/sourced/fomc_statements_sourced.csv` (24 statements, federalreserve.gov, real mode, no synthetic flag). NFP and CPI are still missing (BLS 403 from cloud): the full three-event run stays blocked; a FOMC-only run would need a prereg amendment (new hypothesis_id), not a silent `event_types` change.
 
+**Coverage guard (2026-12-17):** `run_experiment` refuses (`CalendarError`) a calendar that has no row for one of the preregistered event types inside the split being run (for `combined_discoveries`, inside each of discovery_a and discovery_b). The committed FOMC-only CSV is therefore refused on its own, by design: run it only after merging NFP/CPI rows.
+
 Forecast/consensus may be empty for phase 1. Directional phase 2 needs a **new** `hypothesis_id` plus licensed pre-release consensus.
 
 ## Excluded windows (runner refuses overlap)

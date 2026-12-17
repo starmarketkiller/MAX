@@ -95,3 +95,30 @@ def event_days_utc_dates(events):
     for row in events:
         out.add(datetime.fromtimestamp(row["release_ts"], tz=timezone.utc).strftime("%Y-%m-%d"))
     return out
+
+
+def assert_event_coverage(events, event_types, windows):
+    """Fail closed if any preregistered event type has no row inside a split window.
+
+    ``windows`` maps a split name to (start_ts, end_ts) epoch seconds. A calendar
+    that silently lacks a whole event type (for example a FOMC-only CSV fed to the
+    three-event hypothesis) would change the tested population and would let the
+    missing release days become control days. That is a scope change, which needs
+    a new hypothesis_id, so the runner refuses it here.
+    """
+    missing = []
+    for split, (start_ts, end_ts) in windows.items():
+        present = {
+            row["event"] for row in events
+            if start_ts <= int(row["release_ts"]) < end_ts
+        }
+        gaps = sorted(set(event_types) - present)
+        if gaps:
+            missing.append(f"{split}: no rows for {gaps}")
+    if missing:
+        raise CalendarError(
+            "calendar does not cover every preregistered event type:\n  "
+            + "\n  ".join(missing)
+            + "\nA partial calendar changes the hypothesis; register a new hypothesis_id "
+            "instead of running this one on a subset."
+        )
