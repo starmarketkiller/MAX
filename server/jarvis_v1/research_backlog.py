@@ -175,6 +175,15 @@ RECONCILED = (
      "gap": "non e' una modifica del motore NEXUS"},
 )
 
+RECONCILED += (
+    {"id": "continuous-workforce-02", "source": r"NEXUS_CONTINUOUS_WORKFORCE_02\DELIVERY\FINAL_REPORT.md",
+     "status": "PARTIAL", "plan": "adapter opt-in su deleghe, coda e ledger canonici; checkpoint e vista fonti selezionate",
+     "gap": "trasporto Claude Cloud, autorita host/recovery, permessi Git esterni e qualifica indipendente non attestati; TC08 intatto"},
+    {"id": "continuous-workforce-03", "source": r"NEXUS_CONTINUOUS_WORKFORCE_03\DELIVERY\FINAL_REPORT.md",
+     "status": "PARTIAL", "plan": "raccordo CW02/TC08, reader POST Bridge-v2, revoca e selezione successiva solo osservativa",
+     "gap": "HTTPS e provider reali, controllo GitHub esterno e autorita host non attestati; suite pesanti rinviate; review CW03 necessaria"},
+)
+
 UNIFIED_PLAN = (
     "Non creare un secondo orchestratore. "
     "Non avviare trading o business. "
