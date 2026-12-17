@@ -16,6 +16,7 @@ Delta separato: nessun sistema di aggiornamento concorrente del registro master 
 - Verifica indipendente: le 68 date coincidono tutte con le date di release ALFRED (rid=50, rid=10).
 - Test: `server/tests/test_macro_calendar_bls_releases.py` (13 test offline + controllo dei CSV committati e dell'unione). Suite server intera: **1586 passed, 1 skipped**.
 - Nessun parametro del prereg cambiato; nessun codice del runner toccato in questo run.
+- Commit: `78fdf11` (builder + dati + test) e `c5f82aa` (correzione: `78fdf11` aveva rotto `test_conventions_declare_where_they_were_checked`, che verificava la vecchia nota "solo 403" di `RELEASE_CONVENTIONS`; ora verifica 403 + FRASER per CPI e NFP). Branch `ccr-26f03e64-tpga02`, pushato, nessuna PR.
 
 ## Problema aperto (decisione richiesta)
 - **NFP giugno 2024 (uscito 2024-07-05) manca su FRASER** (né item né PDF, 404). Lasciato assente. Effetto: il 2024-07-05 può essere scelto come giorno di controllo per NFP/CPI del venerdì in discovery_a (contaminazione verso lo zero, quindi conservativa ma reale). Opzioni per owner/VEGETA: (a) leggere il PDF da bls.gov sul PC e aggiungere la riga; (b) regola scritta di esclusione della data dai controlli prima del run. Da decidere **prima** del primo run reale.
@@ -34,6 +35,10 @@ Delta separato: nessun sistema di aggiornamento concorrente del registro master 
 - Quando la fonte primaria blocca il cloud, un archivio istituzionale del documento originale (FRASER) dà la stessa evidenza per release, purché si legga il documento e non un calendario.
 - FRASER tronca le connessioni con User-Agent personalizzati o da browser; il default di urllib passa.
 - Un archivio può avere buchi isolati: il builder deve contare i mesi attesi, non solo validare le righe trovate.
+- Non concatenare `pytest | tail` con `&& git commit`: il `tail` riesce anche se i test falliscono. Controllare l'esito prima di committare.
+
+## Stato di attesa
+- Nessun'altra missione Research autorizzata ed eseguibile dal cloud: MEG attende la decisione sul gap e le barre PC; SD-TOKYO-LONDON-001 e TG-12M-GATE-001 sono chiusi FAIL. Prossima attivazione: verificare se owner/VEGETA hanno deciso o se sono arrivati run PC.
 
 ## Percentuali (proposta, non certificate)
 - MEG preparazione: 75% → **90%** (calendario 3/3 sourced, 1 release mancante; mancano barre PC e decisione gap).
