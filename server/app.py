@@ -2612,6 +2612,28 @@ async def jarvis_local_bridge_renew(
         raise HTTPException(status_code=409, detail=str(exc))
 
 
+@app.post("/api/jarvis/local-bridge/start")
+async def jarvis_local_bridge_start(
+        request: Request, x_nexus_bridge_id: Optional[str] = Header(None),
+        x_nexus_bridge_timestamp: Optional[str] = Header(None),
+        x_nexus_bridge_nonce: Optional[str] = Header(None),
+        x_nexus_bridge_signature: Optional[str] = Header(None)):
+    """TC-08: the authenticated worker reports, for THIS claimed attempt, its START INTENT (stage=intent, before the model call) and later the
+    observed model run (stage=observed, with model/size/digest evidence, never content). 409 when the lease, the identity or the authority no longer hold."""
+    headers = _bridge_headers(x_nexus_bridge_id, x_nexus_bridge_timestamp,
+                              x_nexus_bridge_nonce, x_nexus_bridge_signature)
+    body = await _authenticated_local_bridge_body(request, *headers)
+    stage = str(body.get("stage") or "intent")
+    if stage not in ("intent", "observed"):
+        raise HTTPException(status_code=400, detail="unknown stage")
+    try:
+        if stage == "observed":
+            return JARVIS_LOCAL_AGENT_BRIDGE.report_observed(body.get("task_id"), x_nexus_bridge_id, body.get("lease_token"), body.get("evidence"))
+        return JARVIS_LOCAL_AGENT_BRIDGE.report_start(body.get("task_id"), x_nexus_bridge_id, body.get("lease_token"))
+    except (KeyError, PermissionError) as exc:
+        raise HTTPException(status_code=409, detail=str(exc))
+
+
 @app.post("/api/jarvis/local-bridge/result")
 async def jarvis_local_bridge_result(
         request: Request, x_nexus_bridge_id: Optional[str] = Header(None),

@@ -102,6 +102,18 @@ class BridgeClient:
         return self._request("/api/jarvis/local-bridge/renew", {
             "task_id": task_id, "lease_token": lease_token})
 
+    def report_start(self, task_id, lease_token):
+        """TC-08: the START INTENT of this claimed attempt, reported before any effect. A refusal (409) or an unreachable server means NO execution."""
+        return self._request("/api/jarvis/local-bridge/start", {
+            "task_id": task_id, "lease_token": lease_token, "stage": "intent"})
+
+    def report_observed(self, task_id, lease_token, model, response_text):
+        """TC-08: the OBSERVED model run: model name, response size and SHA-256 only (never the response)."""
+        raw = (response_text or "").encode("utf-8")
+        return self._request("/api/jarvis/local-bridge/start", {
+            "task_id": task_id, "lease_token": lease_token, "stage": "observed",
+            "evidence": {"model": str(model or "unknown")[:200], "response_sha256": hashlib.sha256(raw).hexdigest(), "response_bytes": len(raw)}})
+
     def _renew_loop(self, task_id, lease_token, stopped):
         while not stopped.wait(60):
             try:
@@ -135,7 +147,17 @@ class BridgeClient:
         renewer.start()
         heartbeater.start()
         try:
+            try:
+                self.report_start(task_id, lease["token"])
+            except (urllib.error.URLError, TimeoutError, OSError, ValueError) as exc:
+                _log(f"start not recorded task_id={task_id}: {type(exc).__name__}; the job is not executed")
+                return None                      # the lease expires and the pickup returns to the queue: nothing ran
             call = ollama_worker.call_local_model(job["prompt"], model=job["model"])
+            if call.get("success"):
+                try:
+                    self.report_observed(task_id, lease["token"], call.get("model") or job.get("model"), call.get("response_text"))
+                except (urllib.error.URLError, TimeoutError, OSError, ValueError) as exc:
+                    _log(f"observation not recorded task_id={task_id}: {type(exc).__name__}")      # the intent is already recorded; the result is still verified server-side
             if not call["success"]:
                 failure_class = "LOCAL_MODEL_UNAVAILABLE"
                 if ollama_worker.is_admission_denial(call.get("error")):
