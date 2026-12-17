@@ -94,7 +94,7 @@ def test_the_manifest_hashes_the_implementation():
         return hashlib.sha256(path.read_bytes().replace(b"\r\n", b"\n")).hexdigest()
     for name, digest in manifest["files"].items():
         assert lf(root / name) == digest, name
-    assert lf(manifest_path) == "0ab4fa983aa07b6597d384de0b3f6e55911d4d51ee0c0b2ae6bf8da39a01b3f9"
+    assert lf(manifest_path) == "0825bcdea03a6a048381be2eb8bf8ac203aca6c7eafe2a93fc586d5adc61b43b"
     assert manifest["production_dispatcher_started"] is False
     assert manifest["remaining_owner_actions"] == ["APPROVE"]
 

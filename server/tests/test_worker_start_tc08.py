@@ -137,6 +137,8 @@ def test_a_wrong_token_is_refused_at_both_stages_and_replays_are_idempotent(worl
 
 
 @pytest.mark.parametrize("evidence", [None, {}, {"model": "m"}, {"model": "m", "response_sha256": "zz", "response_bytes": 1},
+                                      {"model": "m", "response_sha256": "a" * 63, "response_bytes": 1},
+                                      {"model": "m", "response_sha256": "z" * 64, "response_bytes": 1},
                                       {"model": "m", "response_sha256": "a" * 64, "response_bytes": -1},
                                       {"model": "m", "response_sha256": "a" * 64, "response_bytes": True},
                                       {"model": "m", "response_sha256": "a" * 64, "response_bytes": 1, "response_text": "leak"}])
