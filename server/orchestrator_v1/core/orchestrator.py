@@ -554,12 +554,34 @@ class Orchestrator:
             already_tried_stronger_local=(decision.tier == "TIER2_LOCAL_STRONG"))
         return self._escalate(task_id, record, target, classification, errors, claim_token=claim_token, effect_gate=effect_gate)
 
+    def _wait_deadline(self, task_id):
+        """TC-08 M4: the absolute deadline that ALREADY exists for the mission this task belongs to (its own multi-stage plan, else its parent's), as the
+        `until` of the wait. No deadline anywhere (or an unparsable one) -> None: the wait stays unbounded exactly as before; nothing is invented here."""
+        from core.blocked_policy import NonBlockingPolicy
+        try:
+            record = self.queue.get(task_id)
+            candidates = [record]
+            parent_id = (record.get("action_params") or {}).get("parent_task_id")
+            if parent_id:
+                candidates.append(self.queue.get(parent_id))
+        except KeyError:
+            return None
+        for candidate in candidates:
+            at = ((candidate or {}).get("multi_stage_execution") or {}).get("task_absolute_deadline_at")
+            if at:
+                try:
+                    return NonBlockingPolicy.until_from_iso(at)
+                except (ValueError, TypeError):
+                    return None
+        return None
+
     def _defer_for_resource(self, task_id, error):
         """COG-03 / B: a resource-lease denial is a WAIT, not a model failure. No retry, no escalation (a premium call would not free the
         resource), no TASK_FAILED. The task is parked with the existing NonBlockingPolicy; its resume probe is the canonical lease, and
         the dispatcher's policy.evaluate() returns it to QUEUED only when the lease allows a model load again. Never raises."""
         from core.blocked_policy import NonBlockingPolicy, RESOURCE_MODEL_LOAD
-        result = NonBlockingPolicy(self.queue, self.ledger).block(task_id, "RESOURCE", [RESOURCE_MODEL_LOAD], detail=error)
+        result = NonBlockingPolicy(self.queue, self.ledger).block(task_id, "RESOURCE", [RESOURCE_MODEL_LOAD], detail=error,
+                                                                  until=self._wait_deadline(task_id))        # TC-08 M4: the EXISTING absolute deadline, if any
         if result.get("status") not in ("BLOCKED", "UNCHANGED"):
             self.queue.transition(task_id, "BLOCKED", dispatch_last_error=str(error)[:500])
         return self.queue.get(task_id)
