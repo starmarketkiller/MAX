@@ -65,6 +65,7 @@ def test_the_transient_retry_is_bounded_and_the_exhausted_state_is_not_eligible_
     assert j["delivery"] == "BLOCKED_EVENT_REPAIR" and j["delivery_blocked_reason"] == "TRANSIENT_EXHAUSTED" and j["delivery_attempts"] == MAX
     assert state["calls"] == MAX, "an exhausted delivery must not be retried indefinitely"
     assert events(orch, "RESULT_DELIVERED") == [] and "secret-path" not in json.dumps(j), "only the exception class is recorded"
+    assert j["delivery_last_error"] == "OSError"                      # the class name, nothing else
     assert bridge.delivery_health()["blocked_retryable"] == 1
 
 
