@@ -42,6 +42,8 @@ FRASER rifiuta client con User-Agent personalizzati o da browser: il builder usa
 
 Decisione aperta (owner/VEGETA): il 2024-07-05 è un giorno NFP senza riga. Così com'è può comparire come giorno di controllo per eventi del venerdì in discovery_a (contaminazione verso lo zero). Opzioni: (a) leggere il PDF di giugno 2024 dal PC (bls.gov) e aggiungerlo; (b) escludere la data dai controlli con una regola scritta prima del run. Nessuna delle due è stata applicata qui.
 
+Impatto misurato (2026-12-17, `macro_event_gate_v1.control_audit --day 2024-07-05`, testato in `server/tests/test_macro_event_gate_control_audit.py`): il 2024-07-05 entra nei controlli di **un solo evento**, NFP 2024-08-02 in discovery_a (47 eventi), come 4° controllo su 4 (gli altri: 07-26, 07-19, 07-12). Con (a) o con (b) quel controllo diventa 2024-06-28: le due opzioni danno controlli identici e differiscono solo perché (a) aggiunge il 2024-07-05 come evento NFP (17 → 18 in discovery_a). Nota: il 2024-07-05 è il venerdì dopo il 4 luglio, giornata di liquidità ridotta. Nessun effetto su discovery_b e internal_validation.
+
 ## Cosa manca per iniziare
 
 Una chiave FRED (gratuita, registrazione a nome dell'utente) per le vintage ALFRED, e un accesso da browser o dal PC alle pagine BLS. Senza queste due cose CPI e NFP non hanno un orario verificato né un actual alla prima uscita.
