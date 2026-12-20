@@ -78,6 +78,14 @@ def infer(agent_id, prompt, *, json_mode=False, model=None, timeout=300, num_pre
     ident = IDENTITIES[agent_id]
     chosen = model or ident["model"]
     full = ident["system"] + "\n\n" + prompt
+    # Resource Governor gap (MA2-F06): admission is evaluated BEFORE ollama_worker unloads this process's other models,
+    # so our own resident model could block the next one until keep_alive expires. Release only models WE loaded.
+    for m in sorted(getattr(ow, "_LOADED_BY_US", set())):
+        if m != chosen:
+            try:
+                ow.release_model(m)
+            except Exception:  # noqa: BLE001 - best effort, governor still decides
+                pass
     t0 = time.time()
     res = _cancellable(lambda: ow.call_local_model(full, model=chosen, num_ctx=NUM_CTX, timeout=timeout, json_mode=json_mode,
                                                    temperature=temperature, num_predict=num_predict, keep_alive="2m"), agent_id, chosen)
