@@ -1,0 +1,72 @@
+{
+ "mission_id": "MA-004",
+ "title": "Dimensioni leggibili (RAM e disco)",
+ "goal": "Mostrare RAM, disco e dimensioni dei modelli in formato leggibile italiano nello stato del PC.",
+ "tags": [
+  "formatting",
+  "bytes",
+  "mobile"
+ ],
+ "used_by": "mobile_server: stato PC",
+ "microtasks": [
+  {
+   "microtask_id": "MA-004-T1",
+   "objective": "Mostrare RAM, disco e dimensioni dei modelli in formato leggibile italiano nello stato del PC.",
+   "module": "human_bytes",
+   "function": "human_bytes",
+   "baseline": "integration/minimum-autonomy-01 HEAD at assignment",
+   "files_allowed": [
+    "server/jarvis_v1/minimum/generated/human_bytes.py",
+    "server/jarvis_v1/minimum/generated/tests/test_human_bytes.py"
+   ],
+   "inputs_outputs": "human_bytes(n) -> str",
+   "contract": {
+    "signature": "human_bytes(n) -> str",
+    "rules": [
+     "n intero o float >= 0; bool, None, non numerici -> TypeError; negativi -> ValueError",
+     "Sotto 1024: '<intero> B'",
+     "Altrimenti dividi per 1024 fino a unita' KB, MB, GB, TB (massimo TB) finche' il valore e' >= 1024",
+     "Formatta con UNA cifra decimale arrotondata e virgola decimale italiana; se la cifra decimale e' 0 omettila",
+     "Esempi: 1536 -> '1,5 KB'; 1048576 -> '1 MB'"
+    ],
+    "examples": {
+     "0": "0 B",
+     "1023": "1023 B",
+     "1024": "1 KB",
+     "1536": "1,5 KB",
+     "21318225920": "19,9 GB"
+    },
+    "algorithm": [
+     "Se n e' bool oppure non e' int/float: raise TypeError; se n < 0: raise ValueError",
+     "Se n < 1024: return f'{int(n)} B'",
+     "v = float(n); per u in ['KB','MB','GB','TB']: v = v / 1024; se v < 1024 oppure u == 'TB': break",
+     "s = f'{v:.1f}'; se s finisce con '.0' togli gli ultimi 2 caratteri",
+     "return s.replace('.', ',') + ' ' + u"
+    ]
+   },
+   "allowed_imports": [
+    "math"
+   ],
+   "acceptance_tests": "import unittest\nfrom human_bytes import human_bytes as h\nclass T(unittest.TestCase):\n    def test_examples(self):\n        for v, e in [(0, \"0 B\"), (1023, \"1023 B\"), (1024, \"1 KB\"), (1536, \"1,5 KB\"), (1048576, \"1 MB\"), (21318225920, \"19,9 GB\"), (5 * 1024 ** 5, \"5120 TB\")]:\n            self.assertEqual(h(v), e, v)\n    def test_errors(self):\n        with self.assertRaises(ValueError):\n            h(-1)\n        for v in (None, \"1\", True):\n            with self.assertRaises(TypeError):\n                h(v)\n",
+   "forbidden": [
+    "I/O su file",
+    "rete",
+    "subprocess",
+    "import fuori elenco",
+    "modifica di file fuori da files_allowed",
+    "esecuzione fuori dal confinamento AppContainer"
+   ],
+   "budget": {
+    "implementation_attempts": 4,
+    "review_rounds": 2,
+    "test_timeout_s": 40,
+    "inference_timeout_s": 300,
+    "wall_budget_s": 1500
+   },
+   "escalation": "Dopo i tentativi: fallback locale gemma3:4b per Agent A; poi quarantena e proposta di escalation premium motivata (mai automatica).",
+   "rollback": "Integrazione = un solo commit sul branch candidato; rollback = git revert <commit>. Nessun altro file toccato."
+  }
+ ],
+ "spec_revision": 2,
+ "spec_revision_note": "Rev.2: aggiunti passi algoritmici precisi dopo la quarantena della prima esecuzione (Local First: specifiche precise per modelli piccoli)."
+}

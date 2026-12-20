@@ -46,6 +46,10 @@ AUTHORIZED_RESIDENTS_ENV = "NEXUS_AUTHORIZED_RESIDENT_MODELS"   # comma list, se
 # Measured admission gate of the original cognitive window (jarvis_v1.cognitive_window.NEED_GB). No generic
 # fallback: a model without a recorded requirement is refused, never admitted on a guess.
 MODEL_NEED_GB = {"ministral-3:3b": 6.95}
+# MINIMUM-AUTONOMY-01: requirements MEASURED on this PC at num_ctx<=4096 (evidence/model_measurement_20261220.json:
+# free-RAM drop when loaded + 1.5 GB margin). Used ONLY when the caller asks for num_ctx<=4096; the table above
+# keeps governing every other call. A model absent from both tables is still refused.
+MODEL_NEED_GB_CTX4096 = {"qwen2.5:3b-instruct": 3.5, "ministral-3:3b": 4.7, "gemma3:4b": 4.9}
 _LOADED_BY_US = set()    # models this process loaded: the only ones it may ever unload
 
 
@@ -85,7 +89,7 @@ def authorized_residents():
     return set(_LOADED_BY_US) | named
 
 
-def model_admission(model, *, residents=None, free_gb=None):
+def model_admission(model, *, residents=None, free_gb=None, num_ctx=None):
     """(allowed, reason). Lease first, then resident state, then RAM. Never unloads, never waits.
 
     The model already resident is admitted without RAM (nothing to load). A resident that is not ours and
@@ -101,6 +105,8 @@ def model_admission(model, *, residents=None, free_gb=None):
     if model in residents:
         return True, "RESIDENT_TARGET"      # admitted without RAM (nothing to load); WF-06: concurrent USE is serialised by model_use(), not here
     need = MODEL_NEED_GB.get(model)
+    if num_ctx is not None and num_ctx <= 4096 and model in MODEL_NEED_GB_CTX4096:
+        need = MODEL_NEED_GB_CTX4096[model]
     if need is None:
         return False, f"RESOURCE_RAM_REQUIREMENT_UNKNOWN_{model}"
     free = free_ram_gb() if free_gb is None else free_gb
@@ -193,7 +199,7 @@ def call_local_model(prompt, model=DEFAULT_MODEL, num_ctx=8192, timeout=180, jso
     A model that is not already installed returns MODEL_NOT_INSTALLED before
     /api/generate. Nothing in this function downloads or substitutes a model.
     """
-    allowed, lease_reason = model_admission(model)
+    allowed, lease_reason = model_admission(model, num_ctx=num_ctx)
     if not allowed:
         # Lease held, RAM short, requirement unknown or state unreadable: no call to Ollama, so no (re)load.
         return {"success": False, "response_text": None, "error": lease_reason,

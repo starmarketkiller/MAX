@@ -1,0 +1,73 @@
+{
+ "mission_id": "MA-003",
+ "title": "Normalizzazione del testo della chat",
+ "goal": "Pulire il testo inviato dall'iPhone prima di passarlo al modello locale.",
+ "tags": [
+  "text",
+  "sanitize",
+  "unicode",
+  "mobile"
+ ],
+ "used_by": "mobile_server: input chat",
+ "microtasks": [
+  {
+   "microtask_id": "MA-003-T1",
+   "objective": "Pulire il testo inviato dall'iPhone prima di passarlo al modello locale.",
+   "module": "chat_text",
+   "function": "clean_chat_text",
+   "baseline": "integration/minimum-autonomy-01 HEAD at assignment",
+   "files_allowed": [
+    "server/jarvis_v1/minimum/generated/chat_text.py",
+    "server/jarvis_v1/minimum/generated/tests/test_chat_text.py"
+   ],
+   "inputs_outputs": "clean_chat_text(text: str, max_len: int = 2000) -> str",
+   "contract": {
+    "signature": "clean_chat_text(text: str, max_len: int = 2000) -> str",
+    "rules": [
+     "Input non stringa -> TypeError",
+     "Converti \\r\\n e \\r in \\n",
+     "Rimuovi i caratteri di controllo (categoria Unicode Cc) eccetto \\n e \\t",
+     "Riduci 3 o piu' \\n consecutivi a esattamente 2",
+     "strip degli spazi bianchi iniziali e finali",
+     "Tronca a max_len caratteri (dopo la pulizia)"
+    ],
+    "examples": {
+     "'  ciao\\r\\nJarvis\\x07  '": "'ciao\\nJarvis'",
+     "'a\\n\\n\\n\\nb'": "'a\\n\\nb'"
+    },
+    "algorithm": [
+     "Se text non e' str: raise TypeError",
+     "t = text.replace('\\r\\n', '\\n').replace('\\r', '\\n')",
+     "t = ''.join(ch for ch in t if ch in '\\n\\t' or unicodedata.category(ch) != 'Cc')",
+     "t = re.sub(r'\\n{3,}', '\\n\\n', t)",
+     "t = t.strip()",
+     "return t[:max_len]"
+    ]
+   },
+   "allowed_imports": [
+    "unicodedata",
+    "re"
+   ],
+   "acceptance_tests": "import unittest\nfrom chat_text import clean_chat_text as c\nclass T(unittest.TestCase):\n    def test_examples(self):\n        self.assertEqual(c(\"  ciao\\r\\nJarvis\\x07  \"), \"ciao\\nJarvis\")\n        self.assertEqual(c(\"a\\n\\n\\n\\nb\"), \"a\\n\\nb\")\n        self.assertEqual(c(\"a\\rb\"), \"a\\nb\")\n        self.assertEqual(c(\"tab\\tok\\x00\"), \"tab\\tok\")\n    def test_truncate(self):\n        self.assertEqual(c(\"x\" * 50, max_len=10), \"x\" * 10)\n        self.assertEqual(len(c(\"y\" * 5000)), 2000)\n    def test_type(self):\n        with self.assertRaises(TypeError):\n            c(5)\n    def test_unicode_kept(self):\n        self.assertEqual(c(\"perché è così\"), \"perché è così\")\n",
+   "forbidden": [
+    "I/O su file",
+    "rete",
+    "subprocess",
+    "import fuori elenco",
+    "modifica di file fuori da files_allowed",
+    "esecuzione fuori dal confinamento AppContainer"
+   ],
+   "budget": {
+    "implementation_attempts": 4,
+    "review_rounds": 2,
+    "test_timeout_s": 40,
+    "inference_timeout_s": 300,
+    "wall_budget_s": 1500
+   },
+   "escalation": "Dopo i tentativi: fallback locale gemma3:4b per Agent A; poi quarantena e proposta di escalation premium motivata (mai automatica).",
+   "rollback": "Integrazione = un solo commit sul branch candidato; rollback = git revert <commit>. Nessun altro file toccato."
+  }
+ ],
+ "spec_revision": 2,
+ "spec_revision_note": "Rev.2: aggiunti passi algoritmici precisi dopo la quarantena della prima esecuzione (Local First: specifiche precise per modelli piccoli)."
+}

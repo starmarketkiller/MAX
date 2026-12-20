@@ -1,0 +1,78 @@
+{
+ "mission_id": "MA-001",
+ "title": "Durata leggibile per l'interfaccia mobile",
+ "goal": "Fornire a Jarvis Mobile una funzione che converte secondi in una durata compatta in italiano.",
+ "tags": [
+  "formatting",
+  "duration",
+  "mobile"
+ ],
+ "used_by": "mobile_server: durata delle missioni e uptime",
+ "microtasks": [
+  {
+   "microtask_id": "MA-001-T1",
+   "objective": "Fornire a Jarvis Mobile una funzione che converte secondi in una durata compatta in italiano.",
+   "module": "fmt_duration",
+   "function": "fmt_duration",
+   "baseline": "integration/minimum-autonomy-01 HEAD at assignment",
+   "files_allowed": [
+    "server/jarvis_v1/minimum/generated/fmt_duration.py",
+    "server/jarvis_v1/minimum/generated/tests/test_fmt_duration.py"
+   ],
+   "inputs_outputs": "fmt_duration(seconds) -> str",
+   "contract": {
+    "signature": "fmt_duration(seconds) -> str",
+    "rules": [
+     "None, valori non numerici, bool, NaN o negativi -> '—' (trattino lungo U+2014)",
+     "Arrotonda i secondi all'intero piu' vicino (round di Python) prima di formattare",
+     "Unita': g (giorni, 86400 s), h (3600 s), min (60 s), s",
+     "Mostra al massimo DUE unita' consecutive a partire dalla piu' grande non nulla, separate da uno spazio; ometti la seconda se vale 0",
+     "0 -> '0 s'"
+    ],
+    "examples": {
+     "0": "0 s",
+     "59.4": "59 s",
+     "61": "1 min 1 s",
+     "120": "2 min",
+     "3600": "1 h",
+     "3725": "1 h 2 min",
+     "90061": "1 g 1 h",
+     "-5": "—",
+     "None": "—"
+    },
+    "algorithm": [
+     "Se seconds e' bool, oppure non e' int/float, oppure e' NaN (seconds != seconds), oppure e' < 0: return '—'",
+     "s = int(round(seconds))",
+     "Calcola g = s // 86400; h = (s % 86400) // 3600; m = (s % 3600) // 60; sec = s % 60",
+     "parts = [(g,'g'), (h,'h'), (m,'min'), (sec,'s')]",
+     "Trova l'indice i del primo elemento di parts con valore > 0; se non esiste return '0 s'",
+     "out = f'{parts[i][0]} {parts[i][1]}'; se i+1 < 4 e parts[i+1][0] > 0 aggiungi f' {parts[i+1][0]} {parts[i+1][1]}'",
+     "return out (MAI piu' di due unita')"
+    ]
+   },
+   "allowed_imports": [
+    "math"
+   ],
+   "acceptance_tests": "import math, unittest\nfrom fmt_duration import fmt_duration\nclass T(unittest.TestCase):\n    def test_examples(self):\n        for v, e in [(0, \"0 s\"), (59.4, \"59 s\"), (61, \"1 min 1 s\"), (120, \"2 min\"), (3600, \"1 h\"), (3725, \"1 h 2 min\"), (90061, \"1 g 1 h\"), (86400, \"1 g\"), (59.6, \"1 min\")]:\n            self.assertEqual(fmt_duration(v), e, v)\n    def test_invalid(self):\n        for v in (None, -5, \"abc\", float(\"nan\"), True):\n            self.assertEqual(fmt_duration(v), \"\\u2014\", v)\n    def test_two_units_only(self):\n        self.assertEqual(fmt_duration(90061 + 61), \"1 g 1 h\")\n        self.assertEqual(fmt_duration(3661), \"1 h 1 min\")\n",
+   "forbidden": [
+    "I/O su file",
+    "rete",
+    "subprocess",
+    "import fuori elenco",
+    "modifica di file fuori da files_allowed",
+    "esecuzione fuori dal confinamento AppContainer"
+   ],
+   "budget": {
+    "implementation_attempts": 4,
+    "review_rounds": 2,
+    "test_timeout_s": 40,
+    "inference_timeout_s": 300,
+    "wall_budget_s": 1500
+   },
+   "escalation": "Dopo i tentativi: fallback locale gemma3:4b per Agent A; poi quarantena e proposta di escalation premium motivata (mai automatica).",
+   "rollback": "Integrazione = un solo commit sul branch candidato; rollback = git revert <commit>. Nessun altro file toccato."
+  }
+ ],
+ "spec_revision": 2,
+ "spec_revision_note": "Rev.2: aggiunti passi algoritmici precisi dopo la quarantena della prima esecuzione (Local First: specifiche precise per modelli piccoli)."
+}

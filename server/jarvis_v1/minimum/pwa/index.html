@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Jarvis">
+<meta name="theme-color" content="#0e1116">
+<link rel="apple-touch-icon" href="/icon-180.png">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="stylesheet" href="/app.css">
+<title>Jarvis</title>
+</head>
+<body>
+<header id="top"><span class="logo">Jarvis</span><span id="conn" class="pill">…</span></header>
+
+<section id="login" hidden>
+  <h1>Jarvis NEXUS</h1>
+  <p class="muted">Accesso privato del proprietario, solo sulla rete di casa.</p>
+  <form id="loginForm"><input id="pw" type="password" autocomplete="current-password" placeholder="Password" required>
+  <button type="submit">Entra</button></form>
+  <p id="loginMsg" class="err"></p>
+</section>
+
+<main id="app" hidden>
+  <section id="tab-chat" class="tab">
+    <div id="chatLog"></div>
+    <form id="chatForm"><textarea id="chatText" rows="2" placeholder="Scrivi a Jarvis…" maxlength="2000"></textarea><button type="submit">Invia</button></form>
+  </section>
+  <section id="tab-stato" class="tab" hidden><div id="stato"></div></section>
+  <section id="tab-missioni" class="tab" hidden>
+    <div class="row"><button id="btnLoop">Avvia ciclo (1 missione)</button><button id="btnStop" class="danger">STOP</button><button id="btnResume" class="ghost">Riprendi</button></div>
+    <form id="goalForm"><textarea id="goalText" rows="2" placeholder="Proponi un obiettivo (resta una proposta finché non approvi)" maxlength="2000"></textarea><button type="submit">Proponi</button></form>
+    <div id="missioni"></div>
+  </section>
+  <section id="tab-agenti" class="tab" hidden><div id="agenti"></div></section>
+  <section id="tab-registro" class="tab" hidden>
+    <form id="regForm"><input id="regQ" placeholder="Filtra (es. AWC, LOCAL_FIRST)"><button type="submit">Cerca</button></form>
+    <div id="registro"></div>
+  </section>
+  <section id="tab-info" class="tab" hidden><div id="info"></div><div class="row"><button id="btnRevoke" class="ghost">Revoca tutte le sessioni</button><button id="btnLogout" class="ghost">Esci</button></div></section>
+</main>
+
+<nav id="nav" hidden>
+  <button data-tab="chat" class="on">Chat</button><button data-tab="stato">Stato</button><button data-tab="missioni">Missioni</button>
+  <button data-tab="agenti">Agenti</button><button data-tab="registro">Registro</button><button data-tab="info">Info</button>
+</nav>
+<script src="/app.js"></script>
+</body>
+</html>

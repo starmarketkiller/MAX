@@ -1,0 +1,77 @@
+{
+ "mission_id": "MA-002",
+ "title": "Lettura strutturata dei delta del registro master",
+ "goal": "Estrarre titolo, data, maturita' certificata e sintesi da un delta del registro master per la consultazione da iPhone.",
+ "tags": [
+  "parsing",
+  "register",
+  "regex",
+  "mobile"
+ ],
+ "used_by": "mobile_server: vista registro",
+ "microtasks": [
+  {
+   "microtask_id": "MA-002-T1",
+   "objective": "Estrarre titolo, data, maturita' certificata e sintesi da un delta del registro master per la consultazione da iPhone.",
+   "module": "register_delta",
+   "function": "parse_register_delta",
+   "baseline": "integration/minimum-autonomy-01 HEAD at assignment",
+   "files_allowed": [
+    "server/jarvis_v1/minimum/generated/register_delta.py",
+    "server/jarvis_v1/minimum/generated/tests/test_register_delta.py"
+   ],
+   "inputs_outputs": "parse_register_delta(text: str) -> dict con chiavi title, date, certified, summary",
+   "contract": {
+    "signature": "parse_register_delta(text: str) -> dict con chiavi title, date, certified, summary",
+    "rules": [
+     "Rimuovi un eventuale BOM iniziale U+FEFF",
+     "title: la prima riga non vuota che inizia con '# ', senza '# ' e senza spazi ai lati; None se assente",
+     "date: la prima data nel formato YYYY-MM-DD trovata nel title; altrimenti la prima nel resto del testo; altrimenti None",
+     "certified: intero N dalla prima occorrenza del pattern 'Certified' (case-insensitive) seguito entro 40 caratteri da 'N/100'; altrimenti None",
+     "summary: il testo dopo la riga del titolo (o tutto il testo se il titolo manca), con ogni sequenza di spazi bianchi ridotta a un solo spazio, strip, troncato a 240 caratteri",
+     "Input non stringa -> TypeError"
+    ],
+    "examples": {
+     "# DIRECT AWC15 05 - 2026-12-19 - cycle 09\nCertified 34/100; OC03 0/8": {
+      "title": "DIRECT AWC15 05 - 2026-12-19 - cycle 09",
+      "date": "2026-12-19",
+      "certified": 34,
+      "summary": "Certified 34/100; OC03 0/8"
+     }
+    },
+    "algorithm": [
+     "Se text non e' str: raise TypeError",
+     "text = text.lstrip('\\ufeff'); lines = text.splitlines()",
+     "title = None; rest = text. Scorri lines con indice i: alla PRIMA riga con line.strip() non vuota: se line.startswith('# ') allora title = line[2:].strip() e rest = '\\n'.join(lines[i+1:]); poi break (anche se non era un titolo)",
+     "Pattern data: re.compile(r'\\d{4}-\\d{2}-\\d{2}'). date = primo match in title (se title); altrimenti primo match in rest; altrimenti None. Usa .group(0)",
+     "certified: m = re.search(r'certified.{0,40}?(\\d+)/100', text, re.IGNORECASE | re.DOTALL); certified = int(m.group(1)) se m altrimenti None",
+     "summary = ' '.join(rest.split())[:240]",
+     "return {'title': title, 'date': date, 'certified': certified, 'summary': summary}"
+    ]
+   },
+   "allowed_imports": [
+    "re"
+   ],
+   "acceptance_tests": "import unittest\nfrom register_delta import parse_register_delta as p\nclass T(unittest.TestCase):\n    def test_basic(self):\n        r = p(\"\\ufeff# DIRECT AWC15 05 - 2026-12-19 - cycle 09\\nContinuation of 04. Certified 34/100; OC03 0/8.\")\n        self.assertEqual(r[\"title\"], \"DIRECT AWC15 05 - 2026-12-19 - cycle 09\")\n        self.assertEqual(r[\"date\"], \"2026-12-19\")\n        self.assertEqual(r[\"certified\"], 34)\n        self.assertEqual(r[\"summary\"], \"Continuation of 04. Certified 34/100; OC03 0/8.\")\n    def test_maturity_phrase(self):\n        r = p(\"# LOCAL FIRST 01\\nPolicy. Certified maturity unchanged 34/100; Chart 9/15. Date 2026-12-20\")\n        self.assertEqual(r[\"certified\"], 34)\n        self.assertEqual(r[\"date\"], \"2026-12-20\")\n    def test_missing(self):\n        r = p(\"no title here\\n\\n   just   text\")\n        self.assertIsNone(r[\"title\"]); self.assertIsNone(r[\"date\"]); self.assertIsNone(r[\"certified\"])\n        self.assertEqual(r[\"summary\"], \"no title here just text\")\n    def test_truncate(self):\n        r = p(\"# T\\n\" + \"x \" * 400)\n        self.assertEqual(len(r[\"summary\"]), 240)\n    def test_type(self):\n        with self.assertRaises(TypeError):\n            p(None)\n",
+   "forbidden": [
+    "I/O su file",
+    "rete",
+    "subprocess",
+    "import fuori elenco",
+    "modifica di file fuori da files_allowed",
+    "esecuzione fuori dal confinamento AppContainer"
+   ],
+   "budget": {
+    "implementation_attempts": 4,
+    "review_rounds": 2,
+    "test_timeout_s": 40,
+    "inference_timeout_s": 300,
+    "wall_budget_s": 1500
+   },
+   "escalation": "Dopo i tentativi: fallback locale gemma3:4b per Agent A; poi quarantena e proposta di escalation premium motivata (mai automatica).",
+   "rollback": "Integrazione = un solo commit sul branch candidato; rollback = git revert <commit>. Nessun altro file toccato."
+  }
+ ],
+ "spec_revision": 2,
+ "spec_revision_note": "Rev.2: aggiunti passi algoritmici precisi dopo la quarantena della prima esecuzione (Local First: specifiche precise per modelli piccoli)."
+}

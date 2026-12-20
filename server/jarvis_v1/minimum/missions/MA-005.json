@@ -1,0 +1,72 @@
+{
+ "mission_id": "MA-005",
+ "title": "Avanzamento delle missioni",
+ "goal": "Calcolare l'avanzamento di una missione dai suoi passi per la vista missioni di Jarvis Mobile.",
+ "tags": [
+  "progress",
+  "missions",
+  "mobile"
+ ],
+ "used_by": "mobile_server: vista missioni",
+ "microtasks": [
+  {
+   "microtask_id": "MA-005-T1",
+   "objective": "Calcolare l'avanzamento di una missione dai suoi passi per la vista missioni di Jarvis Mobile.",
+   "module": "mission_progress",
+   "function": "mission_progress",
+   "baseline": "integration/minimum-autonomy-01 HEAD at assignment",
+   "files_allowed": [
+    "server/jarvis_v1/minimum/generated/mission_progress.py",
+    "server/jarvis_v1/minimum/generated/tests/test_mission_progress.py"
+   ],
+   "inputs_outputs": "mission_progress(steps: list) -> dict con chiavi total, done, failed, percent",
+   "contract": {
+    "signature": "mission_progress(steps: list) -> dict con chiavi total, done, failed, percent",
+    "rules": [
+     "steps e' una lista di dict con chiave 'status' (stringa); altri tipi di steps -> TypeError",
+     "Elementi che non sono dict o senza 'status' contano nel total ma non in done/failed",
+     "done = numero di status uguali a 'DONE' (confronto esatto, maiuscolo)",
+     "failed = numero di status uguali a 'FAILED'",
+     "percent = intero round(100*done/total), 0 se total e' 0"
+    ],
+    "examples": {
+     "[{'status':'DONE'},{'status':'RUNNING'}]": {
+      "total": 2,
+      "done": 1,
+      "failed": 0,
+      "percent": 50
+     }
+    },
+    "algorithm": [
+     "Se steps non e' una list: raise TypeError",
+     "total = len(steps)",
+     "done = numero di elementi s con isinstance(s, dict) e s.get('status') == 'DONE'",
+     "failed = numero di elementi s con isinstance(s, dict) e s.get('status') == 'FAILED'",
+     "percent = int(round(100 * done / total)) se total > 0 altrimenti 0",
+     "return {'total': total, 'done': done, 'failed': failed, 'percent': percent}"
+    ]
+   },
+   "allowed_imports": [],
+   "acceptance_tests": "import unittest\nfrom mission_progress import mission_progress as m\nclass T(unittest.TestCase):\n    def test_basic(self):\n        self.assertEqual(m([{\"status\": \"DONE\"}, {\"status\": \"RUNNING\"}]), {\"total\": 2, \"done\": 1, \"failed\": 0, \"percent\": 50})\n        self.assertEqual(m([]), {\"total\": 0, \"done\": 0, \"failed\": 0, \"percent\": 0})\n        self.assertEqual(m([{\"status\": \"DONE\"}] * 2 + [{\"status\": \"FAILED\"}]), {\"total\": 3, \"done\": 2, \"failed\": 1, \"percent\": 67})\n    def test_odd_items(self):\n        self.assertEqual(m([{\"status\": \"done\"}, 5, {}, {\"status\": \"DONE\"}]), {\"total\": 4, \"done\": 1, \"failed\": 0, \"percent\": 25})\n    def test_type(self):\n        with self.assertRaises(TypeError):\n            m(None)\n        with self.assertRaises(TypeError):\n            m(\"DONE\")\n",
+   "forbidden": [
+    "I/O su file",
+    "rete",
+    "subprocess",
+    "import fuori elenco",
+    "modifica di file fuori da files_allowed",
+    "esecuzione fuori dal confinamento AppContainer"
+   ],
+   "budget": {
+    "implementation_attempts": 4,
+    "review_rounds": 2,
+    "test_timeout_s": 40,
+    "inference_timeout_s": 300,
+    "wall_budget_s": 1500
+   },
+   "escalation": "Dopo i tentativi: fallback locale gemma3:4b per Agent A; poi quarantena e proposta di escalation premium motivata (mai automatica).",
+   "rollback": "Integrazione = un solo commit sul branch candidato; rollback = git revert <commit>. Nessun altro file toccato."
+  }
+ ],
+ "spec_revision": 2,
+ "spec_revision_note": "Rev.2: aggiunti passi algoritmici precisi dopo la quarantena della prima esecuzione (Local First: specifiche precise per modelli piccoli)."
+}
