@@ -1,0 +1,108 @@
+{
+ "mission_id": "MA-001",
+ "module": "fmt_duration",
+ "function": "fmt_duration",
+ "cases": [
+  {
+   "args": [
+    0.4
+   ],
+   "expect": "0 s"
+  },
+  {
+   "args": [
+    0.6
+   ],
+   "expect": "1 s"
+  },
+  {
+   "args": [
+    59.5
+   ],
+   "expect": "1 min"
+  },
+  {
+   "args": [
+    60
+   ],
+   "expect": "1 min"
+  },
+  {
+   "args": [
+    3599
+   ],
+   "expect": "59 min 59 s"
+  },
+  {
+   "args": [
+    3659
+   ],
+   "expect": "1 h"
+  },
+  {
+   "args": [
+    86399
+   ],
+   "expect": "23 h 59 min"
+  },
+  {
+   "args": [
+    259207
+   ],
+   "expect": "3 g"
+  },
+  {
+   "args": [
+    86401
+   ],
+   "expect": "1 g"
+  },
+  {
+   "args": [
+    2.5
+   ],
+   "expect": "2 s"
+  },
+  {
+   "args": [
+    {
+     "$float": "nan"
+    }
+   ],
+   "expect": "—"
+  },
+  {
+   "args": [
+    false
+   ],
+   "expect": "—"
+  },
+  {
+   "args": [
+    -0.1
+   ],
+   "expect": "—"
+  },
+  {
+   "args": [
+    [
+     1
+    ]
+   ],
+   "expect": "—"
+  },
+  {
+   "args": [
+    "10"
+   ],
+   "expect": "—"
+  },
+  {
+   "args": [
+    10000000.0
+   ],
+   "expect": "115 g 17 h"
+  }
+ ],
+ "note": "Hidden oracle. Inputs differ from the acceptance tests. Expected values from a reference that passes the acceptance tests."
+}

@@ -1,0 +1,43 @@
+{
+ "mission_id": "LDC-008",
+ "module": "binding_equal",
+ "function": "binding_equal",
+ "cases": [
+  {
+   "args": [
+    "0000000000000000000000000000000000000000000000000000000000000000",
+    "0000000000000000000000000000000000000000000000000000000000000000"
+   ],
+   "expect": true
+  },
+  {
+   "args": [
+    "0000000000000000000000000000000000000000000000000000000000000000",
+    "0000000000000000000000000000000000000000000000000000000000000001"
+   ],
+   "expect": false
+  },
+  {
+   "args": [
+    "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+   ],
+   "expect": false
+  },
+  {
+   "args": [
+    "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+    "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff "
+   ],
+   "expect": false
+  },
+  {
+   "args": [
+    "1111111111111111111111111111111111111111111111111111111111111111",
+    "111111111111111111111111111111111111111111111111111111111111111"
+   ],
+   "expect": false
+  }
+ ],
+ "note": "Hidden oracle. Inputs differ from the acceptance tests. Expected values from a reference that passes the acceptance tests."
+}

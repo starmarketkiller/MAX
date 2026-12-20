@@ -1,0 +1,48 @@
+{
+  "mission_id": "LDC-005",
+  "title": "replay_equal",
+  "goal": "Isolated training slice",
+  "tags": [
+    "trading",
+    "validation"
+  ],
+  "used_by": "training only",
+  "spec_revision": 1,
+  "microtasks": [
+    {
+      "microtask_id": "LDC-005-T1",
+      "objective": "Nonempty list of normalized snapshots; all complete objects equal first. Empty list false.",
+      "module": "replay_equal",
+      "function": "replay_equal",
+      "baseline": "Causal04 schema and handoff",
+      "files_allowed": [
+        "server/jarvis_v1/minimum/generated/replay_equal.py"
+      ],
+      "inputs_outputs": "replay_equal(snapshots) -> bool",
+      "contract": {
+        "signature": "replay_equal(snapshots) -> bool",
+        "rules": [
+          "Nonempty list of normalized snapshots; all complete objects equal first. Empty list false.",
+          "No mutation"
+        ]
+      },
+      "allowed_imports": [],
+      "acceptance_tests": "import unittest\nfrom replay_equal import replay_equal as f\nclass T(unittest.TestCase):\n def test_cases(self):\n  self.assertIs(f([]),False); self.assertIs(f([{'a':1}]),True); self.assertIs(f([{'a':1},{'a':1}]),True); self.assertIs(f([{'a':1},{'a':2}]),False)\n",
+      "forbidden": [
+        "I/O",
+        "network",
+        "test modification",
+        "execution outside approved confinement"
+      ],
+      "budget": {
+        "implementation_attempts": 2,
+        "review_rounds": 1,
+        "test_timeout_s": 40,
+        "inference_timeout_s": 300,
+        "wall_budget_s": 1200
+      },
+      "escalation": "Quarantine; no automatic premium",
+      "rollback": "No integration authorized"
+    }
+  ]
+}

@@ -1,0 +1,55 @@
+{
+ "mission_id": "LDC-006",
+ "module": "schema_identity",
+ "function": "schema_identity",
+ "cases": [
+  {
+   "args": [
+    {
+     "schema": "nexus.structure.map.v2",
+     "x": 1
+    }
+   ],
+   "expect": true
+  },
+  {
+   "args": [
+    {
+     "schema": "NEXUS.STRUCTURE.MAP.V2"
+    }
+   ],
+   "expect": false
+  },
+  {
+   "args": [
+    {
+     "schema": "nexus.structure.map.v2 "
+    }
+   ],
+   "expect": false
+  },
+  {
+   "args": [
+    [
+     "nexus.structure.map.v2"
+    ]
+   ],
+   "expect": false
+  },
+  {
+   "args": [
+    "nexus.structure.map.v2"
+   ],
+   "expect": false
+  },
+  {
+   "args": [
+    {
+     "Schema": "nexus.structure.map.v2"
+    }
+   ],
+   "expect": false
+  }
+ ],
+ "note": "Hidden oracle. Inputs differ from the acceptance tests. Expected values from a reference that passes the acceptance tests."
+}

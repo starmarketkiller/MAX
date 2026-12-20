@@ -1,0 +1,48 @@
+{
+  "mission_id": "LDC-007",
+  "title": "intersection_refs",
+  "goal": "Isolated training slice",
+  "tags": [
+    "trading",
+    "validation"
+  ],
+  "used_by": "training only",
+  "spec_revision": 1,
+  "microtasks": [
+    {
+      "microtask_id": "LDC-007-T1",
+      "objective": "Require x['diag'] in diagonal_ids; optional diag2 in diagonal_ids; optional level in level_ids. Schema validated inputs.",
+      "module": "intersection_refs",
+      "function": "intersection_refs",
+      "baseline": "Causal04 schema and handoff",
+      "files_allowed": [
+        "server/jarvis_v1/minimum/generated/intersection_refs.py"
+      ],
+      "inputs_outputs": "intersection_refs(x, diagonal_ids, level_ids) -> bool",
+      "contract": {
+        "signature": "intersection_refs(x, diagonal_ids, level_ids) -> bool",
+        "rules": [
+          "Require x['diag'] in diagonal_ids; optional diag2 in diagonal_ids; optional level in level_ids. Schema validated inputs.",
+          "No mutation"
+        ]
+      },
+      "allowed_imports": [],
+      "acceptance_tests": "import unittest\nfrom intersection_refs import intersection_refs as f\nclass T(unittest.TestCase):\n def test_cases(self):\n  self.assertIs(f({'diag':'a'},['a'],[]),True); self.assertIs(f({'diag':'b'},['a'],[]),False); self.assertIs(f({'diag':'a','diag2':'b'},['a'],[]),False); self.assertIs(f({'diag':'a','level':'l'},['a'],['l']),True); self.assertIs(f({'diag':'a','level':'l'},['a'],[]),False)\n",
+      "forbidden": [
+        "I/O",
+        "network",
+        "test modification",
+        "execution outside approved confinement"
+      ],
+      "budget": {
+        "implementation_attempts": 2,
+        "review_rounds": 1,
+        "test_timeout_s": 40,
+        "inference_timeout_s": 300,
+        "wall_budget_s": 1200
+      },
+      "escalation": "Quarantine; no automatic premium",
+      "rollback": "No integration authorized"
+    }
+  ]
+}

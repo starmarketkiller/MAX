@@ -39,56 +39,79 @@ _loop_proc = {"p": None}
 _chat_lock = threading.Lock()
 
 
-# ------------------------------------------------------------------ capabilities produced by the local workforce
-def _gen(name, func):
-    try:
-        mod = __import__("jarvis_v1.minimum.generated." + name, fromlist=[func])
-        return getattr(mod, func), True
-    except Exception:  # noqa: BLE001 - missing generated module = capability not yet produced
-        return None, False
+# ------------------------------------------------------------------ runtime isolation (MINIMUM-AUTONOMY-02, P0)
+# The operational server NEVER imports workforce-generated code (jarvis_v1.minimum.generated = CANDIDATE). It uses its own
+# reviewed helpers below. Candidate functions become usable only through a future explicit, owner/VEGETA-approved
+# promotion into a separate qualified package; there is no automatic promotion. Tests assert this by AST and at runtime.
+import math as _math
+import re as _re
+import unicodedata as _ud
 
 
-def generated_capabilities():
-    out = {}
-    for mod, fn in (("fmt_duration", "fmt_duration"), ("register_delta", "parse_register_delta"), ("chat_text", "clean_chat_text"),
-                    ("human_bytes", "human_bytes"), ("mission_progress", "mission_progress")):
-        out[fn] = _gen(mod, fn)[1]
+def candidate_functions():
+    """Read-only listing of candidate files (name + sha256 prefix). Nothing is imported or executed."""
+    import hashlib
+    gen = common.PACKAGE_DIR / "generated"
+    out = []
+    for p in sorted(gen.glob("*.py")) if gen.is_dir() else []:
+        if p.name != "__init__.py":
+            out.append({"module": p.stem, "sha256": hashlib.sha256(p.read_bytes()).hexdigest()[:16], "status": "CANDIDATE_NOT_LOADED"})
     return out
 
 
-def fmt_duration(s):
-    f, ok = _gen("fmt_duration", "fmt_duration")
-    return f(s) if ok else ("%ds" % int(s) if isinstance(s, (int, float)) else "—")
+def fmt_duration(seconds):
+    if isinstance(seconds, bool) or not isinstance(seconds, (int, float)) or (isinstance(seconds, float) and _math.isnan(seconds)) or seconds < 0:
+        return "\u2014"
+    s = int(round(seconds))
+    parts = [(s // 86400, "g"), ((s % 86400) // 3600, "h"), ((s % 3600) // 60, "min"), (s % 60, "s")]
+    for i, (v, u) in enumerate(parts):
+        if v:
+            return "%d %s" % (v, u) + (" %d %s" % parts[i + 1] if i + 1 < 4 and parts[i + 1][0] else "")
+    return "0 s"
 
 
 def human_bytes(n):
-    f, ok = _gen("human_bytes", "human_bytes")
-    return f(n) if ok else "%d B" % n
+    if isinstance(n, bool) or not isinstance(n, (int, float)) or n < 0:
+        return "\u2014"
+    if n < 1024:
+        return "%d B" % n
+    v = float(n)
+    for u in ("KB", "MB", "GB", "TB"):
+        v /= 1024
+        if v < 1024 or u == "TB":
+            break
+    t = "%.1f" % v
+    return (t[:-2] if t.endswith(".0") else t).replace(".", ",") + " " + u
 
 
-def clean_text(t):
-    f, ok = _gen("chat_text", "clean_chat_text")
-    if ok:
-        return f(t, max_len=2000)
+def clean_text(t, max_len=2000):
     if not isinstance(t, str):
         raise TypeError
-    return "".join(ch for ch in t if ch in "\n\t" or ord(ch) >= 32).strip()[:2000]
+    t = t.replace("\r\n", "\n").replace("\r", "\n")
+    t = "".join(ch for ch in t if ch in "\n\t" or _ud.category(ch) != "Cc")
+    return _re.sub(r"\n{3,}", "\n\n", t).strip()[:max_len]
 
 
 def progress(steps):
-    f, ok = _gen("mission_progress", "mission_progress")
-    if ok:
-        return f(steps)
-    done = sum(1 for s in steps if isinstance(s, dict) and s.get("status") == "DONE")
-    return {"total": len(steps), "done": done, "failed": 0, "percent": int(round(100 * done / len(steps))) if steps else 0}
+    total = len(steps)
+    done = sum(1 for x in steps if isinstance(x, dict) and x.get("status") == "DONE")
+    failed = sum(1 for x in steps if isinstance(x, dict) and x.get("status") == "FAILED")
+    return {"total": total, "done": done, "failed": failed, "percent": int(round(100 * done / total)) if total else 0}
 
 
 def parse_delta(text):
-    f, ok = _gen("register_delta", "parse_register_delta")
-    if ok:
-        return f(text)
-    first = (text or "").lstrip("\ufeff").splitlines()[:1]
-    return {"title": first[0].lstrip("# ").strip() if first else None, "date": None, "certified": None, "summary": " ".join((text or "").split())[:240]}
+    text = (text or "").lstrip("\ufeff")
+    lines = text.splitlines()
+    title, rest = None, text
+    for i, line in enumerate(lines):
+        if line.strip():
+            if line.startswith("# "):
+                title, rest = line[2:].strip(), "\n".join(lines[i + 1:])
+            break
+    pat = _re.compile(r"\d{4}-\d{2}-\d{2}")
+    d = (pat.search(title) if title else None) or pat.search(rest)
+    c = _re.search(r"certified.{0,40}?(\d+)/100", text, _re.I | _re.S)
+    return {"title": title, "date": d.group(0) if d else None, "certified": int(c.group(1)) if c else None, "summary": " ".join(rest.split())[:240]}
 
 
 CAPABILITIES = [
@@ -101,6 +124,7 @@ CAPABILITIES = [
     ("approvazioni", True, "Approva o rifiuta le proposte in attesa."),
     ("ciclo", True, "Avvio del ciclo locale su missioni approvate e STOP alla fine del passo corrente."),
     ("obiettivi_liberi_eseguibili", False, "Un obiettivo scritto a mano produce solo un piano proposto: senza test di accettazione approvati non viene eseguito codice."),
+    ("codice_agenti_nel_server", False, "Il codice scritto dagli agenti resta candidato: il server non lo importa ne' lo esegue."),
     ("voce", False, "Input e risposta vocale non disponibili in questa versione."),
     ("notifiche_push", False, "Notifiche push non disponibili."),
     ("accesso_fuori_casa", False, "Solo rete Wi-Fi di casa: nessuna rete privata remota configurata (Tailscale non installato)."),
@@ -119,7 +143,8 @@ def view_status():
             p_h[k + "_h"] = human_bytes(p[k])
     if "uptime_s" in p:
         p_h["uptime_h"] = fmt_duration(p["uptime_s"])
-    return {"pc": p_h, "services": s, "server": {"version": VERSION, "generated": generated_capabilities()}}
+    return {"pc": p_h, "services": s, "server": {"version": VERSION, "candidate_functions": candidate_functions(),
+                                                  "generated_code_loaded": False}}
 
 
 def view_agents():
@@ -358,12 +383,12 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):  # noqa: N802
         u = urlparse(self.path)
         addr = self.client_address[0]
-        if self.headers.get("X-Jarvis-Request") != "1" or not self._same_origin():
-            return self._json(403, {"error": "CSRF_REFUSED"})
         try:
-            body = self._body()
+            body = self._body()                       # always drain the (bounded) body first: a refused request still ends cleanly
         except (ValueError, UnicodeDecodeError):
             return self._json(400, {"error": "BAD_BODY"})
+        if self.headers.get("X-Jarvis-Request") != "1" or not self._same_origin():
+            return self._json(403, {"error": "CSRF_REFUSED"})
         if u.path == "/api/login":
             if auth.rate_limited(addr):
                 return self._json(429, {"error": "TOO_MANY_ATTEMPTS", "retry_after_s": auth.WINDOW_S})

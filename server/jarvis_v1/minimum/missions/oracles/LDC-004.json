@@ -1,0 +1,68 @@
+{
+ "mission_id": "LDC-004",
+ "module": "safe_cutoff",
+ "function": "safe_cutoff",
+ "cases": [
+  {
+   "args": [
+    -9007199254740992
+   ],
+   "expect": false
+  },
+  {
+   "args": [
+    1
+   ],
+   "expect": true
+  },
+  {
+   "args": [
+    -1
+   ],
+   "expect": true
+  },
+  {
+   "args": [
+    false
+   ],
+   "expect": false
+  },
+  {
+   "args": [
+    1152921504606846976
+   ],
+   "expect": false
+  },
+  {
+   "args": [
+    {
+     "$float": "inf"
+    }
+   ],
+   "expect": false
+  },
+  {
+   "args": [
+    3.0
+   ],
+   "expect": false
+  },
+  {
+   "args": [
+    [
+     1
+    ]
+   ],
+   "expect": false
+  },
+  {
+   "args": [
+    {
+     "x": 1
+    }
+   ],
+   "expect": false
+  }
+ ],
+ "note": "Hidden oracle. Inputs differ from the acceptance tests. Expected values from a reference that passes the acceptance tests."
+}

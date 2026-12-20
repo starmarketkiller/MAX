@@ -1,0 +1,48 @@
+{
+  "mission_id": "LDC-008",
+  "title": "binding_equal",
+  "goal": "Isolated training slice",
+  "tags": [
+    "trading",
+    "validation"
+  ],
+  "used_by": "training only",
+  "spec_revision": 2,
+  "microtasks": [
+    {
+      "microtask_id": "LDC-008-T1",
+      "objective": "Exact equality of prevalidated lowercase SHA256 strings; no rebinding.",
+      "module": "binding_equal",
+      "function": "binding_equal",
+      "baseline": "Causal04 schema and handoff",
+      "files_allowed": [
+        "server/jarvis_v1/minimum/generated/binding_equal.py"
+      ],
+      "inputs_outputs": "binding_equal(expected, observed) -> bool",
+      "contract": {
+        "signature": "binding_equal(expected, observed) -> bool",
+        "rules": [
+          "Exact equality of prevalidated lowercase SHA256 strings; no rebinding.",
+          "No mutation"
+        ]
+      },
+      "allowed_imports": [],
+      "acceptance_tests": "import unittest\nfrom binding_equal import binding_equal as f\nclass T(unittest.TestCase):\n def test_cases(self):\n  a='a'*64; b='b'*64; self.assertIs(f(a,a),True); self.assertIs(f(a,b),False)\n  self.assertIs(f(a, 'a'+'b'*63),False)\n",
+      "forbidden": [
+        "I/O",
+        "network",
+        "test modification",
+        "execution outside approved confinement"
+      ],
+      "budget": {
+        "implementation_attempts": 2,
+        "review_rounds": 1,
+        "test_timeout_s": 40,
+        "inference_timeout_s": 300,
+        "wall_budget_s": 1200
+      },
+      "escalation": "Quarantine; no automatic premium",
+      "rollback": "No integration authorized"
+    }
+  ]
+}

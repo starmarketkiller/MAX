@@ -7,6 +7,8 @@ authorized candidate branch or quarantine -> Knowledge/Failure Memory -> next el
 Missions live in the existing orchestrator_v1 TaskQueue. Every step is checkpointed (atomic JSON) so an interrupted
 run resumes without repeating effects. Only localhost services are contacted (Ollama); premium calls: none by design.
 """
+import hashlib
+import pathlib
 import argparse
 import glob
 import json
@@ -19,11 +21,14 @@ from pathlib import Path
 
 from orchestrator_v1.core.task_queue import TaskQueue
 
-from . import agents, common, confine, knowledge, messages
+from . import agents, common, confine, integrity, knowledge, messages, oracle, receipts
 
-LOOP_VERSION = "minimum-loop 1.0.0"
+LOOP_VERSION = "minimum-loop 2.0.0 (minimum-autonomy-02)"
 CATALOG_DIR = common.PACKAGE_DIR / "missions"
-GENERATED_DIR = common.PACKAGE_DIR / "generated"
+REPO_ROOT = pathlib.Path(os.environ.get("NEXUS_MIN_REPO") or str(common.CANDIDATE_ROOT))
+GENERATED_DIR = REPO_ROOT / "server" / "jarvis_v1" / "minimum" / "generated"
+POLICY_BUDGET = {"implementation_attempts": 6, "review_rounds": 3, "test_timeout_s": 40, "inference_timeout_s": 300, "wall_budget_s": 2700}
+_CTX = {"task_id": None, "token": None}
 CRASH_AFTER = os.environ.get("NEXUS_MIN_CRASH_AFTER", "")
 
 
@@ -52,10 +57,23 @@ def manifest_for(m, approval="AUTO", created_by="owner-directive:MINIMUM-AUTONOM
 
 
 def load_catalog():
+    """MA missions (integration into the candidate authorized) + the eight LDC missions, preserved byte-for-byte in
+    missions/ldc/ and run as TRAINING (their rollback says 'No integration authorized'). The policy budget is applied by
+    the loader and recorded, never written back into the LDC files."""
     out = {}
     for f in sorted(glob.glob(str(CATALOG_DIR / "MA-*.json"))):
         with open(f, encoding="utf-8") as fh:
             m = json.load(fh)
+        m.setdefault("integration_authorized", True)
+        out[m["mission_id"]] = m
+    for f in sorted(glob.glob(str(CATALOG_DIR / "ldc" / "LDC-*.json"))):
+        with open(f, encoding="utf-8-sig") as fh:
+            m = json.load(fh)
+        m["integration_authorized"] = False
+        m["source_sha256"] = hashlib.sha256(open(f, "rb").read()).hexdigest()
+        for mt in m["microtasks"]:
+            mt["original_budget"] = mt["budget"]
+            mt["budget"] = dict(POLICY_BUDGET)
         out[m["mission_id"]] = m
     return out
 
@@ -74,7 +92,9 @@ def seed(approved_by="owner-directive:MINIMUM-AUTONOMY-01"):
         tid = task_id_for(mid)
         if _exists(q, tid):
             continue
-        q.submit(manifest_for(m), action="minimum_loop", action_params={"mission_id": mid, "approved_by": approved_by})
+        man = manifest_for(m)
+        q.submit(man, action="minimum_loop", action_params={"mission_id": mid, "approved_by": approved_by,
+                                                            "approved_digest": integrity.approval_digest(man, m)})
         q.transition(tid, "QUEUED")
         added.append(tid)
     return added
@@ -130,6 +150,8 @@ def step(cp, name, fn):
         return cp.get(name)
     if common.stop_requested():
         raise common.Stopped(name)
+    if _CTX["task_id"] and _CTX["token"]:
+        integrity.renew(queue(), _CTX["task_id"], _CTX["token"])      # fencing: a lost claim stops the step here
     t0 = time.monotonic()
     result = fn()
     cp.mark(name, result, common.monotonic_ms(t0))
@@ -142,7 +164,7 @@ def _event(**kw):
 
 
 def _git(*args, timeout=120):
-    r = subprocess.run(["git", "-C", str(common.CANDIDATE_ROOT), "-c", "user.name=NEXUS Jarvis Loop",
+    r = subprocess.run(["git", "-C", str(REPO_ROOT), "-c", "user.name=NEXUS Jarvis Loop",
                         "-c", "user.email=jarvis-loop@nexus.local"] + list(args), capture_output=True, text=True, timeout=timeout)
     return r.returncode, (r.stdout + r.stderr).strip()
 
@@ -245,6 +267,26 @@ def run_microtask(cp, mission, mt):
                                   "refused": tr.get("refused"), "violations": tr.get("violations"), "summary": tr.get("summary"),
                                   "test_msg_id": tm["msg_id"]})
             st["last_test"] = tr
+            if tr.get("passed"):
+                vec = oracle.load(mid)
+                orc = confine.run_oracle(spec["module"], code, vec, timeout_s=budget["test_timeout_s"]) if vec else \
+                    {"executed": False, "passed": False, "refused": "NO_ORACLE"}
+                st["last_oracle"] = orc
+                om = messages.post(mid, "oracle", "jarvis", "ORACLE_RESULT",
+                                   json.dumps({k: orc.get(k) for k in ("passed", "cases", "mismatches", "refused")}), in_reply_to=[impl_msg_id],
+                                   meta={"code_sha256": common.sha256_text(code), "vectors_sha256": orc.get("vectors_sha256")})
+                st["history"][-1].update({"oracle_passed": orc.get("passed"), "oracle_mismatches": orc.get("mismatches"), "oracle_msg_id": om["msg_id"]})
+                if not orc.get("passed"):
+                    # the hidden expectations are NOT revealed to the agents: only the count of failed hidden cases
+                    tr = dict(tr, passed=False)
+                    st["last_test"] = tr
+                    previous = st["previous"] = {"code": code, "test_output": "I test di accettazione passano, ma un oracolo indipendente con casi "
+                                                 "nascosti ha trovato %s casi sbagliati: rileggi TUTTE le regole della specifica (tipi, casi limite, "
+                                                 "nessun caso speciale per i valori dei test)." % orc.get("mismatches", "?")}
+                    knowledge.add_failure(mid, "ORACLE_MISMATCH", "%s: test verdi ma oracolo indipendente fallito (%s casi)." % (spec["function"], orc.get("mismatches")), mission.get("tags", []))
+                    st["phase"] = "DIAGNOSE" if st["attempt"] < budget["implementation_attempts"] else "IMPLEMENT"
+                    cp.save()
+                    continue
             if tr.get("refused") == "CONFINEMENT_NOT_QUALIFIED":
                 final = {"outcome": "QUARANTINE", "reason": "CONFINEMENT_NOT_QUALIFIED"}
                 break
@@ -324,6 +366,31 @@ def run_microtask(cp, mission, mt):
             if review and review["verdict"] == "APPROVE":
                 final = {"outcome": "INTEGRATE", "impl_msg_id": impl_msg_id, "review_msg_id": rm["msg_id"], "author": impl["from"], "reviewer": reviewer}
                 break
+            # Reviews that contradict the specification: the code already passed the acceptance tests AND the hidden oracle.
+            # One automatic adjudication by a third identity (agent-c, different model). Its APPROVE is a review by a
+            # non-author; its REQUEST_CHANGES keeps the veto. Never more than once per mission run.
+            if review and not st.get("adjudicated") and (st.get("last_oracle") or {}).get("passed"):
+                st["adjudicated"] = True
+                aprompt = agents.adjudication_prompt(spec, impl, review, "test %s; oracolo %s/%s casi nascosti corretti" % (
+                    summary, st["last_oracle"].get("cases"), st["last_oracle"].get("cases")))
+                ares = agents.infer("agent-c", aprompt, json_mode=True, timeout=budget["inference_timeout_s"], num_predict=500)
+                if _resource_wait(st, ares, mid, cp):
+                    st["adjudicated"] = False
+                    final = st.get("resource_final")
+                    if final:
+                        break
+                    continue
+                adj = agents.parse_review(ares.get("response_text")) if ares.get("success") else None
+                am = messages.post(mid, "agent-c", "jarvis", "ADJUDICATION", json.dumps(adj or {"unparsed": (ares.get("response_text") or ares.get("error") or "")[:400]}, ensure_ascii=False),
+                                   in_reply_to=[impl_msg_id, rm["msg_id"]], meta={"model": agents.IDENTITIES["agent-c"]["model"], "prompt_sha256": ares.get("prompt_sha256"),
+                                                                                  "reviewed_content_sha256": impl["content_sha256"],
+                                                                                  "hash_cited_correctly": bool(adj) and adj["code_id"] == impl["content_sha256"][:8]})
+                st["history"].append({"adjudication_msg_id": am["msg_id"], "verdict": (adj or {}).get("verdict"), "author": impl["from"], "adjudicator": "agent-c"})
+                cp.save()
+                if adj and adj["verdict"] == "APPROVE" and impl["from"] != "agent-c":
+                    final = {"outcome": "INTEGRATE", "impl_msg_id": impl_msg_id, "review_msg_id": am["msg_id"], "author": impl["from"],
+                             "reviewer": "agent-c", "dissent_msg_id": rm["msg_id"]}
+                    break
             if st["review_round"] >= budget["review_rounds"] or st["attempt"] >= budget["implementation_attempts"]:
                 final = {"outcome": "QUARANTINE", "reason": "REVIEW_NOT_APPROVED" if review else "REVIEW_UNPARSEABLE",
                          "impl_msg_id": impl_msg_id, "review_msg_id": rm["msg_id"]}
@@ -338,7 +405,42 @@ def run_microtask(cp, mission, mt):
     return final
 
 
-def integrate(cp, mission, mt, final):
+def _spec_sha(mt):
+    return integrity.canonical_sha({k: v for k, v in mt.items() if k not in ("budget", "original_budget")})
+
+
+def expected_receipt(cp, mission, mt, final, token, code):
+    """Recompute every bound value from CURRENT state (catalog, message log, checkpoint, claim, bytes to integrate)."""
+    st = cp.data["state"]
+    impl = messages.get(final["impl_msg_id"]) or {}
+    rev = messages.get(final["review_msg_id"]) or {}
+    try:
+        verdict = json.loads(rev.get("content") or "{}").get("verdict")
+    except ValueError:
+        verdict = None
+    vec = oracle.load(mission["mission_id"])
+    return {"mission_id": mission["mission_id"], "microtask_id": mt["microtask_id"], "spec_sha256": _spec_sha(mt),
+            "tests_sha256": common.sha256_text(mt["acceptance_tests"]),
+            "oracle_sha256": receipts.digest(vec) if vec else "0" * 64, "attempt": st.get("attempt"),
+            "author": impl.get("from"), "impl_msg_id": final["impl_msg_id"], "code_sha256": common.sha256_text(code),
+            "test_result_sha256": receipts.digest((st.get("last_test") or {}).get("summary")),
+            "oracle_result_sha256": receipts.digest({k: (st.get("last_oracle") or {}).get(k) for k in ("passed", "cases", "mismatches", "code_sha256", "vectors_sha256")}),
+            "reviewer": rev.get("from"), "review_msg_id": final["review_msg_id"], "review_verdict": verdict,
+            "claim_token_sha256": receipts.digest(token.encode())}
+
+
+def issue_receipt(cp, mission, mt, final, token):
+    def do():
+        exp = expected_receipt(cp, mission, mt, final, token, cp.data["state"]["code"])
+        if exp["code_sha256"] != (messages.get(final["impl_msg_id"]) or {}).get("content_sha256"):
+            raise receipts.ReceiptRejected("CODE_NOT_THE_REVIEWED_MESSAGE")
+        if not (cp.data["state"].get("last_oracle") or {}).get("passed"):
+            raise receipts.ReceiptRejected("ORACLE_NOT_PASSED")
+        return receipts.issue(**exp)
+    return step(cp, "11b_receipt", do)
+
+
+def integrate(cp, mission, mt, final, token):
     mid = mission["mission_id"]
     code = cp.data["state"]["code"]
     target = GENERATED_DIR / (mt["module"] + ".py")
@@ -346,42 +448,55 @@ def integrate(cp, mission, mt, final):
     marker = "[%s]" % mt["microtask_id"]
 
     def do():
-        rc, log = _git("log", "--oneline", "-50", "--grep", marker, "--fixed-strings")
-        if rc == 0 and log.strip():
-            return {"commit": log.split()[0], "idempotent_skip": True}
-        recheck = confine.run_tests(mt["module"], code, mt["acceptance_tests"])
-        if not recheck.get("passed"):
-            return {"refused": "RECHECK_FAILED", "summary": recheck.get("summary")}
-        (GENERATED_DIR / "tests").mkdir(parents=True, exist_ok=True)
-        for p, header in ((GENERATED_DIR / "__init__.py", '"""Code produced by the local workforce (MINIMUM-AUTONOMY-01). Each file: one mission commit."""\n'),
-                          (GENERATED_DIR / "tests" / "__init__.py", "")):
-            if not p.exists():
-                p.write_text(header, encoding="utf-8")
-        head = ('"""%s — written by %s (code sha %s), reviewed by %s, tests passed in AppContainer.\n'
-                'Mission %s, impl %s, review %s. Do not edit by hand: re-run the mission."""\n') % (
-            mission["title"], final.get("author", "agent-a"), common.sha256_text(code)[:12], final.get("reviewer", "agent-b"), mid, final["impl_msg_id"], final["review_msg_id"])
-        target.write_text(head + code, encoding="utf-8")
-        tests = mt["acceptance_tests"].replace("from %s import" % mt["module"], "from jarvis_v1.minimum.generated.%s import" % mt["module"]).replace(
-            "\nfrom %s import" % mt["module"], "\nfrom jarvis_v1.minimum.generated.%s import" % mt["module"])
-        ttarget.write_text(tests, encoding="utf-8")
-        rels = [str(p.relative_to(common.CANDIDATE_ROOT)).replace("\\", "/") for p in
-                (target, ttarget, GENERATED_DIR / "__init__.py", GENERATED_DIR / "tests" / "__init__.py")]
-        rc, log = _git("add", "--", *rels)
-        if rc != 0:
-            return {"refused": "GIT_ADD", "log": log[-400:]}
-        msg = "%s %s %s\n\nLocal workforce mission. Author %s, reviewer %s, verifier AppContainer tests.\nimpl=%s review=%s premium_calls=0" % (
-            mid, mission["title"], marker, final.get("author", "agent-a"), final.get("reviewer", "agent-b"), final["impl_msg_id"], final["review_msg_id"])
-        rc, log = _git("commit", "-m", msg, timeout=300)
-        if rc != 0:
-            _git("reset", "-q", "HEAD", "--", *rels)
-            for p in (target, ttarget):
-                p.unlink(missing_ok=True)
-            return {"refused": "GIT_COMMIT", "log": log[-600:]}
-        rc, sha = _git("rev-parse", "HEAD")
-        if os.environ.get("NEXUS_MIN_CRASH_IN_INTEGRATE") == "after_commit":
-            _event(event="SIMULATED_CRASH", after="git commit, before checkpoint", task=mid)
-            os._exit(18)
-        return {"commit": sha.strip(), "files": rels}
+        receipt = cp.get("11b_receipt")
+        with integrity.integration_lock(REPO_ROOT):                       # one integrator at a time, across processes
+            queue().assert_claim(cp.data["task_id"], token)                # fencing: our claim must still be the record's claim
+            try:
+                receipts.verify(receipt, expected=expected_receipt(cp, mission, mt, final, token, code))
+            except receipts.ReceiptRejected as e:
+                return {"refused": "RECEIPT_" + e.reason}
+            rc, log = _git("log", "--oneline", "-200", "--grep", marker, "--fixed-strings")
+            if rc == 0 and log.strip():
+                return {"commit": log.split()[0], "idempotent_skip": True}
+            if not mission.get("integration_authorized"):
+                vdir = common.state_dir() / "verified" / mid
+                vdir.mkdir(parents=True, exist_ok=True)
+                (vdir / (mt["module"] + ".py")).write_text(code, encoding="utf-8")
+                common.atomic_write_json(vdir / "receipt.json", receipt)
+                return {"training_verified": str(vdir), "commit": None}
+            recheck = confine.run_tests(mt["module"], code, mt["acceptance_tests"])
+            if not recheck.get("passed"):
+                return {"refused": "RECHECK_FAILED", "summary": recheck.get("summary")}
+            (GENERATED_DIR / "tests").mkdir(parents=True, exist_ok=True)
+            for p, header in ((GENERATED_DIR / "__init__.py", '"""CANDIDATE code produced by the local workforce. Never imported by operational services."""\n'),
+                              (GENERATED_DIR / "tests" / "__init__.py", "")):
+                if not p.exists():
+                    p.write_text(header, encoding="utf-8")
+            head = ('"""%s — written by %s (code sha %s), reviewed by %s; acceptance tests + independent oracle passed in AppContainer.\n'
+                    'Mission %s, attempt %s, impl %s, review %s, receipt mac %s. CANDIDATE: not loaded by services until qualified."""\n') % (
+                mission["title"], receipt["author"], receipt["code_sha256"][:12], receipt["reviewer"], mid, receipt["attempt"],
+                receipt["impl_msg_id"], receipt["review_msg_id"], receipt["mac"][:16])
+            target.write_text(head + code, encoding="utf-8")
+            tests = mt["acceptance_tests"].replace("from %s import" % mt["module"], "from jarvis_v1.minimum.generated.%s import" % mt["module"])
+            ttarget.write_text(tests, encoding="utf-8")
+            rels = [str(p.relative_to(REPO_ROOT)).replace("\\", "/") for p in
+                    (target, ttarget, GENERATED_DIR / "__init__.py", GENERATED_DIR / "tests" / "__init__.py")]
+            rc, log = _git("add", "--", *rels)
+            if rc != 0:
+                return {"refused": "GIT_ADD", "log": log[-400:]}
+            msg = "%s %s %s\n\nLocal workforce mission. Author %s, reviewer %s, attempt %s. Verifier: AppContainer tests + independent oracle.\nimpl=%s review=%s receipt_mac=%s premium_calls=0" % (
+                mid, mission["title"], marker, receipt["author"], receipt["reviewer"], receipt["attempt"], receipt["impl_msg_id"], receipt["review_msg_id"], receipt["mac"])
+            rc, log = _git("commit", "-m", msg, timeout=300)
+            if rc != 0:
+                _git("reset", "-q", "HEAD", "--", *rels)
+                for p in (target, ttarget):
+                    p.unlink(missing_ok=True)
+                return {"refused": "GIT_COMMIT", "log": log[-600:]}
+            rc, sha = _git("rev-parse", "HEAD")
+            if os.environ.get("NEXUS_MIN_CRASH_IN_INTEGRATE") == "after_commit":
+                _event(event="SIMULATED_CRASH", after="git commit, before checkpoint", task=mid)
+                os._exit(18)
+            return {"commit": sha.strip(), "files": rels}
     return step(cp, "12_integrate", do)
 
 
@@ -395,57 +510,92 @@ def quarantine(cp, mission, final):
     return step(cp, "12_quarantine", do)
 
 
-def run_mission(task_id):
+def run_mission():
     q = queue()
-    rec = q.get(task_id)
+    running_before = {r["task_id"] for r in q.list_by_state("RUNNING")}
+    rec, token = integrity.acquire(q)
+    if rec is None:
+        return {"task_id": None, "outcome": "NOT_CLAIMED", "reason": token}
+    task_id = rec["task_id"]
     cp = Checkpoint(task_id)
-    if rec["state"] == "RUNNING":
-        cp.data["resumes"] = cp.data.get("resumes", 0) + 1
-        cp.save()
-        _event(event="RESUME", task=task_id, resumes=cp.data["resumes"])
-    else:
-        q.transition(task_id, "RUNNING", executor="jarvis-minimum-loop")
-    params = rec.get("action_params") or {}
-    t0 = time.time()
-    step(cp, "01_receive", lambda: {"task_id": task_id, "action": rec.get("action"), "params": params, "loop": LOOP_VERSION})
-    if rec.get("action") == "goal_intake":
-        res = step(cp, "goal_plan", lambda: _goal_plan(params))
-        q.transition(task_id, "COMPLETED", result_packet=None, minimum_result={"outcome": "PLAN_PROPOSAL_ONLY", **res})
-        return {"task_id": task_id, "outcome": "PLAN_PROPOSAL_ONLY"}
-    mission = load_catalog()[params["mission_id"]]
-    step(cp, "03_decompose", lambda: [mt["microtask_id"] for mt in mission["microtasks"]])
-    mt = mission["microtasks"][0]
-    final = step(cp, "07_11_execute_review", lambda: run_microtask(cp, mission, mt))
-    if final["outcome"] == "INTEGRATE":
-        integ = integrate(cp, mission, mt, final)
-        if integ.get("refused"):
-            final = dict(final, outcome="QUARANTINE", reason="INTEGRATION_" + integ["refused"])
-            quarantine(cp, mission, final)
-    else:
-        quarantine(cp, mission, final)
-    st = cp.data["state"]
-    infs = [h for h in st.get("history", []) if "attempt" in h and ("code_sha256" in h or "inference_error" in h)]
-    evidence = step(cp, "10_evidence", lambda: {
-        "mission_id": mission["mission_id"], "outcome": final["outcome"], "reason": final.get("reason"),
-        "attempts": st.get("attempt"), "review_rounds": st.get("review_round"), "history": st.get("history"),
-        "integration": cp.get("12_integrate"), "quarantine": cp.get("12_quarantine"),
-        "messages": [{k: r[k] for k in ("seq", "msg_id", "from", "to", "kind", "content_sha256", "in_reply_to", "meta")} for r in messages.for_mission(mission["mission_id"])],
-        "wall_s_this_run": round(time.time() - t0, 1), "resumes": cp.data.get("resumes", 0), "premium_calls": 0})
-    common.atomic_write_json(common.state_dir() / "evidence" / (mission["mission_id"] + ".json"), evidence)
-
-    def learn():
+    was_running = task_id in running_before
+    _CTX.update(task_id=task_id, token=token)
+    try:
+        params = rec.get("action_params") or {}
+        mission = load_catalog().get(params.get("mission_id")) if rec.get("action") == "minimum_loop" else None
+        try:
+            integrity.admit(rec, token=token, mission=mission, stop_requested=common.stop_requested())
+        except integrity.AdmissionRefused as e:
+            _event(event="ADMISSION_REFUSED", task=task_id, reason=e.reason)
+            if e.reason == "STOP_PRESENT":
+                raise common.Stopped("admission")
+            q.transition(task_id, "BLOCKED", _claim_token=token, minimum_result={"outcome": "ADMISSION_REFUSED", "reason": e.reason})
+            return {"task_id": task_id, "outcome": "ADMISSION_REFUSED", "reason": e.reason}
+        if was_running:
+            cp.data["resumes"] = cp.data.get("resumes", 0) + 1
+            cp.save()
+            _event(event="RESUME", task=task_id, resumes=cp.data["resumes"])
+        t0 = time.time()
+        step(cp, "01_receive", lambda: {"task_id": task_id, "action": rec.get("action"), "params": params, "loop": LOOP_VERSION,
+                                        "route": _route(rec)})
+        if rec.get("action") == "goal_intake":
+            res = step(cp, "goal_plan", lambda: _goal_plan(params))
+            q.transition(task_id, "COMPLETED", _claim_token=token, minimum_result={"outcome": "PLAN_PROPOSAL_ONLY", **res})
+            return {"task_id": task_id, "outcome": "PLAN_PROPOSAL_ONLY"}
+        step(cp, "03_decompose", lambda: [mt["microtask_id"] for mt in mission["microtasks"]])
+        mt = mission["microtasks"][0]
+        final = step(cp, "07_11_execute_review", lambda: run_microtask(cp, mission, mt))
         if final["outcome"] == "INTEGRATE":
-            knowledge.add_knowledge(mission["mission_id"], "SUCCESS", "%s integrata dopo %d tentativi e %d revisioni; modello %s." % (
-                mt["function"], st.get("attempt"), st.get("review_round"), agents.IDENTITIES["agent-a"]["model"]), mission.get("tags", []))
+            try:
+                issue_receipt(cp, mission, mt, final, token)
+                integ = integrate(cp, mission, mt, final, token)
+            except receipts.ReceiptRejected as e:
+                integ = {"refused": "RECEIPT_" + e.reason}
+            if integ.get("refused"):
+                final = dict(final, outcome="QUARANTINE", reason="INTEGRATION_" + integ["refused"])
+                quarantine(cp, mission, final)
+            elif integ.get("training_verified"):
+                final = dict(final, outcome="VERIFIED_TRAINING")
         else:
-            knowledge.add_failure(mission["mission_id"], final.get("reason", "?"), "%s in quarantena: %s." % (mt["function"], final.get("reason")), mission.get("tags", []))
-        return True
-    step(cp, "13_learn", learn)
-    if final["outcome"] == "INTEGRATE":
-        q.transition(task_id, "COMPLETED", minimum_result={"outcome": "INTEGRATED", "commit": (cp.get("12_integrate") or {}).get("commit")})
-    else:
-        q.transition(task_id, "BLOCKED", minimum_result={"outcome": "QUARANTINE", "reason": final.get("reason")})
-    return {"task_id": task_id, "outcome": final["outcome"], "reason": final.get("reason"), "commit": (cp.get("12_integrate") or {}).get("commit")}
+            quarantine(cp, mission, final)
+        st = cp.data["state"]
+        evidence = step(cp, "10_evidence", lambda: {
+            "mission_id": mission["mission_id"], "outcome": final["outcome"], "reason": final.get("reason"),
+            "attempts": st.get("attempt"), "review_rounds": st.get("review_round"), "history": st.get("history"),
+            "receipt": cp.get("11b_receipt"), "integration": cp.get("12_integrate"), "quarantine": cp.get("12_quarantine"),
+            "messages": [{k: r[k] for k in ("seq", "msg_id", "from", "to", "kind", "content_sha256", "in_reply_to", "meta")} for r in messages.for_mission(mission["mission_id"])],
+            "wall_s_this_run": round(time.time() - t0, 1), "resumes": cp.data.get("resumes", 0), "premium_calls": 0})
+        common.atomic_write_json(common.state_dir() / "evidence" / (mission["mission_id"] + ".json"), evidence)
+
+        def learn():
+            if final["outcome"] in ("INTEGRATE", "VERIFIED_TRAINING"):
+                knowledge.add_knowledge(mission["mission_id"], "SUCCESS", "%s verificata (%s) dopo %d tentativi e %d revisioni; autore %s, revisore %s." % (
+                    mt["function"], final["outcome"], st.get("attempt"), st.get("review_round"), final.get("author"), final.get("reviewer")), mission.get("tags", []))
+            else:
+                knowledge.add_failure(mission["mission_id"], final.get("reason", "?"), "%s in quarantena: %s." % (mt["function"], final.get("reason")), mission.get("tags", []))
+            return True
+        step(cp, "13_learn", learn)
+        commit = (cp.get("12_integrate") or {}).get("commit")
+        if final["outcome"] == "INTEGRATE":
+            q.transition(task_id, "COMPLETED", _claim_token=token, minimum_result={"outcome": "INTEGRATED", "commit": commit})
+        elif final["outcome"] == "VERIFIED_TRAINING":
+            q.transition(task_id, "COMPLETED", _claim_token=token, minimum_result={"outcome": "VERIFIED_TRAINING", "commit": None})
+        else:
+            q.transition(task_id, "BLOCKED", _claim_token=token, minimum_result={"outcome": "QUARANTINE", "reason": final.get("reason")})
+        q.release_claim(task_id, token)
+        return {"task_id": task_id, "outcome": final["outcome"], "reason": final.get("reason"), "commit": commit}
+    finally:
+        _CTX.update(task_id=None, token=None)
+
+
+def _route(rec):
+    """Reuse of the existing Router (orchestrator_v1.core.router): decision recorded, never auto-escalated to premium."""
+    try:
+        from orchestrator_v1.core import router
+        d = router.route(rec)
+        return {"tier": d.tier, "executor": d.executor, "reason": d.reason[:200]}
+    except Exception as e:  # noqa: BLE001 - the router is advisory here
+        return {"tier": "UNAVAILABLE", "reason": "%s:%s" % (type(e).__name__, str(e)[:120])}
 
 
 def _goal_plan(params):
@@ -457,7 +607,7 @@ def _goal_plan(params):
             "executable": False, "why": "nessun test di accettazione deterministico approvato per questo obiettivo: serve una specifica prima dell'esecuzione"}
 
 
-def requeue(task_id, note=""):
+def requeue(task_id, note="", approver="owner-directive:MINIMUM-AUTONOMY-02"):
     """Owner/Jarvis decision to retry a quarantined mission: the old checkpoint is ARCHIVED (never deleted)."""
     q = queue()
     rec = q.get(task_id)
@@ -470,19 +620,13 @@ def requeue(task_id, note=""):
         n = len(list(d.parent.glob(task_id + ".run*"))) + 1
         d.rename(d.parent / ("%s.run%d" % (task_id, n)))
     prev = rec.get("minimum_result")
-    q.transition(task_id, "QUEUED", minimum_result=None, requeued_at=common.now_iso(), requeue_note=note, previous_results=(rec.get("previous_results") or []) + [prev])
+    params = dict(rec.get("action_params") or {})
+    if rec.get("action") == "minimum_loop":
+        m = load_catalog()[params["mission_id"]]
+        params.update(approved_by=approver, approved_digest=integrity.approval_digest(rec["manifest"], m), approved_at=common.now_iso())
+    q.transition(task_id, "QUEUED", action_params=params, minimum_result=None, dispatch_claim=None, requeued_at=common.now_iso(), requeue_note=note, previous_results=(rec.get("previous_results") or []) + [prev])
     _event(event="REQUEUE", task=task_id, note=note, previous=prev)
     return {"task_id": task_id, "state": "QUEUED", "archived_previous": prev}
-
-
-def next_eligible():
-    q = queue()
-    running = q.list_by_state("RUNNING")
-    if running:
-        return running[0]["task_id"]
-    queued = [r for r in q.list_by_state("QUEUED") if r.get("action") in ("minimum_loop", "goal_intake")]
-    queued.sort(key=lambda r: (r.get("action") != "goal_intake", r["created_at"]))
-    return queued[0]["task_id"] if queued else None
 
 
 class LoopLock:
@@ -515,21 +659,22 @@ def run(max_missions=1):
     results = []
     with LoopLock():
         _event(event="LOOP_START", version=LOOP_VERSION, pid=os.getpid())
+        _event(event="SANDBOX_RECOVERY", results=confine.recover_leftovers())
         common.atomic_write_json(common.state_dir() / "loop_status.json", {"running": True, "pid": os.getpid(), "since": common.now_iso()})
         try:
             while len(results) < max_missions:
                 if common.stop_requested():
                     _event(event="STOP_HONOURED")
                     break
-                tid = next_eligible()
-                if not tid:
-                    break
-                common.atomic_write_json(common.state_dir() / "loop_status.json", {"running": True, "pid": os.getpid(), "current": tid, "since": common.now_iso()})
+                common.atomic_write_json(common.state_dir() / "loop_status.json", {"running": True, "pid": os.getpid(), "since": common.now_iso()})
                 try:
-                    r = run_mission(tid)
+                    r = run_mission()
                 except common.Stopped as s:
-                    _event(event="STOP_HONOURED", task=tid, at_step=str(s))
-                    results.append({"task_id": tid, "outcome": "STOPPED"})
+                    _event(event="STOP_HONOURED", task=_CTX.get("task_id"), at_step=str(s))
+                    results.append({"task_id": _CTX.get("task_id"), "outcome": "STOPPED"})
+                    break
+                if r.get("outcome") == "NOT_CLAIMED":
+                    _event(event="NOTHING_TO_CLAIM", reason=r.get("reason"))
                     break
                 results.append(r)
                 _event(event="MISSION_DONE", **r)

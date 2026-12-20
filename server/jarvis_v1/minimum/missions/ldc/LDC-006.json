@@ -1,0 +1,48 @@
+{
+  "mission_id": "LDC-006",
+  "title": "schema_identity",
+  "goal": "Isolated training slice",
+  "tags": [
+    "trading",
+    "validation"
+  ],
+  "used_by": "training only",
+  "spec_revision": 1,
+  "microtasks": [
+    {
+      "microtask_id": "LDC-006-T1",
+      "objective": "Return isinstance(m,dict) and m.get('schema') == 'nexus.structure.map.v2'. Identity only.",
+      "module": "schema_identity",
+      "function": "schema_identity",
+      "baseline": "Causal04 schema and handoff",
+      "files_allowed": [
+        "server/jarvis_v1/minimum/generated/schema_identity.py"
+      ],
+      "inputs_outputs": "schema_identity(m) -> bool",
+      "contract": {
+        "signature": "schema_identity(m) -> bool",
+        "rules": [
+          "Return isinstance(m,dict) and m.get('schema') == 'nexus.structure.map.v2'. Identity only.",
+          "No mutation"
+        ]
+      },
+      "allowed_imports": [],
+      "acceptance_tests": "import unittest\nfrom schema_identity import schema_identity as f\nclass T(unittest.TestCase):\n def test_cases(self):\n  self.assertIs(f({'schema':'nexus.structure.map.v2'}),True); self.assertIs(f({'schema':'nexus.structure.map.v1'}),False); self.assertIs(f({}),False); self.assertIs(f(None),False)\n",
+      "forbidden": [
+        "I/O",
+        "network",
+        "test modification",
+        "execution outside approved confinement"
+      ],
+      "budget": {
+        "implementation_attempts": 2,
+        "review_rounds": 1,
+        "test_timeout_s": 40,
+        "inference_timeout_s": 300,
+        "wall_budget_s": 1200
+      },
+      "escalation": "Quarantine; no automatic premium",
+      "rollback": "No integration authorized"
+    }
+  ]
+}

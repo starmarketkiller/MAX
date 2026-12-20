@@ -1,0 +1,141 @@
+{
+ "mission_id": "MA-005",
+ "module": "mission_progress",
+ "function": "mission_progress",
+ "cases": [
+  {
+   "args": [
+    [
+     {
+      "status": "FAILED"
+     }
+    ]
+   ],
+   "expect": {
+    "total": 1,
+    "done": 0,
+    "failed": 1,
+    "percent": 0
+   }
+  },
+  {
+   "args": [
+    [
+     {
+      "status": "DONE"
+     },
+     {
+      "status": "DONE"
+     },
+     {
+      "status": "DONE"
+     }
+    ]
+   ],
+   "expect": {
+    "total": 3,
+    "done": 3,
+    "failed": 0,
+    "percent": 100
+   }
+  },
+  {
+   "args": [
+    [
+     {
+      "status": "DONE"
+     },
+     {
+      "status": "PENDING"
+     },
+     {
+      "status": "PENDING"
+     }
+    ]
+   ],
+   "expect": {
+    "total": 3,
+    "done": 1,
+    "failed": 0,
+    "percent": 33
+   }
+  },
+  {
+   "args": [
+    [
+     null,
+     "DONE",
+     {
+      "status": "DONE"
+     }
+    ]
+   ],
+   "expect": {
+    "total": 3,
+    "done": 1,
+    "failed": 0,
+    "percent": 33
+   }
+  },
+  {
+   "args": [
+    [
+     {
+      "status": "DONE"
+     },
+     {},
+     {},
+     {},
+     {},
+     {},
+     {},
+     {}
+    ]
+   ],
+   "expect": {
+    "total": 8,
+    "done": 1,
+    "failed": 0,
+    "percent": 12
+   }
+  },
+  {
+   "args": [
+    []
+   ],
+   "expect": {
+    "total": 0,
+    "done": 0,
+    "failed": 0,
+    "percent": 0
+   }
+  },
+  {
+   "args": [
+    {
+     "status": "DONE"
+    }
+   ],
+   "raises": "TypeError"
+  },
+  {
+   "args": [
+    [
+     {
+      "status": "Failed"
+     },
+     {
+      "status": "FAILED"
+     }
+    ]
+   ],
+   "expect": {
+    "total": 2,
+    "done": 0,
+    "failed": 1,
+    "percent": 0
+   }
+  }
+ ],
+ "note": "Hidden oracle. Inputs differ from the acceptance tests. Expected values from a reference that passes the acceptance tests."
+}

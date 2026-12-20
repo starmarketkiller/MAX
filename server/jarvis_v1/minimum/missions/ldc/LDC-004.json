@@ -1,0 +1,48 @@
+﻿{
+  "mission_id": "LDC-004",
+  "title": "safe_cutoff",
+  "goal": "Isolated Causal04 training helper",
+  "tags": [
+    "trading",
+    "validation"
+  ],
+  "used_by": "training only",
+  "spec_revision": 1,
+  "microtasks": [
+    {
+      "microtask_id": "LDC-004-T1",
+      "objective": "type(value) is int and abs(value) <= 9007199254740991; this is a strict Python integer helper, not a raw JSON parser",
+      "module": "safe_cutoff",
+      "function": "safe_cutoff",
+      "baseline": "Causal04 validate_v2.py and handoff",
+      "files_allowed": [
+        "server/jarvis_v1/minimum/generated/safe_cutoff.py"
+      ],
+      "inputs_outputs": "safe_cutoff(value) -> bool",
+      "contract": {
+        "signature": "safe_cutoff(value) -> bool",
+        "rules": [
+          "type(value) is int and abs(value) <= 9007199254740991; this is a strict Python integer helper, not a raw JSON parser",
+          "No mutation; for structured inputs assume V2 schema already validated"
+        ]
+      },
+      "allowed_imports": [],
+      "acceptance_tests": "import unittest\nfrom safe_cutoff import safe_cutoff as f\nclass T(unittest.TestCase):\n def test_cases(self):\n  self.assertIs(f(0),True); self.assertIs(f(9007199254740991),True); self.assertIs(f(-9007199254740991),True); self.assertIs(f(9007199254740992),False); self.assertIs(f(True),False); self.assertIs(f('1'),False); self.assertIs(f(1.5),False); self.assertIs(f(None),False)\n",
+      "forbidden": [
+        "I/O",
+        "network",
+        "test modification",
+        "execution outside approved confinement"
+      ],
+      "budget": {
+        "implementation_attempts": 2,
+        "review_rounds": 1,
+        "test_timeout_s": 40,
+        "inference_timeout_s": 300,
+        "wall_budget_s": 1200
+      },
+      "escalation": "Quarantine; no automatic premium",
+      "rollback": "No integration authorized"
+    }
+  ]
+}

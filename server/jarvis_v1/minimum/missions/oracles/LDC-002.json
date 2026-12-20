@@ -1,0 +1,45 @@
+{
+ "mission_id": "LDC-002",
+ "module": "diagonal_temporal",
+ "function": "diagonal_temporal",
+ "cases": [
+  {
+   "args": [
+    {
+     "available_at": -3
+    },
+    -3
+   ],
+   "expect": true
+  },
+  {
+   "args": [
+    {
+     "available_at": 0
+    },
+    -1
+   ],
+   "expect": false
+  },
+  {
+   "args": [
+    {
+     "available_at": 9007199254740991
+    },
+    9007199254740991
+   ],
+   "expect": true
+  },
+  {
+   "args": [
+    {
+     "available_at": 1,
+     "origin_at": 99
+    },
+    1
+   ],
+   "expect": true
+  }
+ ],
+ "note": "Hidden oracle. Inputs differ from the acceptance tests. Expected values from a reference that passes the acceptance tests."
+}

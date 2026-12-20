@@ -1,6 +1,8 @@
 """Gate before executing generated code: (1) static AST policy, (2) AppContainer confinement QUALIFIED on this
 machine (six measured properties of jarvis_v1.autoprog_sandbox.qualify, all must hold), (3) execution of the
 deterministic tests inside a fresh AppContainer with Job Object limits. No generated code runs on the host."""
+import os
+import uuid
 import ast
 import hashlib
 import json
@@ -8,6 +10,8 @@ import time
 from pathlib import Path
 
 from jarvis_v1 import autoprog_sandbox as sb
+from jarvis_v1.recovery_journal import recover_record
+from orchestrator_v1.core import identity_lock as il
 
 from . import common
 
@@ -77,21 +81,136 @@ print(json.dumps({"tests_run": res.testsRun, "failures": len(res.failures), "err
 '''
 
 
+# ------------------------------------------------------------------ journaled container runs (reuses AWC15 recovery_journal)
+def _journal_root():
+    p = common.state_dir() / "sandbox_journal"
+    p.mkdir(parents=True, exist_ok=True)
+    return p
+
+
+def _installation_id():
+    p = common.state_dir() / "installation_id"
+    if not p.exists():
+        p.write_text(uuid.uuid4().hex, encoding="utf-8")
+    return p.read_text(encoding="utf-8").strip()
+
+
+def _journal_open(box):
+    eid = uuid.uuid4().hex
+    rec = {"execution_id": eid, "state": "ACTIVE", "pid": os.getpid(), "installation": _installation_id(),
+           "base": str(box["base"]), "profile": box["profile"], "sid_text": box["sid_text"], "opened_at": common.now_iso()}
+    common.atomic_write_json(_journal_root() / (eid + ".json"), rec)
+    return eid
+
+
+def _journal_close(eid):
+    p = _journal_root() / (eid + ".json")
+    rec = common.read_json(p, {})
+    rec.update({"state": "DONE", "closed_at": common.now_iso()})
+    common.atomic_write_json(p, rec)
+
+
+def _inspect(rec):
+    from pathlib import Path as _P
+    base = _P(rec.get("base", ""))
+    sup = il.process_state(rec.get("pid"))
+    return {"supervisor_state": "DEAD" if sup == il.DEAD else sup,
+            "worker_state": "DEAD" if sup == il.DEAD else "UNKNOWN",      # KILL_ON_JOB_CLOSE: the container dies with its supervisor
+            "jail_absent": not base.exists(), "grant_absent": not base.exists(),
+            "profile_absent_or_retained": not sb.profile_exists(rec.get("sid_text", "")) if rec.get("sid_text") else True}
+
+
+def _attest(rec, current):
+    return rec.get("installation") == _installation_id() and str(rec.get("base", "")).startswith(str(common.state_dir() / "sandbox"))
+
+
+def _cleanup(rec):
+    import shutil
+    from pathlib import Path as _P
+    base = _P(rec["base"])
+
+    def onerr(func, path, exc):
+        try:
+            os.chmod(path, 0o666)
+            func(path)
+        except OSError:
+            pass
+    if base.exists():
+        shutil.rmtree(base, onerror=onerr)
+    shutil.rmtree(base.parent / (base.name + "-logs"), ignore_errors=True)
+    sb._user.DeleteAppContainerProfile(rec["profile"])
+
+
+def recover_leftovers():
+    """Crash recovery for container runs whose supervisor died: removes folders, ACL grants and the AppContainer profile
+    through the AWC15 recovery transaction (identity lock, owner attestation, verified cleanup, atomic persistence)."""
+    out = []
+    for p in sorted(_journal_root().glob("*.json")):
+        rec = common.read_json(p, {})
+        if rec.get("state") not in ("ACTIVE", "CLEANING", "RECOVERY_BLOCKED"):
+            continue
+        if il.process_state(rec.get("pid")) != il.DEAD:
+            continue                                  # supervisor alive or unknown: never recovered (fail-closed)
+        try:
+            res = recover_record(_journal_root(), rec["execution_id"], attest_owner=_attest, inspect=_inspect, cleanup=_cleanup)
+        except Exception as e:  # noqa: BLE001
+            res = {"state": "RECOVERY_BLOCKED", "reason": "%s:%s" % (type(e).__name__, str(e)[:80])}
+        out.append({"execution_id": rec["execution_id"], **res})
+    return out
+
+
+def _run_box(sources, args, *, timeout_s, extra_env=None):
+    qual = qualification()
+    if not qual.get("all_six"):
+        return None, {"refused": "CONFINEMENT_NOT_QUALIFIED"}, qual
+    parent = common.state_dir() / "sandbox"
+    parent.mkdir(parents=True, exist_ok=True)
+    box = sb.prepare(parent, sources, list(sources), [], allow_temporary_profile=True)
+    eid = _journal_open(box)
+    try:
+        rep = sb.run_in_appcontainer(box, args, timeout_s=timeout_s, max_procs=2, memory_mb=512,
+                                     extra_env=dict({"PYTHONIOENCODING": "utf-8", "PYTHONUTF8": "1"}, **(extra_env or {})))
+    finally:
+        clean = sb.cleanup(box)
+        _journal_close(eid)
+    rep["cleanup"] = clean
+    rep["journal_execution_id"] = eid
+    return rep, None, qual
+
+
+def run_oracle(module, code, vectors, *, timeout_s=40):
+    """Independent oracle: expected values stay in the parent; only inputs enter the container."""
+    from . import oracle as orc
+    sources = {module + ".py": code.encode(), "oracle_probe.py": orc.PROBE.encode(),
+               "oracle_inputs.json": json.dumps(orc.inputs_only(vectors)).encode()}
+    rep, refused, qual = _run_box(sources, ["-I", "-B", "oracle_probe.py"], timeout_s=timeout_s)
+    if refused:
+        return {"executed": False, "passed": False, **refused}
+    observed = None
+    for line in reversed(rep["stdout"].splitlines()):
+        if line.startswith("ORACLE_OUTPUT "):
+            try:
+                observed = json.loads(line[len("ORACLE_OUTPUT "):])
+            except ValueError:
+                observed = None
+            break
+    ok, bad = orc.compare(vectors, observed) if observed is not None else (False, [{"why": "NO_OUTPUT"}])
+    passed = ok and not rep["timed_out"] and not rep["violations"]
+    return {"executed": True, "passed": passed, "cases": len(vectors["cases"]), "mismatches": len(bad), "mismatch_detail": bad[:20],
+            "violations": rep["violations"], "timed_out": rep["timed_out"], "stderr_tail": rep["stderr"][-600:],
+            "code_sha256": common.sha256_text(code), "vectors_sha256": common.sha256_text(json.dumps(vectors, sort_keys=True)),
+            "journal_execution_id": rep["journal_execution_id"], "cleanup": rep["cleanup"]}
+
+
 def run_tests(module, code, tests_code, *, timeout_s=40):
     """Execute acceptance tests against `code` inside a qualified AppContainer. Never on the host."""
     qual = qualification()
-    if not qual.get("all_six"):
-        return {"executed": False, "refused": "CONFINEMENT_NOT_QUALIFIED", "qualification": qual.get("error") or "probes failed"}
-    parent = common.state_dir() / "sandbox"
-    parent.mkdir(parents=True, exist_ok=True)
     sources = {module + ".py": code.encode(), "acceptance_tests.py": tests_code.encode(), "run_acceptance.py": RUNNER.encode()}
-    box = sb.prepare(parent, sources, list(sources), [], allow_temporary_profile=True)
     t0 = time.time()
-    try:
-        rep = sb.run_in_appcontainer(box, ["-I", "-B", "run_acceptance.py"], timeout_s=timeout_s, max_procs=2, memory_mb=512,
-                                     extra_env={"PYTHONIOENCODING": "utf-8", "PYTHONUTF8": "1"})
-    finally:
-        clean = sb.cleanup(box)
+    rep, refused, _q = _run_box(sources, ["-I", "-B", "run_acceptance.py"], timeout_s=timeout_s)
+    if refused:
+        return {"executed": False, "passed": False, **refused}
+    clean = rep["cleanup"]
     summary = None
     for line in reversed(rep["stdout"].strip().splitlines()):
         try:

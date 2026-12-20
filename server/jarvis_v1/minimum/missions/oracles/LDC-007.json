@@ -1,0 +1,79 @@
+{
+ "mission_id": "LDC-007",
+ "module": "intersection_refs",
+ "function": "intersection_refs",
+ "cases": [
+  {
+   "args": [
+    {
+     "diag": "a",
+     "diag2": "a"
+    },
+    [
+     "a"
+    ],
+    []
+   ],
+   "expect": true
+  },
+  {
+   "args": [
+    {
+     "diag": "a",
+     "diag2": "c"
+    },
+    [
+     "a",
+     "c"
+    ],
+    [
+     "l"
+    ]
+   ],
+   "expect": true
+  },
+  {
+   "args": [
+    {
+     "diag": "a",
+     "level": "m"
+    },
+    [
+     "a"
+    ],
+    [
+     "l"
+    ]
+   ],
+   "expect": false
+  },
+  {
+   "args": [
+    {
+     "diag": "z"
+    },
+    [],
+    []
+   ],
+   "expect": false
+  },
+  {
+   "args": [
+    {
+     "diag": "a",
+     "diag2": "b",
+     "level": "l"
+    },
+    [
+     "a",
+     "b"
+    ],
+    [
+     "l"
+    ]
+   ],
+   "expect": true
+  }
+ ],
+ "note": "Hidden oracle. Inputs differ from the acceptance tests. Expected values from a reference that passes the acceptance tests."
+}

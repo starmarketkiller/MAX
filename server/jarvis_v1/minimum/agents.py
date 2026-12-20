@@ -21,6 +21,8 @@ IDENTITIES = {
     "agent-b": {"id": "agent-b", "role": "REVIEW_DEFECT_DETECTION", "model": "ministral-3:3b",
                 "fallback_models": ["gemma3:4b"],
                 "system": "Sei Agent B di NEXUS: revisioni il codice di un altro agente, trovi errori e proponi correzioni precise. Non scrivi tu la soluzione completa."},
+    "agent-c": {"id": "agent-c", "role": "ADJUDICATION_SECOND_REVIEW", "model": "gemma3:4b", "fallback_models": [],
+                "system": "Sei Agent C di NEXUS: arbitro indipendente. Decidi solo se il codice rispetta la specifica; le osservazioni di altri revisori che contraddicono la specifica vanno respinte."},
     "jarvis": {"id": "jarvis", "role": "COORDINATION_SUPERVISION_RESOURCES", "model": None,
                "system": "Coordinatore deterministico: assegna, controlla risorse, applica i gate. Non approva codice."},
 }
@@ -48,14 +50,37 @@ def _touch(agent_id, n=1):
     common.atomic_write_json(path, card)
 
 
+STOP_POLL_S = 1.0
+
+
+def _cancellable(call, agent_id, model):
+    """Runs the blocking inference in a worker thread and polls the owner STOP flag. On STOP the result is abandoned
+    (never persisted, attempt not counted), the loop raises Stopped at once, and the model is asked to unload."""
+    import threading
+    box = {}
+    th = threading.Thread(target=lambda: box.setdefault("r", call()), daemon=True, name="infer-" + agent_id)
+    th.start()
+    while th.is_alive():
+        th.join(STOP_POLL_S)
+        if th.is_alive() and common.stop_requested():
+            common.append_jsonl(common.state_dir() / "loop_events.jsonl", {"at": common.now_iso(), "event": "STOP_DURING_INFERENCE",
+                                                                            "agent": agent_id, "model": model})
+            try:
+                ow.release_model(model)
+            except Exception:  # noqa: BLE001 - best effort
+                pass
+            raise common.Stopped("during_inference:" + agent_id)
+    return box.get("r") or {"success": False, "error": "INFERENCE_THREAD_NO_RESULT"}
+
+
 def infer(agent_id, prompt, *, json_mode=False, model=None, timeout=300, num_predict=900, temperature=0.2):
     """One local inference as `agent_id`. Returns dict with success, text, model, timings, prompt_sha256."""
     ident = IDENTITIES[agent_id]
     chosen = model or ident["model"]
     full = ident["system"] + "\n\n" + prompt
     t0 = time.time()
-    res = ow.call_local_model(full, model=chosen, num_ctx=NUM_CTX, timeout=timeout, json_mode=json_mode,
-                              temperature=temperature, num_predict=num_predict, keep_alive="2m")
+    res = _cancellable(lambda: ow.call_local_model(full, model=chosen, num_ctx=NUM_CTX, timeout=timeout, json_mode=json_mode,
+                                                   temperature=temperature, num_predict=num_predict, keep_alive="2m"), agent_id, chosen)
     res = dict(res)
     res["agent_id"] = agent_id
     res["prompt_sha256"] = common.sha256_text(full)
@@ -166,6 +191,19 @@ def split_patch(text):
     code = extract_code(text) if i >= 0 else ""
     m = re.search(r"code_id\W{0,4}([0-9a-fA-F]{8})", analysis)
     return analysis, code, (m.group(1).lower() if m else "")
+
+
+def adjudication_prompt(spec, impl_msg, review, evidence):
+    return "\n\n".join([
+        "Arbitrato. Il codice di %s (messaggio %s, code_id %s) ha superato i test di accettazione E un oracolo indipendente con casi nascosti." % (
+            impl_msg["from"], impl_msg["msg_id"], impl_msg["content_sha256"][:8]),
+        "SPECIFICA:", json.dumps(spec["contract"], ensure_ascii=False),
+        "CODICE CON NUMERI DI RIGA:", numbered(impl_msg["content"]),
+        "OSSERVAZIONI DEL REVISORE (che chiede modifiche):", json.dumps(review.get("issues", []), ensure_ascii=False)[:1500],
+        "EVIDENZE DETERMINISTICHE: " + evidence,
+        ("Per ogni osservazione decidi se e' un difetto REALE rispetto alla specifica o se la contraddice/e' irrilevante. "
+         "Rispondi in JSON: \"code_id\" (copia), \"verdict\": \"APPROVE\" se nessuna osservazione e' un difetto reale, altrimenti \"REQUEST_CHANGES\", "
+         "\"issues\": solo i difetti reali (al massimo 3, testi sotto 160 caratteri).")])
 
 
 def parse_review(text):

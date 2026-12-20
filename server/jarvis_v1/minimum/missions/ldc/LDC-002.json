@@ -1,0 +1,48 @@
+﻿{
+  "mission_id": "LDC-002",
+  "title": "diagonal_temporal",
+  "goal": "Isolated Causal04 training helper",
+  "tags": [
+    "trading",
+    "validation"
+  ],
+  "used_by": "training only",
+  "spec_revision": 1,
+  "microtasks": [
+    {
+      "microtask_id": "LDC-002-T1",
+      "objective": "d['available_at'] <= cutoff",
+      "module": "diagonal_temporal",
+      "function": "diagonal_temporal",
+      "baseline": "Causal04 validate_v2.py and handoff",
+      "files_allowed": [
+        "server/jarvis_v1/minimum/generated/diagonal_temporal.py"
+      ],
+      "inputs_outputs": "diagonal_temporal(d, cutoff) -> bool",
+      "contract": {
+        "signature": "diagonal_temporal(d, cutoff) -> bool",
+        "rules": [
+          "d['available_at'] <= cutoff",
+          "No mutation; for structured inputs assume V2 schema already validated"
+        ]
+      },
+      "allowed_imports": [],
+      "acceptance_tests": "import unittest\nfrom diagonal_temporal import diagonal_temporal as f\nclass T(unittest.TestCase):\n def test_cases(self):\n  d={'available_at':5}; self.assertIs(f(d,5),True); self.assertIs(f(d,4),False)\n",
+      "forbidden": [
+        "I/O",
+        "network",
+        "test modification",
+        "execution outside approved confinement"
+      ],
+      "budget": {
+        "implementation_attempts": 2,
+        "review_rounds": 1,
+        "test_timeout_s": 40,
+        "inference_timeout_s": 300,
+        "wall_budget_s": 1200
+      },
+      "escalation": "Quarantine; no automatic premium",
+      "rollback": "No integration authorized"
+    }
+  ]
+}

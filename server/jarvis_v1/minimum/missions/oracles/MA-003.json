@@ -1,0 +1,63 @@
+{
+ "mission_id": "MA-003",
+ "module": "chat_text",
+ "function": "clean_chat_text",
+ "cases": [
+  {
+   "args": [
+    "a\r\n\r\n\r\nb"
+   ],
+   "expect": "a\n\nb"
+  },
+  {
+   "args": [
+    "\u001b[31mred\u001b[0m"
+   ],
+   "expect": "[31mred[0m"
+  },
+  {
+   "args": [
+    "  \t keep \t  "
+   ],
+   "expect": "keep"
+  },
+  {
+   "args": [
+    "x\n\n\ny\n\n\n\nz"
+   ],
+   "expect": "x\n\ny\n\nz"
+  },
+  {
+   "args": [
+    "​zero nbsp"
+   ],
+   "expect": "​zero nbsp"
+  },
+  {
+   "args": [
+    "abc",
+    2
+   ],
+   "expect": "ab"
+  },
+  {
+   "args": [
+    "\u0000\u0001\u0002"
+   ],
+   "expect": ""
+  },
+  {
+   "args": [
+    null
+   ],
+   "raises": "TypeError"
+  },
+  {
+   "args": [
+    "ab"
+   ],
+   "expect": "ab"
+  }
+ ],
+ "note": "Hidden oracle. Inputs differ from the acceptance tests. Expected values from a reference that passes the acceptance tests."
+}

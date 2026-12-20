@@ -1,0 +1,56 @@
+﻿{
+  "mission_id": "LDC-001",
+  "title": "Validazione temporale zone V2",
+  "goal": "Microtask isolata derivata dal contratto Causal04",
+  "tags": [
+    "trading",
+    "causality",
+    "validation"
+  ],
+  "used_by": "candidate only; no production integration",
+  "microtasks": [
+    {
+      "microtask_id": "LDC-001-T1",
+      "objective": "Validare cronologia e lati di una zona gia conforme allo schema V2",
+      "module": "zone_temporal",
+      "function": "zone_temporal",
+      "baseline": "Causal04 validate_v2.py; isolated training",
+      "files_allowed": [
+        "server/jarvis_v1/minimum/generated/zone_temporal.py"
+      ],
+      "inputs_outputs": "zone_temporal(zone, cutoff) -> bool",
+      "contract": {
+        "signature": "zone_temporal(zone, cutoff) -> bool",
+        "rules": [
+          "Precondizione: zona gia validata dallo schema V2; cutoff intero valido.",
+          "left_at <= born_at <= cutoff; right_at None oppure born_at < right_at <= cutoff",
+          "first_side diverso da completing_side",
+          "Non modificare input"
+        ],
+        "algorithm": [
+          "Leggi left_at, born_at, right_at",
+          "Restituisci la congiunzione delle regole"
+        ]
+      },
+      "allowed_imports": [],
+      "acceptance_tests": "import unittest\nfrom zone_temporal import zone_temporal as f\nclass T(unittest.TestCase):\n def test_cases(self):\n  z=dict(left_at=1,born_at=2,right_at=3,first_side='ABOVE',completing_side='BELOW')\n  for changes,cutoff,expected in [({},3,True),({},2,False),({'right_at':None},2,True),({'right_at':2},3,False),({'left_at':3},3,False),({'born_at':4,'right_at':None},3,False),({'completing_side':'ABOVE'},3,False),({'left_at':2},3,True)]:\n   x=dict(z,**changes); before=x.copy(); self.assertIs(f(x,cutoff),expected); self.assertEqual(x,before)\n",
+      "forbidden": [
+        "I/O",
+        "network",
+        "subprocess",
+        "execution outside approved confinement",
+        "test modification"
+      ],
+      "budget": {
+        "implementation_attempts": 2,
+        "review_rounds": 1,
+        "test_timeout_s": 40,
+        "inference_timeout_s": 300,
+        "wall_budget_s": 1200
+      },
+      "escalation": "Quarantine; no automatic premium",
+      "rollback": "No integration authorized"
+    }
+  ],
+  "spec_revision": 1
+}

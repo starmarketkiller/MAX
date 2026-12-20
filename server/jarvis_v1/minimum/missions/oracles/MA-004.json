@@ -1,0 +1,76 @@
+{
+ "mission_id": "MA-004",
+ "module": "human_bytes",
+ "function": "human_bytes",
+ "cases": [
+  {
+   "args": [
+    1
+   ],
+   "expect": "1 B"
+  },
+  {
+   "args": [
+    1023.9
+   ],
+   "expect": "1023 B"
+  },
+  {
+   "args": [
+    1048575
+   ],
+   "expect": "1024 KB"
+  },
+  {
+   "args": [
+    1073741824
+   ],
+   "expect": "1 GB"
+  },
+  {
+   "args": [
+    1572864
+   ],
+   "expect": "1,5 MB"
+  },
+  {
+   "args": [
+    1000000000000000
+   ],
+   "expect": "909,5 TB"
+  },
+  {
+   "args": [
+    1124800395214848
+   ],
+   "expect": "1023 TB"
+  },
+  {
+   "args": [
+    0.5
+   ],
+   "expect": "0 B"
+  },
+  {
+   "args": [
+    -0.5
+   ],
+   "raises": "ValueError"
+  },
+  {
+   "args": [
+    [
+     1
+    ]
+   ],
+   "raises": "TypeError"
+  },
+  {
+   "args": [
+    2251799813685248
+   ],
+   "expect": "2048 TB"
+  }
+ ],
+ "note": "Hidden oracle. Inputs differ from the acceptance tests. Expected values from a reference that passes the acceptance tests."
+}

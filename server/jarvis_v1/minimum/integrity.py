@@ -1,0 +1,125 @@
+"""Admission gate, claim fencing and integration lock (MINIMUM-AUTONOMY-02).
+
+Reuses TaskQueue claims (claim_next / assert_claim / transition(_claim_token=...)) as fencing tokens and IdentityLock
+for the repository-wide integration critical section. Behaviour follows the LDC Admission prototype as described in the
+register (identifier format, non-empty matching token, premium guard, approved digest); the prototype archive itself was
+not available on this PC (MA2-F02), so this is a re-implementation, not the archived code."""
+import uuid
+import hashlib
+import json
+import os
+import re
+from datetime import datetime, timedelta, timezone
+
+from orchestrator_v1.core.identity_lock import IdentityLock, process_state, DEAD
+
+from . import common
+
+TASK_RE = re.compile(r"^TASK_(MA|LDC|GOAL)_[0-9A-Za-z_]{1,40}$")
+ALLOWED_ACTIONS = {"minimum_loop", "goal_intake"}
+LEASE_S = 900
+
+
+class AdmissionRefused(Exception):
+    def __init__(self, reason):
+        super().__init__(reason)
+        self.reason = reason
+
+
+def owner_id():
+    return "minimum-loop:%d" % os.getpid()
+
+
+def canonical_sha(obj):
+    return hashlib.sha256(json.dumps(obj, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")).hexdigest()
+
+
+def approval_digest(manifest, mission):
+    """What the approver approved: the manifest intent and, for catalog missions, the exact mission spec + tests."""
+    return canonical_sha({"manifest": {k: v for k, v in manifest.items() if k != "created_at"}, "mission": mission})
+
+
+def admit(record, *, token, mission, stop_requested):
+    """Fail-closed admission before any execution step. Raises AdmissionRefused(reason)."""
+    tid = record.get("task_id")
+    if not isinstance(tid, str) or not TASK_RE.fullmatch(tid):
+        raise AdmissionRefused("TASK_ID_FORMAT")
+    if record.get("action") not in ALLOWED_ACTIONS:
+        raise AdmissionRefused("ACTION_NOT_ALLOWED")
+    if not isinstance(token, str) or not token:
+        raise AdmissionRefused("CLAIM_TOKEN_EMPTY")
+    claim = record.get("dispatch_claim") or {}
+    if claim.get("token") != token:
+        raise AdmissionRefused("CLAIM_TOKEN_MISMATCH")
+    try:
+        if datetime.fromisoformat(claim["lease_expires_at"]) <= datetime.now(timezone.utc):
+            raise AdmissionRefused("CLAIM_EXPIRED")
+    except (KeyError, TypeError, ValueError):
+        raise AdmissionRefused("CLAIM_EXPIRY_UNREADABLE")
+    man = record.get("manifest") or {}
+    if man.get("premium_allowed") is not False:
+        raise AdmissionRefused("PREMIUM_NOT_FALSE")
+    params = record.get("action_params") or {}
+    if not params.get("approved_by") and record.get("proposal_state") != "APPROVED":
+        raise AdmissionRefused("NOT_APPROVED")
+    if record.get("action") == "minimum_loop":
+        if mission is None:
+            raise AdmissionRefused("MISSION_UNKNOWN")
+        expected = params.get("approved_digest")
+        if not isinstance(expected, str) or len(expected) != 64:
+            raise AdmissionRefused("APPROVED_DIGEST_MISSING")
+        if approval_digest(man, mission) != expected:
+            raise AdmissionRefused("APPROVED_DIGEST_MISMATCH")
+    if stop_requested:
+        raise AdmissionRefused("STOP_PRESENT")
+    return True
+
+
+def acquire(q, actions=ALLOWED_ACTIONS):
+    """Next work item with a fencing token. First an interrupted RUNNING item whose holder is provably dead or whose lease
+    expired (takeover); otherwise TaskQueue.claim_next (existing atomic priority/dependency selection, unchanged).
+    Returns (record, token) or (None, reason)."""
+    now = datetime.now(timezone.utc)
+    reason = "NOTHING_ELIGIBLE"
+    for rec in sorted(q.list_by_state("RUNNING"), key=lambda r: r.get("created_at", "")):
+        if rec.get("action") not in actions:
+            continue
+        claim = rec.get("dispatch_claim") or {}
+        holder_pid = None
+        try:
+            holder_pid = int(str(claim.get("owner_id", "")).rsplit(":", 1)[1])
+        except (IndexError, ValueError):
+            pass
+        expired = True
+        try:
+            expired = datetime.fromisoformat(claim["lease_expires_at"]) <= now
+        except (KeyError, TypeError, ValueError):
+            pass
+        if claim and not expired and not (holder_pid and process_state(holder_pid) == DEAD):
+            reason = "CLAIM_HELD_BY_LIVE_OWNER"
+            continue
+        token = uuid.uuid4().hex
+        new_claim = {"owner_id": owner_id(), "token": token, "claimed_at": now.isoformat(),
+                     "lease_expires_at": (now + timedelta(seconds=LEASE_S)).isoformat(), "takeover_of": claim.get("token")}
+        return q.transition(rec["task_id"], "RUNNING", dispatch_claim=new_claim), token
+    got = q.claim_next(owner_id(), lease_seconds=LEASE_S)
+    if not got:
+        return None, reason
+    if got.get("action") not in actions:
+        q.release_claim(got["task_id"], got["dispatch_claim"]["token"], error="ACTION_NOT_ALLOWED")
+        return None, "ACTION_NOT_ALLOWED"
+    token = got["dispatch_claim"]["token"]
+    return q.transition(got["task_id"], "RUNNING", _claim_token=token, executor=owner_id()), token
+
+
+def renew(q, task_id, token):
+    now = datetime.now(timezone.utc)
+    rec = q.assert_claim(task_id, token)
+    claim = dict(rec["dispatch_claim"], lease_expires_at=(now + timedelta(seconds=LEASE_S)).isoformat())
+    return q.transition(task_id, "RUNNING", _claim_token=token, dispatch_claim=claim)
+
+
+def integration_lock(repo_root):
+    """Repository-wide critical section for integration (one integrator at a time, across processes)."""
+    return IdentityLock(common.state_dir() / ("integration_%s.lock" % hashlib.sha256(str(repo_root).lower().encode()).hexdigest()[:16]),
+                        timeout=120, label="minimum-integration")

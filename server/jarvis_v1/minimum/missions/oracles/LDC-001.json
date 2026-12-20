@@ -1,0 +1,99 @@
+{
+ "mission_id": "LDC-001",
+ "module": "zone_temporal",
+ "function": "zone_temporal",
+ "cases": [
+  {
+   "args": [
+    {
+     "left_at": 5,
+     "born_at": 5,
+     "right_at": null,
+     "first_side": "BELOW",
+     "completing_side": "ABOVE"
+    },
+    5
+   ],
+   "expect": true
+  },
+  {
+   "args": [
+    {
+     "left_at": 5,
+     "born_at": 6,
+     "right_at": 6,
+     "first_side": "BELOW",
+     "completing_side": "ABOVE"
+    },
+    9
+   ],
+   "expect": false
+  },
+  {
+   "args": [
+    {
+     "left_at": 1,
+     "born_at": 2,
+     "right_at": 10,
+     "first_side": "BELOW",
+     "completing_side": "ABOVE"
+    },
+    9
+   ],
+   "expect": false
+  },
+  {
+   "args": [
+    {
+     "left_at": 1,
+     "born_at": 2,
+     "right_at": 9,
+     "first_side": "BELOW",
+     "completing_side": "ABOVE"
+    },
+    9
+   ],
+   "expect": true
+  },
+  {
+   "args": [
+    {
+     "left_at": 3,
+     "born_at": 2,
+     "right_at": null,
+     "first_side": "BELOW",
+     "completing_side": "ABOVE"
+    },
+    9
+   ],
+   "expect": false
+  },
+  {
+   "args": [
+    {
+     "left_at": 1,
+     "born_at": 2,
+     "right_at": null,
+     "first_side": "BELOW",
+     "completing_side": "BELOW"
+    },
+    9
+   ],
+   "expect": false
+  },
+  {
+   "args": [
+    {
+     "left_at": -5,
+     "born_at": 0,
+     "right_at": 1,
+     "first_side": "ABOVE",
+     "completing_side": "BELOW"
+    },
+    0
+   ],
+   "expect": false
+  }
+ ],
+ "note": "Hidden oracle. Inputs differ from the acceptance tests. Expected values from a reference that passes the acceptance tests."
+}

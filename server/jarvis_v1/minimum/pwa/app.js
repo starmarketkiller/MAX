@@ -89,8 +89,8 @@ async function loadStato() {
     ["Modelli installati", (s.ollama.installed || []).join(", ")], ["Gateway desktop", s.gateway_desktop.up ? "attivo" : "NON attivo"],
     ["Ciclo", s.loop.running ? "in esecuzione " + (s.loop.current || "") : "fermo"], ["STOP", s.loop.stop_flag ? "attivo" : "no"],
     ["Confinamento", s.confinement.qualified ? "qualificato " + s.confinement.measured_at : "NON qualificato"]])));
-  const g = r.data.server.generated, gk = Object.keys(g);
-  box.appendChild(card("Funzioni scritte dagli agenti locali", kv(gk.map((k) => [k, g[k] ? "integrata" : "non ancora"]))));
+  const cf = r.data.server.candidate_functions || [];
+  box.appendChild(card("Codice scritto dagli agenti (candidato, non caricato dal server)", kv(cf.map((c) => [c.module, c.status + " · " + c.sha256]))));
 }
 
 async function loadMissioni() {

@@ -94,10 +94,18 @@ class TestQueueLifecycle(_State):
         q = loop.queue()
         self.assertEqual(q.get(tid)["state"], "WAITING_APPROVAL")
         self.assertEqual(q.get(tid)["manifest"]["approval_required"], "EXPLICIT_USER_APPROVAL")
-        self.assertEqual(loop.next_eligible(), "TASK_MA_001")   # a proposal is never eligible before approval
+        from jarvis_v1.minimum import integrity
+        claimed = []
+        while True:                                              # a proposal is never claimable before approval
+            rec, tok = integrity.acquire(q)
+            if rec is None:
+                break
+            claimed.append(rec["task_id"])
+            q.transition(rec["task_id"], "BLOCKED", _claim_token=tok)
+        self.assertNotIn(tid, claimed)
         loop.decide(tid, True, who="test-owner")
         self.assertEqual(q.get(tid)["state"], "QUEUED")
-        self.assertEqual(loop.next_eligible(), tid)              # approved goals go first
+        self.assertEqual(integrity.acquire(q)[0]["task_id"], tid)
         with self.assertRaises(ValueError):
             loop.decide(tid, True)
 

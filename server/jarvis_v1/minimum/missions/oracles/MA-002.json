@@ -1,0 +1,102 @@
+{
+ "mission_id": "MA-002",
+ "module": "register_delta",
+ "function": "parse_register_delta",
+ "cases": [
+  {
+   "args": [
+    "# A 2025-01-02 x\nbody"
+   ],
+   "expect": {
+    "title": "A 2025-01-02 x",
+    "date": "2025-01-02",
+    "certified": null,
+    "summary": "body"
+   }
+  },
+  {
+   "args": [
+    "#NOTITLE 2025-02-03\n# T\nCERTIFIED: 12/100"
+   ],
+   "expect": {
+    "title": null,
+    "date": "2025-02-03",
+    "certified": 12,
+    "summary": "#NOTITLE 2025-02-03 # T CERTIFIED: 12/100"
+   }
+  },
+  {
+   "args": [
+    "\n\n# Spaced title  \n\n line1\n\n line2 2024-12-31"
+   ],
+   "expect": {
+    "title": "Spaced title",
+    "date": "2024-12-31",
+    "certified": null,
+    "summary": "line1 line2 2024-12-31"
+   }
+  },
+  {
+   "args": [
+    "certified xx 5/100 and Certified 9/100"
+   ],
+   "expect": {
+    "title": null,
+    "date": null,
+    "certified": 5,
+    "summary": "certified xx 5/100 and Certified 9/100"
+   }
+  },
+  {
+   "args": [
+    "# T\ncertified yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy 7/100"
+   ],
+   "expect": {
+    "title": "T",
+    "date": null,
+    "certified": null,
+    "summary": "certified yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy 7/100"
+   }
+  },
+  {
+   "args": [
+    ""
+   ],
+   "expect": {
+    "title": null,
+    "date": null,
+    "certified": null,
+    "summary": ""
+   }
+  },
+  {
+   "args": [
+    "# Only title 2026-12-20"
+   ],
+   "expect": {
+    "title": "Only title 2026-12-20",
+    "date": "2026-12-20",
+    "certified": null,
+    "summary": ""
+   }
+  },
+  {
+   "args": [
+    "﻿﻿# B\nx"
+   ],
+   "expect": {
+    "title": "B",
+    "date": null,
+    "certified": null,
+    "summary": "x"
+   }
+  },
+  {
+   "args": [
+    123
+   ],
+   "raises": "TypeError"
+  }
+ ],
+ "note": "Hidden oracle. Inputs differ from the acceptance tests. Expected values from a reference that passes the acceptance tests."
+}

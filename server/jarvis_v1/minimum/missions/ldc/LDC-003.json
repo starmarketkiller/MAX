@@ -1,0 +1,48 @@
+﻿{
+  "mission_id": "LDC-003",
+  "title": "level_temporal",
+  "goal": "Isolated Causal04 training helper",
+  "tags": [
+    "trading",
+    "validation"
+  ],
+  "used_by": "training only",
+  "spec_revision": 1,
+  "microtasks": [
+    {
+      "microtask_id": "LDC-003-T1",
+      "objective": "origin_at <= available_at <= cutoff; every congruent anchor available_at <= level available_at",
+      "module": "level_temporal",
+      "function": "level_temporal",
+      "baseline": "Causal04 validate_v2.py and handoff",
+      "files_allowed": [
+        "server/jarvis_v1/minimum/generated/level_temporal.py"
+      ],
+      "inputs_outputs": "level_temporal(level, cutoff) -> bool",
+      "contract": {
+        "signature": "level_temporal(level, cutoff) -> bool",
+        "rules": [
+          "origin_at <= available_at <= cutoff; every congruent anchor available_at <= level available_at",
+          "No mutation; for structured inputs assume V2 schema already validated"
+        ]
+      },
+      "allowed_imports": [],
+      "acceptance_tests": "import unittest\nfrom level_temporal import level_temporal as f\nclass T(unittest.TestCase):\n def test_cases(self):\n  d={'origin_at':1,'available_at':3,'congruent_anchors':[{'available_at':2}]}; self.assertIs(f(d,3),True); self.assertIs(f(d,2),False); self.assertIs(f(dict(d,origin_at=4),5),False); self.assertIs(f(dict(d,congruent_anchors=[{'available_at':4}]),5),False)\n",
+      "forbidden": [
+        "I/O",
+        "network",
+        "test modification",
+        "execution outside approved confinement"
+      ],
+      "budget": {
+        "implementation_attempts": 2,
+        "review_rounds": 1,
+        "test_timeout_s": 40,
+        "inference_timeout_s": 300,
+        "wall_budget_s": 1200
+      },
+      "escalation": "Quarantine; no automatic premium",
+      "rollback": "No integration authorized"
+    }
+  ]
+}
