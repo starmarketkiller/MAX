@@ -87,11 +87,13 @@ def numbered(code):
     return "\n".join("%3d| %s" % (i, line) for i, line in enumerate(code.splitlines(), 1))
 
 
-def implementer_prompt(spec, lessons, previous=None):
+def implementer_prompt(spec, lessons, previous=None, tests=None):
     p = ["SPECIFICA ESEGUIBILE (contratto):", json.dumps(spec["contract"], ensure_ascii=False),
          "Scrivi il modulo Python completo `%s.py` che definisce `%s`. Segui ESATTAMENTE i passi di \"algorithm\" se presenti." % (spec["module"], spec["function"]),
          "Vincoli: solo la libreria standard tra questi moduli: %s. Nessun I/O, nessuna rete, nessun print." % ", ".join(spec["allowed_imports"] or ["nessuno"]),
          "Rispondi SOLO con un blocco ```python ... ```."]
+    if tests:
+        p.insert(2, "TEST DI ACCETTAZIONE (il tuo codice deve farli passare tutti; non scrivere casi speciali per i singoli valori dei test):\n```python\n" + tests + "```")
     if lessons:
         p.insert(1, "LEZIONI DA MISSIONI PRECEDENTI (Failure Memory):\n- " + "\n- ".join(lessons))
     if previous:
@@ -99,8 +101,11 @@ def implementer_prompt(spec, lessons, previous=None):
         if previous.get("test_output"):
             p.append("ESITO DEI TEST DETERMINISTICI (falliti):\n" + previous["test_output"][:1800])
         if previous.get("review"):
-            p.append("REVISIONE DI AGENT B (msg %s):\n%s" % (previous.get("review_msg_id"), json.dumps(previous["review"], ensure_ascii=False)[:1800]))
-        p.append("Correggi il codice tenendo conto di tutto. Rispondi SOLO con il blocco di codice completo.")
+            p.append("OSSERVAZIONI DI AGENT B (msg %s):\n%s" % (previous.get("review_msg_id"), json.dumps(previous["review"], ensure_ascii=False)[:1800]))
+            p.append("Valuta OGNI osservazione di Agent B confrontandola con la specifica, gli esempi e i test: applica solo quelle corrette. "
+                     "Se un'osservazione contraddice la specifica o gli esempi, NON applicarla e lascia invariato quel punto. "
+                     "La specifica e i test deterministici prevalgono sempre.")
+        p.append("Rispondi SOLO con il blocco di codice completo.")
     return "\n\n".join(p)
 
 
@@ -112,9 +117,9 @@ def reviewer_prompt(spec, impl_msg, test_summary):
         "CODICE CON NUMERI DI RIGA:", numbered(code),
         "ESITO DEI TEST DETERMINISTICI ESEGUITI IN CONFINAMENTO: " + test_summary,
         ("Rispondi in JSON con le chiavi: \"code_id\" (copia il code_id indicato sopra), "
-         "\"verdict\" (\"APPROVE\" oppure \"REQUEST_CHANGES\"), \"issues\" (lista di oggetti con \"line\", \"problem\", \"fix\"). "
-         "Approva solo se il codice rispetta la specifica e i test sono passati. Se i test sono falliti il verdetto deve essere REQUEST_CHANGES "
-         "e devi spiegare la causa probabile.")])
+         "\"verdict\" (\"APPROVE\" oppure \"REQUEST_CHANGES\"), \"issues\" (lista di AL MASSIMO 3 oggetti con \"line\", \"problem\", \"fix\", testi sotto 160 caratteri). "
+         "Approva se il codice rispetta la specifica e gli esempi e i test sono passati. Segnala solo difetti reali e verificabili rispetto alla specifica: "
+         "non chiedere modifiche che contraddicono gli esempi della specifica, ne' controlli di stile. Se i test sono falliti il verdetto deve essere REQUEST_CHANGES.")])
 
 
 def compact_failures(details):
@@ -135,19 +140,50 @@ def diagnosis_prompt(spec, impl_msg, failures):
         "CASI FALLITI (test -> atteso vs ottenuto):", failures,
         ("Trova la causa di ogni fallimento confrontando codice e specifica, e proponi la correzione precisa riga per riga. "
          "Rispondi in JSON con le chiavi: \"code_id\" (copia il code_id indicato sopra), \"verdict\": \"REQUEST_CHANGES\", "
-         "\"issues\": lista di oggetti con \"line\", \"problem\", \"fix\".")])
+         "\"issues\": lista di AL MASSIMO 3 oggetti con \"line\", \"problem\", \"fix\" (ogni testo sotto 160 caratteri).")])
+
+
+_CID = re.compile(r'"(?:code_id|reviewed_sha16)"\s*:\s*"([0-9a-fA-F]{6,16})"')
+_VERDICT = re.compile(r'"verdict"\s*:\s*"(APPROVE|REQUEST_CHANGES)"', re.I)
+_ISSUE = re.compile(r'"line"\s*:\s*(\d+)\s*,\s*"problem"\s*:\s*"((?:[^"\\]|\\.)*)"?(?:\s*,\s*"fix"\s*:\s*"((?:[^"\\]|\\.)*))?', re.S)
+
+
+def patch_prompt(spec, impl_msg, failures, tests):
+    return "\n\n".join([
+        "I test deterministici hanno FALLITO sul codice di %s (messaggio %s, code_id %s)." % (impl_msg["from"], impl_msg["msg_id"], impl_msg["content_sha256"][:8]),
+        "SPECIFICA:", json.dumps(spec["contract"], ensure_ascii=False),
+        "CODICE CON NUMERI DI RIGA:", numbered(impl_msg["content"]),
+        "CASI FALLITI (test -> atteso vs ottenuto):", failures,
+        ("Primo: scrivi 'code_id: <code_id>' e poi in al massimo 3 righe la causa di ogni fallimento. "
+         "Secondo: proponi la correzione come codice COMPLETO del modulo in un unico blocco ```python```, modificando solo cio' che serve. "
+         "Solo libreria standard tra: %s. Niente casi speciali per i singoli valori dei test.") % ", ".join(spec["allowed_imports"] or ["nessuno"])])
+
+
+def split_patch(text):
+    text = text or ""
+    i = text.find("```")
+    analysis = (text[:i] if i >= 0 else text).strip()[:1200]
+    code = extract_code(text) if i >= 0 else ""
+    m = re.search(r"code_id\W{0,4}([0-9a-fA-F]{8})", analysis)
+    return analysis, code, (m.group(1).lower() if m else "")
 
 
 def parse_review(text):
-    data = ow.try_parse_json(text or "") if hasattr(ow, "try_parse_json") else None
+    """Strict JSON first; if the small model's JSON is truncated, salvage code_id, verdict and issues by pattern."""
+    data = ow.try_parse_json(text or "")
+    truncated = False
     if not isinstance(data, dict):
-        try:
-            data = json.loads(text)
-        except Exception:  # noqa: BLE001
+        raw = text or ""
+        v = _VERDICT.search(raw)
+        if not v:
             return None
+        c = _CID.search(raw)
+        data = {"code_id": c.group(1) if c else "", "verdict": v.group(1),
+                "issues": [{"line": int(m.group(1)), "problem": m.group(2)[:300], "fix": (m.group(3) or "")[:300]} for m in _ISSUE.finditer(raw)]}
+        truncated = True
     verdict = str(data.get("verdict", "")).upper().strip()
     if verdict not in ("APPROVE", "REQUEST_CHANGES"):
         return None
     issues = data.get("issues") if isinstance(data.get("issues"), list) else []
     cid = str(data.get("code_id") or data.get("reviewed_sha16") or "").strip().lower()
-    return {"code_id": cid[:8], "verdict": verdict, "issues": issues[:12]}
+    return {"code_id": cid[:8], "verdict": verdict, "issues": issues[:6], "salvaged_from_truncated_json": truncated}

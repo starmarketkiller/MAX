@@ -12,6 +12,7 @@ from jarvis_v1 import autoprog_sandbox as sb
 from . import common
 
 QUAL_MAX_AGE_S = 12 * 3600
+ALWAYS_ALLOWED = {"typing", "__future__"}          # annotations only; no runtime capability
 _FORBIDDEN_NAMES = {"eval", "exec", "compile", "open", "__import__", "globals", "locals", "vars", "input",
                     "breakpoint", "getattr", "setattr", "delattr", "memoryview", "exit", "quit"}
 
@@ -23,13 +24,14 @@ def static_policy(code, allowed_imports):
     except SyntaxError as e:
         return ["SYNTAX_ERROR:%s:%s" % (e.lineno, e.msg)]
     bad = []
+    allowed_imports = set(allowed_imports) | ALWAYS_ALLOWED
     for node in ast.walk(tree):
         if isinstance(node, ast.Import):
             for a in node.names:
                 if a.name.split(".")[0] not in allowed_imports:
                     bad.append("IMPORT:" + a.name)
         elif isinstance(node, ast.ImportFrom):
-            if (node.module or "").split(".")[0] not in allowed_imports or node.level:
+            if (node.module or "").split(".")[0] not in allowed_imports or node.level:  # noqa: E501
                 bad.append("IMPORT_FROM:%s" % node.module)
         elif isinstance(node, ast.Name) and node.id in _FORBIDDEN_NAMES:
             bad.append("NAME:" + node.id)

@@ -208,7 +208,7 @@ def run_microtask(cp, mission, mt):
                 break
             model = sel["implementer"]["model"] if st["attempt"] < 2 else sel["implementer"]["fallback"][0]
             repeat = bool(previous) and len([h for h in st["history"] if h.get("code_sha256") == common.sha256_text(previous.get("code", ""))]) >= 1
-            res = agents.infer("agent-a", agents.implementer_prompt(spec, lessons, previous), model=model,
+            res = agents.infer("agent-a", agents.implementer_prompt(spec, lessons, previous, tests=mt["acceptance_tests"]), model=model,
                                timeout=budget["inference_timeout_s"], temperature=0.7 if repeat else 0.2)
             if _resource_wait(st, res, mid, cp):
                 final = st.get("resource_final")
@@ -241,7 +241,7 @@ def run_microtask(cp, mission, mt):
             test_text = json.dumps({k: tr.get(k) for k in ("passed", "refused", "violations", "summary", "exit_code", "timed_out")}, ensure_ascii=False)
             tm = messages.post(mid, "verifier", "jarvis", "TEST_RESULT", test_text, in_reply_to=[impl_msg_id],
                                meta={"code_sha256": common.sha256_text(code), "seconds": tr.get("seconds")})
-            st["history"].append({"attempt": st["attempt"], "code_sha256": common.sha256_text(code), "tests_passed": tr.get("passed"),
+            st["history"].append({"attempt": st["attempt"], "author": (messages.get(impl_msg_id) or {}).get("from"), "code_sha256": common.sha256_text(code), "tests_passed": tr.get("passed"),
                                   "refused": tr.get("refused"), "violations": tr.get("violations"), "summary": tr.get("summary"),
                                   "test_msg_id": tm["msg_id"]})
             st["last_test"] = tr
@@ -259,38 +259,48 @@ def run_microtask(cp, mission, mt):
                 continue
             st["phase"] = "REVIEW"
             cp.save()
-        # ---- 9. error-guided correction: Agent B diagnoses the failure of Agent A's code (causal: cites A's hash)
+        # ---- 9. error-guided correction: Agent B diagnoses A's failing code and proposes a corrected version (a PATCH
+        #         authored by agent-b). The patch is verified by the same confined tests and then reviewed by agent-a,
+        #         so the final approver is never the author of the code under review.
         if st["phase"] == "DIAGNOSE":
             impl = messages.get(impl_msg_id)
-            dprompt = agents.diagnosis_prompt(spec, impl, previous["test_output"])
-            dres = agents.infer("agent-b", dprompt, json_mode=True,
-                                timeout=budget["inference_timeout_s"], num_predict=600)
+            dprompt = agents.patch_prompt(spec, impl, previous["test_output"], mt["acceptance_tests"])
+            dres = agents.infer("agent-b", dprompt, timeout=budget["inference_timeout_s"], num_predict=900)
             if _resource_wait(st, dres, mid, cp):
                 final = st.get("resource_final")
                 if final:
                     break
                 continue
-            diag = agents.parse_review(dres.get("response_text")) if dres.get("success") else None
-            causal = bool(diag) and diag["code_id"] == impl["content_sha256"][:8]
-            dm = messages.post(mid, "agent-b", "agent-a", "DIAGNOSIS", json.dumps(diag or {"unparsed": (dres.get("response_text") or dres.get("error") or "")[:600]}, ensure_ascii=False),
+            analysis, patch, cid = agents.split_patch(dres.get("response_text")) if dres.get("success") else ("", "", "")
+            causal = cid == impl["content_sha256"][:8]
+            dm = messages.post(mid, "agent-b", "agent-a", "DIAGNOSIS", analysis or (dres.get("error") or "")[:600],
                                in_reply_to=[impl_msg_id, st["history"][-1].get("test_msg_id")],
                                meta={"model": agents.IDENTITIES["agent-b"]["model"], "prompt_sha256": dres.get("prompt_sha256"),
                                      "reviewed_content_sha256": impl["content_sha256"], "hash_cited_correctly": causal, "wall_s": dres.get("wall_seconds"),
-                                     "prompt_embeds_impl": agents.numbered(impl["content"]) in dprompt})
+                                     "prompt_embeds_impl": agents.numbered(impl["content"]) in dprompt, "patch_proposed": bool(patch)})
             st["last_review_msg_id"] = dm["msg_id"]
-            st["history"].append({"diagnosis_msg_id": dm["msg_id"], "issues": len((diag or {}).get("issues", [])), "hash_cited": causal,
-                                  "reviewer_error": dres.get("error")})
-            if diag:
-                previous = st["previous"] = dict(previous, review=diag, review_msg_id=dm["msg_id"])
-            st["phase"] = "IMPLEMENT"
+            usable = bool(patch) and common.sha256_text(patch) != impl["content_sha256"] and st["attempt"] < budget["implementation_attempts"]
+            st["history"].append({"diagnosis_msg_id": dm["msg_id"], "issues": analysis.count("\n") + 1 if analysis else 0, "hash_cited": causal,
+                                  "patch_proposed": bool(patch), "patch_used": usable, "reviewer_error": dres.get("error")})
+            if usable:
+                st["attempt"] += 1
+                pm = messages.post(mid, "agent-b", "jarvis", "IMPLEMENTATION", patch, in_reply_to=[dm["msg_id"], impl_msg_id],
+                                   meta={"model": agents.IDENTITIES["agent-b"]["model"], "attempt": st["attempt"], "kind": "PATCH_OF", "patch_of": impl["content_sha256"]})
+                impl_msg_id = st["impl_msg_id"] = pm["msg_id"]
+                st["code"] = patch
+                st["phase"] = "TEST"
+            else:
+                previous = st["previous"] = dict(previous, review={"analysis": analysis}, review_msg_id=dm["msg_id"])
+                st["phase"] = "IMPLEMENT"
             cp.save()
             continue
-        # ---- 11. review by Agent B (different identity, different model), must cite A's content hash
+        # ---- 11. review by the OTHER identity (agent-b reviews agent-a's code; agent-a reviews agent-b's patch)
         if st["phase"] == "REVIEW":
             impl = messages.get(impl_msg_id)
+            reviewer = "agent-a" if impl["from"] == "agent-b" else "agent-b"
             summary = "PASS %d/%d test" % (st["last_test"]["summary"]["tests_run"], st["last_test"]["summary"]["tests_run"])
             rprompt = agents.reviewer_prompt(spec, impl, summary)
-            rres = agents.infer("agent-b", rprompt, json_mode=True, timeout=budget["inference_timeout_s"], num_predict=400)
+            rres = agents.infer(reviewer, rprompt, json_mode=True, timeout=budget["inference_timeout_s"], num_predict=700)
             if _resource_wait(st, rres, mid, cp):
                 final = st.get("resource_final")
                 if final:
@@ -298,13 +308,13 @@ def run_microtask(cp, mission, mt):
                 continue
             review = agents.parse_review(rres.get("response_text")) if rres.get("success") else None
             causal = bool(review) and review["code_id"] == impl["content_sha256"][:8]
-            rm = messages.post(mid, "agent-b", "agent-a", "REVIEW", json.dumps(review or {"unparsed": (rres.get("response_text") or rres.get("error") or "")[:600]}, ensure_ascii=False),
-                               in_reply_to=[impl_msg_id], meta={"model": agents.IDENTITIES["agent-b"]["model"], "prompt_sha256": rres.get("prompt_sha256"),
+            rm = messages.post(mid, reviewer, impl["from"], "REVIEW", json.dumps(review or {"unparsed": (rres.get("response_text") or rres.get("error") or "")[:600]}, ensure_ascii=False),
+                               in_reply_to=[impl_msg_id], meta={"model": agents.IDENTITIES[reviewer]["model"], "prompt_sha256": rres.get("prompt_sha256"),
                                                                 "reviewed_content_sha256": impl["content_sha256"], "hash_cited_correctly": causal,
                                                                 "wall_s": rres.get("wall_seconds"), "prompt_embeds_impl": agents.numbered(impl["content"]) in rprompt})
             st["last_review_msg_id"] = rm["msg_id"]
             st["review_round"] += 1
-            st["history"].append({"review_round": st["review_round"], "review_msg_id": rm["msg_id"], "verdict": (review or {}).get("verdict"),
+            st["history"].append({"review_round": st["review_round"], "review_msg_id": rm["msg_id"], "reviewer": reviewer, "author": impl["from"], "verdict": (review or {}).get("verdict"),
                                   "issues": len((review or {}).get("issues", [])), "hash_cited": causal, "reviewer_error": rres.get("error")})
             if rm["from"] == impl["from"]:
                 final = {"outcome": "QUARANTINE", "reason": "SELF_APPROVAL_REFUSED"}
@@ -312,7 +322,7 @@ def run_microtask(cp, mission, mt):
             # Approval = verdict APPROVE from a different identity on tests that passed. The code_id echo is a comprehension
             # metric (recorded); the causal dependency itself is proven by the recomputable prompt hash over A's message.
             if review and review["verdict"] == "APPROVE":
-                final = {"outcome": "INTEGRATE", "impl_msg_id": impl_msg_id, "review_msg_id": rm["msg_id"]}
+                final = {"outcome": "INTEGRATE", "impl_msg_id": impl_msg_id, "review_msg_id": rm["msg_id"], "author": impl["from"], "reviewer": reviewer}
                 break
             if st["review_round"] >= budget["review_rounds"] or st["attempt"] >= budget["implementation_attempts"]:
                 final = {"outcome": "QUARANTINE", "reason": "REVIEW_NOT_APPROVED" if review else "REVIEW_UNPARSEABLE",
@@ -347,9 +357,9 @@ def integrate(cp, mission, mt, final):
                           (GENERATED_DIR / "tests" / "__init__.py", "")):
             if not p.exists():
                 p.write_text(header, encoding="utf-8")
-        head = ('"""%s — generated by agent-a (code sha %s), reviewed by agent-b, tests passed in AppContainer.\n'
+        head = ('"""%s — written by %s (code sha %s), reviewed by %s, tests passed in AppContainer.\n'
                 'Mission %s, impl %s, review %s. Do not edit by hand: re-run the mission."""\n') % (
-            mission["title"], common.sha256_text(code)[:12], mid, final["impl_msg_id"], final["review_msg_id"])
+            mission["title"], final.get("author", "agent-a"), common.sha256_text(code)[:12], final.get("reviewer", "agent-b"), mid, final["impl_msg_id"], final["review_msg_id"])
         target.write_text(head + code, encoding="utf-8")
         tests = mt["acceptance_tests"].replace("from %s import" % mt["module"], "from jarvis_v1.minimum.generated.%s import" % mt["module"]).replace(
             "\nfrom %s import" % mt["module"], "\nfrom jarvis_v1.minimum.generated.%s import" % mt["module"])
@@ -359,8 +369,8 @@ def integrate(cp, mission, mt, final):
         rc, log = _git("add", "--", *rels)
         if rc != 0:
             return {"refused": "GIT_ADD", "log": log[-400:]}
-        msg = "%s %s %s\n\nLocal workforce mission. Implementer agent-a, reviewer agent-b, verifier AppContainer tests.\nimpl=%s review=%s premium_calls=0" % (
-            mid, mission["title"], marker, final["impl_msg_id"], final["review_msg_id"])
+        msg = "%s %s %s\n\nLocal workforce mission. Author %s, reviewer %s, verifier AppContainer tests.\nimpl=%s review=%s premium_calls=0" % (
+            mid, mission["title"], marker, final.get("author", "agent-a"), final.get("reviewer", "agent-b"), final["impl_msg_id"], final["review_msg_id"])
         rc, log = _git("commit", "-m", msg, timeout=300)
         if rc != 0:
             _git("reset", "-q", "HEAD", "--", *rels)

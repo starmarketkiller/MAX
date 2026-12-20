@@ -63,16 +63,16 @@
     "esecuzione fuori dal confinamento AppContainer"
    ],
    "budget": {
-    "implementation_attempts": 4,
-    "review_rounds": 2,
+    "implementation_attempts": 6,
+    "review_rounds": 3,
     "test_timeout_s": 40,
     "inference_timeout_s": 300,
-    "wall_budget_s": 1500
+    "wall_budget_s": 2700
    },
    "escalation": "Dopo i tentativi: fallback locale gemma3:4b per Agent A; poi quarantena e proposta di escalation premium motivata (mai automatica).",
    "rollback": "Integrazione = un solo commit sul branch candidato; rollback = git revert <commit>. Nessun altro file toccato."
   }
  ],
  "spec_revision": 2,
- "spec_revision_note": "Rev.2: aggiunti passi algoritmici precisi dopo la quarantena della prima esecuzione (Local First: specifiche precise per modelli piccoli)."
+ "spec_revision_note": "Rev.2: aggiunti passi algoritmici precisi dopo la quarantena della prima esecuzione (Local First: specifiche precise per modelli piccoli). Rev.2b: budget 6 tentativi / 3 revisioni / 45 min (il revisore locale produce falsi positivi che richiedono un giro di replica)."
 }
