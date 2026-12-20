@@ -145,13 +145,17 @@ class Checkpoint:
         common.atomic_write_json(self.path, self.data)
 
 
+def _renew():
+    if _CTX["task_id"] and _CTX["token"]:
+        integrity.renew(queue(), _CTX["task_id"], _CTX["token"])
+
+
 def step(cp, name, fn):
     if cp.done(name):
         return cp.get(name)
     if common.stop_requested():
         raise common.Stopped(name)
-    if _CTX["task_id"] and _CTX["token"]:
-        integrity.renew(queue(), _CTX["task_id"], _CTX["token"])      # fencing: a lost claim stops the step here
+    _renew()                                       # fencing: a lost claim stops the step here
     t0 = time.monotonic()
     result = fn()
     cp.mark(name, result, common.monotonic_ms(t0))
@@ -220,6 +224,7 @@ def run_microtask(cp, mission, mt):
     while True:
         if common.stop_requested():
             raise common.Stopped("before_attempt")
+        _renew()                                   # lease heartbeat: a mission can last longer than one 900 s lease
         if time.time() > deadline:
             final = {"outcome": "QUARANTINE", "reason": "WALL_BUDGET_EXCEEDED"}
             break
@@ -296,7 +301,16 @@ def run_microtask(cp, mission, mt):
                 sig = (out.strip().splitlines() or ["?"])[-1][:160]
                 knowledge.add_failure(mid, sig, "%s: caso fallito '%s' (tentativo %d)." % (spec["function"], sig, st["attempt"]), mission.get("tags", []))
                 previous = st["previous"] = {"code": code, "test_output": out}
-                st["phase"] = "DIAGNOSE" if st["attempt"] < budget["implementation_attempts"] else "IMPLEMENT"
+                # alternate authors: after a failed patch by agent-b, agent-a re-implements (with B's analysis already in
+                # `previous` via the diagnosis message); avoids B looping on its own patches.
+                last_author = (messages.get(impl_msg_id) or {}).get("from")
+                if st["attempt"] >= budget["implementation_attempts"] or last_author == "agent-b":
+                    st["phase"] = "IMPLEMENT"
+                    if last_author == "agent-b" and st.get("last_review_msg_id"):
+                        an = messages.get(st["last_review_msg_id"]) or {}
+                        previous = st["previous"] = dict(previous, review={"analysis": (an.get("content") or "")[:1200]}, review_msg_id=an.get("msg_id"))
+                else:
+                    st["phase"] = "DIAGNOSE"
                 cp.save()
                 continue
             st["phase"] = "REVIEW"
@@ -670,6 +684,11 @@ def run(max_missions=1):
                 common.atomic_write_json(common.state_dir() / "loop_status.json", {"running": True, "pid": os.getpid(), "since": common.now_iso()})
                 try:
                     r = run_mission()
+                except AssertionError as e:            # lost/expired claim or refused transition: stop, never continue blindly
+                    import traceback
+                    _event(event="LOOP_ABORTED_FENCING", task=_CTX.get("last_task_id"), error=str(e)[:300], tb=traceback.format_exc()[-1500:])
+                    results.append({"task_id": _CTX.get("last_task_id"), "outcome": "ABORTED", "reason": str(e)[:200]})
+                    break
                 except common.Stopped as s:
                     _event(event="STOP_HONOURED", task=_CTX.get("last_task_id"), at_step=str(s))
                     results.append({"task_id": _CTX.get("last_task_id"), "outcome": "STOPPED"})

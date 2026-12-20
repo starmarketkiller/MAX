@@ -282,6 +282,24 @@ class TestClaims(_State):
         q.assert_claim("TASK_MA_001", tok2)
 
 
+class TestLeaseHeartbeat(_State):
+    def test_renew_extends_and_expiry_fences(self):
+        from jarvis_v1.minimum import integrity, loop
+        old = integrity.LEASE_S
+        integrity.LEASE_S = 2
+        try:
+            loop.seed()
+            q = loop.queue()
+            rec, tok = integrity.acquire(q)
+            time.sleep(1.2); integrity.renew(q, rec["task_id"], tok)
+            time.sleep(1.2); q.assert_claim(rec["task_id"], tok)                        # alive thanks to the heartbeat
+            time.sleep(2.2)
+            with self.assertRaises(AssertionError):
+                integrity.renew(q, rec["task_id"], tok)                                 # no heartbeat -> fenced out
+        finally:
+            integrity.LEASE_S = old
+
+
 # ------------------------------------------------------------------ P0 concurrent integration uniqueness (real git, real AppContainer recheck)
 WORKER = textwrap.dedent(r'''
 import json, os, sys, time
