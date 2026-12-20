@@ -103,9 +103,33 @@ def extract_code(text):
     if not text:
         return ""
     blocks = _CODE.findall(text)
-    if blocks:
-        return max(blocks, key=len).strip() + "\n"
-    return text.strip() + "\n"
+    code = max(blocks, key=len).strip() + "\n" if blocks else text.strip() + "\n"
+    return strip_embedded_tests(code)
+
+
+def strip_embedded_tests(code):
+    """Deterministic worker (no inference): small models often append their own unittest classes and a __main__ runner,
+    which the AST policy then refuses. Remove ONLY: `import unittest` / `from unittest ...`, classes deriving from
+    unittest.TestCase / TestCase, and top-level `if __name__ == "__main__":` blocks. Anything else is left untouched;
+    unparsable code is returned unchanged (the policy will report the syntax error)."""
+    import ast
+    try:
+        tree = ast.parse(code)
+    except SyntaxError:
+        return code
+    def is_test_class(n):
+        return isinstance(n, ast.ClassDef) and any(
+            (isinstance(b, ast.Attribute) and b.attr == "TestCase") or (isinstance(b, ast.Name) and b.id == "TestCase") for b in n.bases)
+    def is_main(n):
+        return isinstance(n, ast.If) and isinstance(n.test, ast.Compare) and isinstance(n.test.left, ast.Name) and n.test.left.id == "__name__"
+    def is_ut_import(n):
+        return (isinstance(n, ast.Import) and all(a.name.split(".")[0] == "unittest" for a in n.names)) or \
+               (isinstance(n, ast.ImportFrom) and (n.module or "").split(".")[0] == "unittest")
+    keep = [n for n in tree.body if not (is_test_class(n) or is_main(n) or is_ut_import(n))]
+    if len(keep) == len(tree.body):
+        return code
+    tree.body = keep
+    return ast.unparse(tree).strip() + "\n"
 
 
 def numbered(code):
@@ -116,7 +140,7 @@ def implementer_prompt(spec, lessons, previous=None, tests=None):
     p = ["SPECIFICA ESEGUIBILE (contratto):", json.dumps(spec["contract"], ensure_ascii=False),
          "Scrivi il modulo Python completo `%s.py` che definisce `%s`. Segui ESATTAMENTE i passi di \"algorithm\" se presenti." % (spec["module"], spec["function"]),
          "Vincoli: solo la libreria standard tra questi moduli: %s. Nessun I/O, nessuna rete, nessun print." % ", ".join(spec["allowed_imports"] or ["nessuno"]),
-         "Rispondi SOLO con un blocco ```python ... ```."]
+         "NON includere test, classi unittest ne' blocchi __main__: solo il modulo. Rispondi SOLO con un blocco ```python ... ```."]
     if tests:
         p.insert(2, "TEST DI ACCETTAZIONE (il tuo codice deve farli passare tutti; non scrivere casi speciali per i singoli valori dei test):\n```python\n" + tests + "```")
     if lessons:

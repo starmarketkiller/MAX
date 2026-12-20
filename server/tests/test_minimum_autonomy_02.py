@@ -406,5 +406,19 @@ class TestStopDuringInference(_State):
             ow.call_local_model, ow.release_model = orig_call, orig_rel
 
 
+class TestStripEmbeddedTests(unittest.TestCase):
+    def test_strip(self):
+        from jarvis_v1.minimum import agents, confine
+        code = "import unittest\nimport re\n\ndef f(x):\n    return re.sub('a', 'b', x)\n\nclass T(unittest.TestCase):\n    def test(self):\n        self.assertEqual(f('a'), 'b')\n\nif __name__ == '__main__':\n    unittest.main()\n"
+        out = agents.strip_embedded_tests(code)
+        self.assertNotIn("unittest", out); self.assertIn("def f(x)", out); self.assertIn("import re", out)
+        self.assertEqual(confine.static_policy(out, ["re"]), [])
+        plain = "def g():\n    return 1\n"
+        self.assertEqual(agents.strip_embedded_tests(plain), plain)
+        self.assertEqual(agents.strip_embedded_tests("def (:"), "def (:")
+        tricky = "import os\nclass TestCase:\n    pass\nclass X(TestCase):\n    pass\n"
+        self.assertIn("import os", agents.strip_embedded_tests(tricky))                  # non-unittest imports are never removed
+
+
 if __name__ == "__main__":
     unittest.main()
