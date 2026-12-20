@@ -91,7 +91,23 @@ async function loadStato() {
     ["Confinamento", s.confinement.qualified ? "qualificato " + s.confinement.measured_at : "NON qualificato"]])));
   const cf = r.data.server.candidate_functions || [];
   box.appendChild(card("Codice scritto dagli agenti (candidato, non caricato dal server)", kv(cf.map((c) => [c.module, c.status + " · " + c.sha256]))));
+  const n = await api("/api/notifications");
+  if (n.status === 200) box.appendChild(card("Risultati delle missioni", kv((n.data.notifications || []).slice(0, 8).map((x) => [x.title, x.body + " · " + (x.at || "").slice(0, 16)]))));
 }
+
+// result notifications: poll every 60 s while the app is open; a banner announces results not seen yet on this phone
+async function pollNotifications() {
+  let seen = ""; try { seen = localStorage.getItem("jarvis_seen") || ""; } catch (e) { seen = ""; }
+  const n = await api("/api/notifications" + (seen ? "?since=" + encodeURIComponent(seen) : ""));
+  if (n.status !== 200) return;
+  const fresh = n.data.notifications || [];
+  if (fresh.length) {
+    const b = el("div", "card", "Nuovi risultati: " + fresh.slice(0, 3).map((x) => x.title).join(" · "));
+    b.addEventListener("click", () => b.remove()); document.body.prepend(b);
+    try { localStorage.setItem("jarvis_seen", fresh[0].at); } catch (e) { /* storage unavailable */ }
+  }
+}
+setInterval(() => { if (document.visibilityState === "visible") pollNotifications().catch(() => {}); }, 60000);
 
 async function loadMissioni() {
   const box = $("missioni"); box.textContent = "…";
@@ -108,7 +124,7 @@ async function loadMissioni() {
       ["Esito", m.result ? (m.result.outcome + (m.result.reason ? " · " + m.result.reason : "") + (m.result.commit ? " · " + m.result.commit.slice(0, 8) : "")) : "—"]]));
     if (m.state === "WAITING_APPROVAL") {
       const row = el("div", "row");
-      const a = el("button", null, "Approva"); a.addEventListener("click", async () => { await api("/api/missions/" + m.task_id + "/approve", {}); loadMissioni(); });
+      const a = el("button", null, "Approva"); a.addEventListener("click", async () => { const r = await api("/api/missions/" + m.task_id + "/approve", {}); if (r.status === 403 && r.data.note) alertLine(r.data.note); loadMissioni(); });
       const rj = el("button", "ghost", "Rifiuta"); rj.addEventListener("click", async () => { await api("/api/missions/" + m.task_id + "/reject", {}); loadMissioni(); });
       row.appendChild(a); row.appendChild(rj); c.appendChild(row);
     }
@@ -126,7 +142,7 @@ async function missionDetail(id, c, btn) {
 }
 $("btnLoop").addEventListener("click", async () => { const r = await api("/api/loop/start", { max: 1 }); alertLine(r.data.ok ? "Ciclo avviato (pid " + r.data.pid + ")." : "Non avviato: " + r.data.error); setTimeout(loadMissioni, 1500); });
 $("btnStop").addEventListener("click", async () => { const r = await api("/api/stop", {}); alertLine(r.data.note || "STOP"); });
-$("btnResume").addEventListener("click", async () => { await api("/api/resume", {}); alertLine("STOP rimosso."); });
+$("btnResume").addEventListener("click", async () => { const r = await api("/api/resume", {}); alertLine(r.status === 200 ? "STOP rimosso." : (r.data.note || "Non eseguito")); });
 $("goalForm").addEventListener("submit", async (ev) => {
   ev.preventDefault();
   const text = $("goalText").value.trim(); if (!text) return;

@@ -23,7 +23,7 @@ from orchestrator_v1.core.task_queue import TaskQueue
 
 from . import policy, agents, common, confine, integrity, knowledge, messages, oracle, receipts
 
-LOOP_VERSION = "minimum-loop 2.0.0 (minimum-autonomy-02)"
+LOOP_VERSION = "minimum-loop 3.0.0 (minimum-autonomy-03)"
 CATALOG_DIR = common.PACKAGE_DIR / "missions"
 REPO_ROOT = pathlib.Path(os.environ.get("NEXUS_MIN_REPO") or str(common.CANDIDATE_ROOT))
 GENERATED_DIR = REPO_ROOT / "server" / "jarvis_v1" / "minimum" / "generated"

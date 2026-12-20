@@ -26,7 +26,9 @@ from orchestrator_v1.core import ollama_worker as ow
 
 from . import agents, auth, common, knowledge, loop, messages, pcstatus
 
-VERSION = "jarvis-mobile 2.0.0 (minimum-autonomy-02, no generated code loaded)"
+VERSION = "jarvis-mobile 2.1.0 (minimum-autonomy-03, no generated code loaded)"
+STEP_UP_S = 900          # actions that change what runs need a session opened in the last 15 minutes (STOP never does)
+EXPOSURE_FILE = "mobile_exposure_authorization.json"
 PWA_DIR = common.PACKAGE_DIR / "pwa"
 STATIC = {"/": ("index.html", "text/html; charset=utf-8"), "/index.html": ("index.html", "text/html; charset=utf-8"),
           "/app.js": ("app.js", "application/javascript; charset=utf-8"), "/app.css": ("app.css", "text/css; charset=utf-8"),
@@ -180,6 +182,53 @@ def _mission_row(r):
             "resumes": cp.get("resumes", 0)}
 
 
+_SECRET_RULES = [
+    (_re.compile(r"(?i)\b(password|passwd|pwd|token|secret|api_key|apikey)(\s*[:=]\s*)\S+"), lambda m: m.group(1) + m.group(2) + "[REDACTED]"),
+    (_re.compile(r"(?i)\b(bearer )\S+"), lambda m: m.group(1) + "[REDACTED]"),
+    (_re.compile(r"tskey-[A-Za-z0-9-]+"), lambda m: "[REDACTED]"),
+    (_re.compile(r"\b[0-9a-fA-F]{32,}\b"), lambda m: "[REDACTED]"),
+]
+
+
+def redact(text):
+    """Own reviewed helper (not the candidate MA-009 code): secrets never reach the phone."""
+    if not isinstance(text, str):
+        return text
+    for rx, fn in _SECRET_RULES:
+        text = rx.sub(fn, text)
+    return text
+
+
+_STATI = {"INTEGRATED": "integrata", "VERIFIED_TRAINING": "verificata (addestramento)", "QUARANTINE": "in quarantena",
+          "ADMISSION_REFUSED": "rifiutata", "PLAN_PROPOSAL_ONLY": "proposta pronta"}
+
+
+def view_notifications(since=""):
+    """Result notifications derived read-only from the queue (no new store): one per finished mission, newest first."""
+    out = []
+    for r in loop.queue().list_all():
+        res = r.get("minimum_result") or {}
+        when = r.get("completed_at") or r.get("updated_at") or ""
+        if r["state"] not in ("COMPLETED", "BLOCKED", "FAILED") or not res or (since and when <= since):
+            continue
+        mid = (r.get("action_params") or {}).get("mission_id") or r["task_id"]
+        cp = common.read_json(common.state_dir() / "missions" / r["task_id"] / "checkpoint.json", {})
+        parts = []
+        if isinstance(res.get("commit"), str) and res["commit"]:
+            parts.append("commit " + res["commit"][:8])
+        if isinstance(res.get("reason"), str) and res["reason"]:
+            parts.append("motivo: " + res["reason"])
+        a = cp.get("state", {}).get("attempt")
+        if isinstance(a, int) and not isinstance(a, bool) and a >= 0:
+            parts.append("%d tentativi" % a)
+        body = " · ".join(parts) or "nessun dettaglio"
+        body = body if len(body) <= 180 else body[:179] + "…"
+        out.append({"task_id": r["task_id"], "at": when, "title": redact("%s %s" % (mid, _STATI.get(res.get("outcome"), "terminata"))),
+                    "body": redact(body), "outcome": res.get("outcome")})
+    out.sort(key=lambda x: x["at"], reverse=True)
+    return {"notifications": out[:30], "server_time": common.now_iso()}
+
+
 def view_missions():
     rows = [_mission_row(r) for r in loop.queue().list_all()]
     rows.sort(key=lambda x: x["created_at"] or "", reverse=True)
@@ -191,7 +240,7 @@ def view_mission(task_id):
     row = _mission_row(r)
     mid = (r.get("action_params") or {}).get("mission_id")
     row["messages"] = [{"seq": m["seq"], "from": m["from"], "to": m["to"], "kind": m["kind"], "at": m["at"],
-                        "content": m["content"][:1500] if isinstance(m["content"], str) else m["content"]} for m in messages.for_mission(mid)][-12:]
+                        "content": redact(m["content"][:1500]) if isinstance(m["content"], str) else m["content"]} for m in messages.for_mission(mid)][-12:]
     row["evidence"] = common.read_json(common.state_dir() / "evidence" / ("%s.json" % mid), None) is not None
     return row
 
@@ -236,7 +285,7 @@ def chat(text, history):
                         "eval_count": res.get("eval_count"), "endpoint": ow.OLLAMA_BASE, "premium": False})
     if not res.get("success"):
         return {"ok": False, "error": res.get("error"), "explain": "Il modello locale non ha risposto (risorse o servizio). Nessuna azione eseguita."}
-    return {"ok": True, "reply": (res.get("response_text") or "").strip()[:4000], "model": CHAT_MODEL, "seconds": res.get("wall_seconds"),
+    return {"ok": True, "reply": redact((res.get("response_text") or "").strip()[:4000]), "model": CHAT_MODEL, "seconds": res.get("wall_seconds"),
             "local": True}
 
 
@@ -372,6 +421,8 @@ class Handler(BaseHTTPRequestHandler):
             if m:
                 text = knowledge.register_read(m.group(1))
                 return self._json(200 if text is not None else 404, {"name": m.group(1), "text": text})
+            if u.path == "/api/notifications":
+                return self._json(200, view_notifications((q.get("since") or [""])[0][:40]))
             if u.path == "/api/capabilities":
                 return self._json(200, {"capabilities": [{"id": a, "available": b, "detail": c} for a, b, c in CAPABILITIES]})
             if u.path == "/api/sessions":
@@ -410,6 +461,11 @@ class Handler(BaseHTTPRequestHandler):
         if u.path == "/api/sessions/revoke_all":
             auth.revoke_all()
             return self._json(200, {"ok": True})
+        # privilege separation: STOP, logout and revoke are always allowed; anything that makes work RUN (approve, resume,
+        # start) needs a recent login (step-up), so a stolen long-lived cookie cannot start execution.
+        if (u.path in ("/api/resume", "/api/loop/start") or re.fullmatch(r"/api/missions/[^/]+/approve", u.path)) and \
+                time.time() - s.get("created", 0) > STEP_UP_S:
+            return self._json(403, {"error": "REAUTH_REQUIRED", "note": "Per avviare o approvare serve un accesso recente: esci e rientra."})
         if u.path == "/api/chat":
             try:
                 return self._json(200, chat(body.get("text", ""), body.get("history")))
@@ -482,7 +538,23 @@ def ensure_cert(ips):
     return cert_p, key_p, meta
 
 
+def exposure_allowed(host):
+    """Loopback always; any other bind only with the owner's written authorization for that exact host (MA03 §5)."""
+    try:
+        if ipaddress.ip_address(host).is_loopback:
+            return True, "loopback"
+    except ValueError:
+        return False, "host non valido"
+    auth_rec = common.read_json(common.state_dir() / EXPOSURE_FILE, {})
+    if auth_rec.get("authorized_by", "").startswith("owner") and auth_rec.get("host") == host:
+        return True, "autorizzazione del proprietario del %s" % auth_rec.get("at")
+    return False, "esposizione oltre il loopback non autorizzata dal proprietario"
+
+
 def serve(host, port):
+    ok, why = exposure_allowed(host)
+    if not ok:
+        raise SystemExit("REFUSED_BIND %s: %s" % (host, why))
     ips = ["127.0.0.1"] + ([host] if host not in ("0.0.0.0", "127.0.0.1") else [lan_ip()] if host == "0.0.0.0" else [])
     cert_p, key_p, meta = ensure_cert(ips)
     ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)

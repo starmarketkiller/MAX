@@ -147,8 +147,10 @@ class TestReviewSpecAndLessons(_State):
         self.assertEqual(policy.lesson_from_violation("f", ["IMPORT:collections", "IMPORT_FROM:hashlib"], ["re"]),
                          "f: import non ammesso collections, hashlib; ammessi solo re.")
         knowledge.add_failure("LDC-X", "S1", "altra_funzione: qualcosa.")
+        for i in range(6):   # general memory that matches the goal words better than the function-specific lesson
+            knowledge.add_knowledge("LDC-Z", "NOTE", "confronto binding dataset manifest hash nota %d" % i, ["binding"])
         knowledge.add_failure("LDC-Y", "S2", "binding_equal: import non ammesso hashlib; ammessi solo json.")
-        got = policy.lessons_for({"mission_id": "LDC-Y", "goal": "confronto binding", "tags": []}, {"function": "binding_equal"})
+        got = policy.lessons_for({"mission_id": "LDC-Y", "goal": "confronto binding dataset manifest hash", "tags": ["binding"]}, {"function": "binding_equal"})
         self.assertEqual(got[0], "binding_equal: import non ammesso hashlib; ammessi solo json.")
 
 
@@ -206,7 +208,7 @@ class TestRunMicrotaskPolicy(_State):
             model = model or agents.IDENTITIES[agent_id]["model"]
             self.calls.append((agent_id, model, json_mode))
             if json_mode:
-                cid = re.search(r"code_id ([0-9a-f]{8})", prompt).group(1)
+                cid = "deadbeef" if self.script.get("bad_cid") else re.search(r"code_id ([0-9a-f]{8})", prompt).group(1)
                 return {"success": True, "response_text": json.dumps({"code_id": cid, "verdict": "APPROVE", "issues": []}),
                         "prompt_sha256": agents.prompt_sha(agent_id, prompt), "model": model}
             if agent_id == "agent-b" and self.script.get("patch"):
@@ -256,6 +258,19 @@ class TestRunMicrotaskPolicy(_State):
         outcomes = [json.loads(l) for l in open(Path(self.tmp) / "attempt_outcomes.jsonl")]
         self.assertTrue(any(o["model"] == "gemma3:4b" and o["verified"] for o in outcomes))
 
+    def test_unbound_approve_never_integrates(self):
+        # MA-REVIEW-BIND-01: an APPROVE that does not cite the exact code_id is not a decision on these bytes
+        self.script = {"bad_cid": True}
+        from jarvis_v1.minimum import policy
+        orig_dec = policy.decompose
+        policy.decompose = lambda mt, size=2: [None]
+        try:
+            final, cp = self.run_mt()
+        finally:
+            policy.decompose = orig_dec
+        self.assertEqual((final["outcome"], final["reason"]), ("QUARANTINE", "REVIEW_UNBOUND"))
+        self.assertTrue(all(h.get("unbound_approve") for h in cp.data["state"]["history"] if "review_msg_id" in h))
+
     def test_verified_reuse_is_zero_inference(self):
         from jarvis_v1.minimum import policy
         mission = self.loop.load_catalog()["MA-002"]
@@ -270,3 +285,86 @@ class TestRunMicrotaskPolicy(_State):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+# ------------------------------------------------------------------ Jarvis Mobile (MA03 §5)
+import http.client
+import ssl
+import threading
+import time
+
+
+class TestMobileMA03(_State):
+    def test_redaction_of_operational_helper(self):
+        from jarvis_v1.minimum import mobile_server as ms
+        self.assertEqual(ms.redact("token=abc ok"), "token=[REDACTED] ok")
+        self.assertEqual(ms.redact("Bearer x.y tskey-auth-1-A " + "f" * 40), "Bearer [REDACTED] [REDACTED] [REDACTED]")
+        self.assertEqual(ms.redact("tokenizer"), "tokenizer")
+
+    def test_exposure_refused_without_owner_authorization(self):
+        from jarvis_v1.minimum import common, mobile_server as ms
+        self.assertEqual(ms.exposure_allowed("127.0.0.1")[0], True)
+        self.assertEqual(ms.exposure_allowed("0.0.0.0")[0], False)
+        self.assertEqual(ms.exposure_allowed("100.101.102.103")[0], False)
+        with self.assertRaises(SystemExit):
+            ms.serve("0.0.0.0", 0)
+        common.atomic_write_json(Path(self.tmp) / ms.EXPOSURE_FILE, {"authorized_by": "owner", "host": "100.101.102.103", "at": "x"})
+        self.assertEqual(ms.exposure_allowed("100.101.102.103")[0], True)
+        self.assertEqual(ms.exposure_allowed("0.0.0.0")[0], False)          # authorization is per exact host
+
+    def test_notifications_step_up_and_policy_isolation(self):
+        import ast
+        from jarvis_v1.minimum import auth, loop, mobile_server as ms
+        tree = ast.parse((SERVER / "jarvis_v1" / "minimum" / "policy.py").read_text(encoding="utf-8"))
+        mods = [a.name for n in ast.walk(tree) if isinstance(n, (ast.Import, ast.ImportFrom)) for a in n.names] + \
+               [n.module or "" for n in ast.walk(tree) if isinstance(n, ast.ImportFrom)]
+        self.assertFalse(any("generated" in m for m in mods))
+        loop.seed()
+        q = loop.queue()
+        rec, tok = __import__("jarvis_v1.minimum.integrity", fromlist=["x"]).acquire(q)
+        q.transition(rec["task_id"], "BLOCKED", _claim_token=tok, minimum_result={"outcome": "QUARANTINE", "reason": "token=SEGRETO1"})
+        auth._fails.clear()
+        auth.set_password("ma03 mobile pw")
+        import socket
+        s = socket.socket(); s.bind(("127.0.0.1", 0)); port = s.getsockname()[1]; s.close()
+        threading.Thread(target=ms.serve, args=("127.0.0.1", port), daemon=True).start()
+        for _ in range(60):
+            if Path(self.tmp, "mobile_server.json").exists():
+                break
+            time.sleep(0.1)
+        time.sleep(0.3)
+        ctx = ssl.create_default_context(cafile=str(Path(self.tmp, "tls", "cert.pem")))
+
+        def req(m, p, b=None, cookie=None):
+            c = http.client.HTTPSConnection("127.0.0.1", port, context=ctx, timeout=60)
+            h = {"X-Jarvis-Request": "1", "Content-Type": "application/json"} if b is not None else {}
+            if cookie:
+                h["Cookie"] = cookie
+            c.request(m, p, body=json.dumps(b) if b is not None else None, headers=h)
+            r = c.getresponse(); d = r.read(); sc = r.getheader("Set-Cookie"); c.close()
+            return r.status, json.loads(d or b"null"), sc
+        self.assertEqual(req("GET", "/api/notifications")[0], 401)
+        st, _, sc = req("POST", "/api/login", {"password": "ma03 mobile pw"})
+        ck = sc.split(";")[0]
+        st, d, _ = req("GET", "/api/notifications", cookie=ck)
+        self.assertEqual(st, 200)
+        n = [x for x in d["notifications"] if x["task_id"] == rec["task_id"]][0]
+        self.assertIn("in quarantena", n["title"])
+        self.assertIn("token=[REDACTED]", n["body"])
+        self.assertNotIn("SEGRETO1", json.dumps(d))
+        # step-up: an old session can STOP but cannot resume/start/approve
+        sessions = auth._load_sessions()
+        for v in sessions.values():
+            v["created"] -= ms.STEP_UP_S + 5
+        from jarvis_v1.minimum import common
+        common.atomic_write_json(auth._sessions_path(), sessions)
+        self.assertEqual(req("POST", "/api/stop", {}, cookie=ck)[0], 200)
+        st, d, _ = req("POST", "/api/resume", {}, cookie=ck)
+        self.assertEqual((st, d["error"]), (403, "REAUTH_REQUIRED"))
+        self.assertEqual(req("POST", "/api/loop/start", {"max": 1}, cookie=ck)[0], 403)
+        self.assertEqual(req("POST", "/api/missions/TASK_GOAL_X/approve", {}, cookie=ck)[0], 403)
+        self.assertTrue(Path(self.tmp, "STOP").exists())
+        # a fresh login restores the privilege
+        st, _, sc2 = req("POST", "/api/login", {"password": "ma03 mobile pw"})
+        self.assertEqual(req("POST", "/api/resume", {}, cookie=sc2.split(";")[0])[0], 200)
+        self.assertFalse(Path(self.tmp, "STOP").exists())
