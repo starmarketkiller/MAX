@@ -28,7 +28,7 @@ CATALOG_DIR = common.PACKAGE_DIR / "missions"
 REPO_ROOT = pathlib.Path(os.environ.get("NEXUS_MIN_REPO") or str(common.CANDIDATE_ROOT))
 GENERATED_DIR = REPO_ROOT / "server" / "jarvis_v1" / "minimum" / "generated"
 POLICY_BUDGET = {"implementation_attempts": 6, "review_rounds": 3, "test_timeout_s": 40, "inference_timeout_s": 300, "wall_budget_s": 2700}
-_CTX = {"task_id": None, "token": None}
+_CTX = {"task_id": None, "token": None, "last_task_id": None}
 CRASH_AFTER = os.environ.get("NEXUS_MIN_CRASH_AFTER", "")
 
 
@@ -517,6 +517,7 @@ def run_mission():
     if rec is None:
         return {"task_id": None, "outcome": "NOT_CLAIMED", "reason": token}
     task_id = rec["task_id"]
+    _CTX["last_task_id"] = task_id
     cp = Checkpoint(task_id)
     was_running = task_id in running_before
     _CTX.update(task_id=task_id, token=token)
@@ -670,8 +671,8 @@ def run(max_missions=1):
                 try:
                     r = run_mission()
                 except common.Stopped as s:
-                    _event(event="STOP_HONOURED", task=_CTX.get("task_id"), at_step=str(s))
-                    results.append({"task_id": _CTX.get("task_id"), "outcome": "STOPPED"})
+                    _event(event="STOP_HONOURED", task=_CTX.get("last_task_id"), at_step=str(s))
+                    results.append({"task_id": _CTX.get("last_task_id"), "outcome": "STOPPED"})
                     break
                 if r.get("outcome") == "NOT_CLAIMED":
                     _event(event="NOTHING_TO_CLAIM", reason=r.get("reason"))

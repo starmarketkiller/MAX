@@ -179,6 +179,28 @@ class TestOracleCompare(unittest.TestCase):
         self.assertFalse(self.o.compare(self.v, [{"ok": True, "r": "PASSED"}] * 5)[0])      # forged "all ok" without the expectations
         self.assertFalse(self.o.compare(self.v, None)[0])
 
+    def test_dict_order_is_not_a_mismatch(self):
+        v = {"cases": [{"args": [], "expect": {"a": 1, "b": 2}}]}
+        self.assertTrue(self.o.compare(v, [{"ok": True, "r": self.o._enc({"b": 2, "a": 1}), "mutated": False}])[0])
+
+    @unittest.skipUnless(os.name == "nt", "needs the AppContainer")
+    def test_probe_no_false_mutation_and_detects_real_mutation(self):
+        import tempfile as _t
+        os.environ["NEXUS_MIN_STATE"] = _t.mkdtemp(prefix="nexus_ma2_orc_")
+        try:
+            from jarvis_v1.minimum import confine
+            vec = self.o.load("LDC-001")
+            ref = "def zone_temporal(zone, cutoff):\n    l, b, r = zone['left_at'], zone['born_at'], zone['right_at']\n    return bool(l <= b <= cutoff and (r is None or b < r <= cutoff) and zone['first_side'] != zone['completing_side'])\n"
+            self.assertTrue(confine.run_oracle("zone_temporal", ref, vec)["passed"])
+            mut = ref.replace("    l, b", "    zone['x'] = 1\n    l, b")
+            res = confine.run_oracle("zone_temporal", mut, vec)
+            self.assertFalse(res["passed"]); self.assertTrue(all(m["why"] == "INPUT_MUTATED" for m in res["mismatch_detail"]))
+            vec5 = self.o.load("MA-005")
+            ref5 = "def mission_progress(steps):\n    if not isinstance(steps, list):\n        raise TypeError\n    t = len(steps)\n    d = sum(1 for s in steps if isinstance(s, dict) and s.get('status') == 'DONE')\n    f = sum(1 for s in steps if isinstance(s, dict) and s.get('status') == 'FAILED')\n    return {'percent': int(round(100 * d / t)) if t else 0, 'failed': f, 'done': d, 'total': t}\n"
+            self.assertTrue(confine.run_oracle("mission_progress", ref5, vec5)["passed"])
+        finally:
+            shutil.rmtree(os.environ.pop("NEXUS_MIN_STATE"), ignore_errors=True)
+
     def test_oracles_exist_and_hidden_from_tests(self):
         from jarvis_v1.minimum import loop
         cat = loop.load_catalog()

@@ -32,7 +32,7 @@ def enc(v):
     if isinstance(v, (list, tuple)):
         return {"t": type(v).__name__, "v": [enc(x) for x in v]}
     if isinstance(v, dict):
-        return {"t": "dict", "v": [[enc(k), enc(x)] for k, x in v.items()]}
+        return {"t": "dict", "v": sorted([[enc(k), enc(x)] for k, x in v.items()], key=lambda kv: json.dumps(kv[0], sort_keys=True))}
     return {"t": "other", "v": type(v).__name__}
 inputs = json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "oracle_inputs.json"), encoding="utf-8"))
 mod = __import__(inputs["module"])
@@ -40,7 +40,7 @@ fn = getattr(mod, inputs["function"])
 out = []
 for case in inputs["cases"]:
     args = dec(case.get("args", [])); kwargs = dec(case.get("kwargs", {}))
-    snap = json.dumps(case.get("args", []), sort_keys=True)
+    snap = json.dumps(case.get("args", []))
     try:
         r = fn(*args, **kwargs)
         out.append({"ok": True, "r": enc(r), "mutated": json.dumps(enc(args), sort_keys=True) != json.dumps(enc(dec(json.loads(snap))), sort_keys=True)})
@@ -79,7 +79,7 @@ def _enc(v):
     if isinstance(v, (list, tuple)):
         return {"t": type(v).__name__, "v": [_enc(x) for x in v]}
     if isinstance(v, dict):
-        return {"t": "dict", "v": [[_enc(k), _enc(x)] for k, x in v.items()]}
+        return {"t": "dict", "v": sorted([[_enc(k), _enc(x)] for k, x in v.items()], key=lambda kv: json.dumps(kv[0], sort_keys=True))}
     return {"t": "other", "v": type(v).__name__}
 
 

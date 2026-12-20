@@ -31,6 +31,8 @@ M = [
  ("oracle.py", '        if o.get("mutated") and not c.get("may_mutate"):', '        if False:', "TestOracleCompare"),
  ("oracle.py", '            if o.get("ok") is not False or o.get("exc") != c["raises"]:', '            if False:', "TestOracleCompare"),
  ("oracle.py", '    if not isinstance(observed, list) or len(observed) != len(cases):', '    if not isinstance(observed, list):', "TestOracleCompare"),
+ ("oracle.py", '        return {"t": "dict", "v": sorted([[_enc(k), _enc(x)] for k, x in v.items()], key=lambda kv: json.dumps(kv[0], sort_keys=True))}', '        return {"t": "dict", "v": [[_enc(k), _enc(x)] for k, x in v.items()]}', "TestOracleCompare"),
+ ("oracle.py", '    snap = json.dumps(case.get("args", []))', '    snap = json.dumps(case.get("args", []), sort_keys=True)', "TestOracleCompare"),
  ("loop.py", '            queue().assert_claim(cp.data["task_id"], token)                # fencing: our claim must still be the record\'s claim', '            pass', "TestConcurrentIntegration"),
  ("loop.py", '        with integrity.integration_lock(REPO_ROOT):                       # one integrator at a time, across processes', '        if True:', "TestConcurrentIntegration"),
  ("mobile_server.py", 'from . import agents, auth, common, knowledge, loop, messages, pcstatus', 'from . import agents, auth, common, knowledge, loop, messages, pcstatus\nfrom .generated import chat_text as _x', "TestMobileIsolation"),

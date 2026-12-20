@@ -26,7 +26,7 @@ from orchestrator_v1.core import ollama_worker as ow
 
 from . import agents, auth, common, knowledge, loop, messages, pcstatus
 
-VERSION = "jarvis-mobile 1.0.0 (minimum-autonomy-01)"
+VERSION = "jarvis-mobile 2.0.0 (minimum-autonomy-02, no generated code loaded)"
 PWA_DIR = common.PACKAGE_DIR / "pwa"
 STATIC = {"/": ("index.html", "text/html; charset=utf-8"), "/index.html": ("index.html", "text/html; charset=utf-8"),
           "/app.js": ("app.js", "application/javascript; charset=utf-8"), "/app.css": ("app.css", "text/css; charset=utf-8"),
