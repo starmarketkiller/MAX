@@ -1,0 +1,69 @@
+{
+  "mission_id": "MA-008",
+  "title": "Prima divergenza tra due replay",
+  "goal": "Trovare il primo passo in cui due replay deterministici divergono, confrontando le istantanee in forma canonica.",
+  "tags": [
+    "replay",
+    "determinism",
+    "canonical",
+    "json"
+  ],
+  "used_by": "test di replay e regressioni del Trading Resume Bridge; prove di recovery del ciclo",
+  "spec_revision": 1,
+  "spec_revision_note": "MA03: specifica eseguibile con passi algoritmici; oracolo nascosto da implementazione di riferimento.",
+  "microtasks": [
+    {
+      "microtask_id": "MA-008-T1",
+      "objective": "Trovare il primo passo in cui due replay deterministici divergono, confrontando le istantanee in forma canonica.",
+      "module": "replay_diff",
+      "function": "first_divergence",
+      "files_allowed": [
+        "server/jarvis_v1/minimum/generated/replay_diff.py",
+        "server/jarvis_v1/minimum/generated/tests/test_replay_diff.py"
+      ],
+      "inputs_outputs": "first_divergence(a: list, b: list) -> int",
+      "contract": {
+        "signature": "first_divergence(a: list, b: list) -> int",
+        "rules": [
+          "a o b non liste -> TypeError",
+          "Confronta le istantanee in forma canonica: json.dumps(x, sort_keys=True, separators=(',', ':'), ensure_ascii=False, allow_nan=False)",
+          "Restituisce l'indice del primo elemento la cui forma canonica differisce",
+          "Se una lista e' prefisso dell'altra restituisce la lunghezza della piu' corta; se sono uguali restituisce -1",
+          "Valori non serializzabili o NaN/infinito -> ValueError o TypeError come solleva json.dumps (non intercettarli)"
+        ],
+        "examples": {
+          "[[{\"x\":1,\"y\":2}], [{\"y\":2,\"x\":1}]]": -1
+        },
+        "algorithm": [
+          "Se not isinstance(a, list) o not isinstance(b, list): raise TypeError",
+          "def c(x): return json.dumps(x, sort_keys=True, separators=(',', ':'), ensure_ascii=False, allow_nan=False)",
+          "per i in range(min(len(a), len(b))): se c(a[i]) != c(b[i]): return i",
+          "se len(a) != len(b): return min(len(a), len(b))",
+          "return -1"
+        ]
+      },
+      "allowed_imports": [
+        "json"
+      ],
+      "acceptance_tests": "import unittest\nfrom replay_diff import first_divergence as f\nclass T(unittest.TestCase):\n    def test_equal_key_order(self):\n        self.assertEqual(f([{\"a\": 1, \"b\": [1, 2]}], [{\"b\": [1, 2], \"a\": 1}]), -1)\n    def test_first_difference(self):\n        self.assertEqual(f([1, 2, 3, 4], [1, 2, 9, 4]), 2)\n    def test_prefix(self):\n        self.assertEqual(f([1, 2], [1, 2, 3]), 2)\n        self.assertEqual(f([], [0]), 0)\n    def test_int_vs_float(self):\n        self.assertEqual(f([1], [1.0]), 0)\n    def test_errors(self):\n        with self.assertRaises(TypeError):\n            f((1,), [1])\n        with self.assertRaises(ValueError):\n            f([float(\"nan\")], [1])\n",
+      "baseline": "integration/minimum-autonomy-01 HEAD at assignment",
+      "forbidden": [
+        "I/O su file",
+        "rete",
+        "subprocess",
+        "import fuori elenco",
+        "modifica di file fuori da files_allowed",
+        "esecuzione fuori dal confinamento AppContainer"
+      ],
+      "budget": {
+        "implementation_attempts": 6,
+        "review_rounds": 3,
+        "test_timeout_s": 40,
+        "inference_timeout_s": 300,
+        "wall_budget_s": 2700
+      },
+      "escalation": "Scala di modelli locali decisa da Jarvis (policy.rank_models); poi quarantena e proposta motivata (mai premium automatico).",
+      "rollback": "Integrazione = un solo commit sul branch candidato; rollback = git revert <commit>. Nessun altro file toccato."
+    }
+  ]
+}

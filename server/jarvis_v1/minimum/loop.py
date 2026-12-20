@@ -21,7 +21,7 @@ from pathlib import Path
 
 from orchestrator_v1.core.task_queue import TaskQueue
 
-from . import agents, common, confine, integrity, knowledge, messages, oracle, receipts
+from . import policy, agents, common, confine, integrity, knowledge, messages, oracle, receipts
 
 LOOP_VERSION = "minimum-loop 2.0.0 (minimum-autonomy-02)"
 CATALOG_DIR = common.PACKAGE_DIR / "missions"
@@ -192,23 +192,46 @@ def _resource_wait(st, res, mid, cp):
     return True
 
 
+def _digests(mission, mt):
+    vec = oracle.load(mission["mission_id"])
+    return {"spec_sha256": _spec_sha(mt), "tests_sha256": common.sha256_text(mt["acceptance_tests"]),
+            "oracle_sha256": receipts.digest(vec) if vec else "0" * 64}
+
+
+def _outcome(st, mid, verified):
+    """Measured outcome per implementer (agent, model) for rank_models; patches and reuse are attributed to their author."""
+    m = messages.get(st.get("impl_msg_id")) or {}
+    model = (m.get("meta") or {}).get("model")
+    if m.get("from") in ("agent-a", "agent-b", "agent-c") and model and st.get("outcome_for") != m.get("msg_id"):
+        st["outcome_for"] = m.get("msg_id")
+        policy.record_attempt(m["from"], model, mid, verified)
+
+
 def run_microtask(cp, mission, mt):
     mid = mission["mission_id"]
     st = cp.data["state"]
 
-    lessons = step(cp, "02_knowledge", lambda: [x["text"] for x in knowledge.retrieve(mission["goal"] + " " + mt["function"], mission.get("tags", []))])
+    lessons = step(cp, "02_knowledge", lambda: policy.lessons_for(mission, mt))
     spec = step(cp, "04_spec", lambda: {k: mt[k] for k in ("microtask_id", "objective", "module", "function", "baseline", "files_allowed",
                                                             "inputs_outputs", "contract", "allowed_imports", "forbidden", "budget", "escalation", "rollback")}
                 | {"acceptance_tests_sha256": common.sha256_text(mt["acceptance_tests"])})
 
     def select():
-        ident = agents.IDENTITIES["agent-a"]
+        # MA03: deterministic capabilities first (verified reuse), then the measured model ladder; decomposition by complexity.
         rev = agents.IDENTITIES["agent-b"]
-        return {"deterministic_generator": None, "reason": "nessun generatore deterministico per questa funzione: serve un modello locale",
-                "implementer": {"agent": "agent-a", "model": ident["model"], "fallback": ident["fallback_models"]},
-                "reviewer": {"agent": "agent-b", "model": rev["model"]}, "verifier": "confine.run_tests (AppContainer)",
+        cx = policy.complexity(mission, mt)
+        hit = policy.reuse_verified(_digests(mission, mt))
+        ladder = [list(r) for r in policy.rank_models()]
+        return {"deterministic_generator": "verified_reuse" if hit else None,
+                "reuse": {"code_sha256": hit["code_sha256"], "from_mission": hit["mission_id"], "at": hit["at"]} if hit else None,
+                "reason": "codice gia' verificato per gli stessi digest di specifica/test/oracolo" if hit else
+                          "nessuna capacita' deterministica per questa funzione: serve un modello locale",
+                "ladder": ladder, "complexity": cx, "stages": policy.decompose(mt) if cx["decompose"] else [None],
+                "reviewer": {"agent": "agent-b", "model": rev["model"], "cache": True}, "verifier": "policy.precheck + confine.run_tests (AppContainer) + oracolo",
                 "premium": "non ammesso (premium_allowed=false)"}
     sel = step(cp, "05_select", select)
+    stages = sel["stages"]
+    st.setdefault("stage", 0)
     step(cp, "06_assign", lambda: messages.post(mid, "jarvis", "agent-a", "ASSIGN",
                                                 json.dumps({"spec": spec, "lessons": lessons}, ensure_ascii=False))["msg_id"])
 
@@ -217,7 +240,14 @@ def run_microtask(cp, mission, mt):
     st.setdefault("review_round", 0)
     st.setdefault("history", [])
     cp.save()
-    deadline = time.time() + budget["wall_budget_s"]
+    deadline = time.time() + budget["wall_budget_s"] * (1 + 0.5 * (len(stages) - 1))
+    max_attempts = budget["implementation_attempts"] + (len(stages) - 1)
+
+    def stage_tests():
+        return policy.select_tests(mt["acceptance_tests"], stages[min(st["stage"], len(stages) - 1)])
+
+    def final_stage():
+        return st["stage"] >= len(stages) - 1
     previous = st.get("previous")
     impl_msg_id = st.get("impl_msg_id")
     final = None
@@ -230,28 +260,56 @@ def run_microtask(cp, mission, mt):
             break
         # ---- 7. implementation (Agent A) unless the last attempt's result is already persisted
         if st.get("phase") in (None, "IMPLEMENT"):
-            if st["attempt"] >= budget["implementation_attempts"]:
+            if st["attempt"] >= max_attempts:
                 final = {"outcome": "QUARANTINE", "reason": "ATTEMPTS_EXHAUSTED"}
                 break
-            model = sel["implementer"]["model"] if st["attempt"] < 2 else sel["implementer"]["fallback"][0]
+            if sel.get("reuse") and not st.get("reuse_tried"):
+                # deterministic capability: zero inference, same verification and review as any other code
+                st["reuse_tried"] = True
+                hit = policy.reuse_verified(_digests(mission, mt))
+                if hit and hit["code_sha256"] == sel["reuse"]["code_sha256"]:
+                    st["attempt"] += 1
+                    m = messages.post(mid, "jarvis", "jarvis", "IMPLEMENTATION", hit["code"], meta={"deterministic": "verified_reuse", "attempt": st["attempt"],
+                                                                                                      "reuse_of_mission": hit["mission_id"]})
+                    impl_msg_id = st["impl_msg_id"] = m["msg_id"]
+                    st["code"] = hit["code"]
+                    st["impl_agent"], st["impl_model"], st["rung"] = "jarvis", None, None
+                    st["stage"] = len(stages) - 1
+                    st["phase"] = "TEST"
+                    cp.save()
+                    continue
+            agent, model, rung, why = policy.choose_implementer(st["history"], [tuple(r) for r in sel["ladder"]])
+            prompt = agents.implementer_prompt(spec, lessons, previous, tests=stage_tests())
+            psha = agents.prompt_sha(agent, prompt)
             repeat = bool(previous) and len([h for h in st["history"] if h.get("code_sha256") == common.sha256_text(previous.get("code", ""))]) >= 1
-            res = agents.infer("agent-a", agents.implementer_prompt(spec, lessons, previous, tests=mt["acceptance_tests"]), model=model,
-                               timeout=budget["inference_timeout_s"], temperature=0.7 if repeat else 0.2)
+            if psha in st.setdefault("sent_prompts", {}).get(model, []) and not repeat:
+                # identical prompt already answered by this model in this mission: no repeated inference, count as stagnation
+                st["history"].append({"implementer_attempt": True, "rung": rung, "failure_signature": "REPEATED_PROMPT", "model": model,
+                                      "skipped_inference": True})
+                _event(event="REPEATED_PROMPT_SKIPPED", task=_CTX.get("task_id"), model=model)
+                if policy.choose_implementer(st["history"], [tuple(r) for r in sel["ladder"]])[2] == rung:
+                    repeat = True          # nowhere to switch: diversify instead of re-asking the same thing
+                else:
+                    cp.save()
+                    continue
+            res = agents.infer(agent, prompt, model=model, timeout=budget["inference_timeout_s"], temperature=0.7 if repeat else 0.2)
             if _resource_wait(st, res, mid, cp):
                 final = st.get("resource_final")
                 if final:
                     break
                 continue
             st["attempt"] += 1
+            st["sent_prompts"].setdefault(model, []).append(psha)
+            st["impl_agent"], st["impl_model"], st["rung"] = agent, model, rung
             if not res.get("success"):
-                st["history"].append({"attempt": st["attempt"], "model": model, "inference_error": res.get("error")})
+                st["history"].append({"attempt": st["attempt"], "model": model, "inference_error": res.get("error"), "implementer_attempt": True, "rung": rung})
                 knowledge.add_failure(mid, "INFERENCE:" + str(res.get("error"))[:80], "Inferenza fallita con %s: %s" % (model, res.get("error")), ["inference", model])
                 cp.save()
                 continue
             code = agents.extract_code(res["response_text"])
             parent = [st["last_review_msg_id"]] if st.get("last_review_msg_id") else []
-            m = messages.post(mid, "agent-a", "jarvis", "IMPLEMENTATION", code, in_reply_to=parent + ([impl_msg_id] if impl_msg_id else []),
-                              meta={"model": model, "attempt": st["attempt"], "prompt_sha256": res["prompt_sha256"],
+            m = messages.post(mid, agent, "jarvis", "IMPLEMENTATION", code, in_reply_to=parent + ([impl_msg_id] if impl_msg_id else []),
+                              meta={"model": model, "attempt": st["attempt"], "prompt_sha256": res["prompt_sha256"], "rung": rung, "why": why, "stage": st["stage"],
                                     "wall_s": res.get("wall_seconds"), "eval_count": res.get("eval_count")})
             impl_msg_id = st["impl_msg_id"] = m["msg_id"]
             st["code"] = code
@@ -260,22 +318,41 @@ def run_microtask(cp, mission, mt):
         # ---- 8. deterministic verification: static policy + confined tests
         if st["phase"] == "TEST":
             code = st["code"]
-            violations = confine.static_policy(code, spec["allowed_imports"])
+            pre = policy.precheck(code, spec)
+            violations = pre or confine.static_policy(code, spec["allowed_imports"])
             if violations:
-                tr = {"executed": False, "passed": False, "refused": "STATIC_POLICY", "violations": violations}
+                tr = {"executed": False, "passed": False, "refused": "PRECHECK" if pre else "STATIC_POLICY", "violations": violations}
+                knowledge.add_failure(mid, "STATIC:" + str(violations[0])[:80], policy.lesson_from_violation(spec["function"], violations, spec["allowed_imports"]),
+                                      mission.get("tags", []))
             else:
-                tr = confine.run_tests(spec["module"], code, mt["acceptance_tests"], timeout_s=budget["test_timeout_s"])
+                tr = confine.run_tests(spec["module"], code, stage_tests(), timeout_s=budget["test_timeout_s"])
+            tr["code_sha256"] = common.sha256_text(code)
+            tr["stage"] = st["stage"]
             test_text = json.dumps({k: tr.get(k) for k in ("passed", "refused", "violations", "summary", "exit_code", "timed_out")}, ensure_ascii=False)
             tm = messages.post(mid, "verifier", "jarvis", "TEST_RESULT", test_text, in_reply_to=[impl_msg_id],
                                meta={"code_sha256": common.sha256_text(code), "seconds": tr.get("seconds")})
             st["history"].append({"attempt": st["attempt"], "author": (messages.get(impl_msg_id) or {}).get("from"), "code_sha256": common.sha256_text(code), "tests_passed": tr.get("passed"),
                                   "refused": tr.get("refused"), "violations": tr.get("violations"), "summary": tr.get("summary"),
-                                  "test_msg_id": tm["msg_id"]})
+                                  "test_msg_id": tm["msg_id"], "stage": st["stage"],
+                                  "implementer_attempt": ((messages.get(impl_msg_id) or {}).get("meta") or {}).get("rung") is not None,
+                                  "rung": st.get("rung")})
             st["last_test"] = tr
+            if tr.get("passed") and not final_stage():
+                # decomposition: this cumulative stage is satisfied; extend to the next stage (not a failure, not a review)
+                k = st["stage"]
+                st["history"][-1]["verified_stage"] = k + 1
+                st["stage"] += 1
+                previous = st["previous"] = {"code": code, "test_output": "Fase %d di %d superata. Mantieni il comportamento attuale e ora estendi la "
+                                             "funzione perche' superi anche i nuovi test qui sotto (stessa specifica)." % (k + 1, len(stages))}
+                _event(event="STAGE_PASSED", task=_CTX.get("task_id"), stage=k + 1, of=len(stages))
+                st["phase"] = "IMPLEMENT"
+                cp.save()
+                continue
             if tr.get("passed"):
                 vec = oracle.load(mid)
                 orc = confine.run_oracle(spec["module"], code, vec, timeout_s=budget["test_timeout_s"]) if vec else \
                     {"executed": False, "passed": False, "refused": "NO_ORACLE"}
+                orc["code_sha256"] = orc.get("code_sha256") or common.sha256_text(code)
                 st["last_oracle"] = orc
                 om = messages.post(mid, "oracle", "jarvis", "ORACLE_RESULT",
                                    json.dumps({k: orc.get(k) for k in ("passed", "cases", "mismatches", "refused")}), in_reply_to=[impl_msg_id],
@@ -289,7 +366,9 @@ def run_microtask(cp, mission, mt):
                                                  "nascosti ha trovato %s casi sbagliati: rileggi TUTTE le regole della specifica (tipi, casi limite, "
                                                  "nessun caso speciale per i valori dei test)." % orc.get("mismatches", "?")}
                     knowledge.add_failure(mid, "ORACLE_MISMATCH", "%s: test verdi ma oracolo indipendente fallito (%s casi)." % (spec["function"], orc.get("mismatches")), mission.get("tags", []))
-                    st["phase"] = "DIAGNOSE" if st["attempt"] < budget["implementation_attempts"] else "IMPLEMENT"
+                    st["history"][-1]["failure_signature"] = "ORACLE_MISMATCH:%s" % orc.get("mismatches")
+                    _outcome(st, mid, False)
+                    st["phase"] = "DIAGNOSE" if st["attempt"] < max_attempts else "IMPLEMENT"
                     cp.save()
                     continue
             if tr.get("refused") == "CONFINEMENT_NOT_QUALIFIED":
@@ -301,10 +380,12 @@ def run_microtask(cp, mission, mt):
                 sig = (out.strip().splitlines() or ["?"])[-1][:160]
                 knowledge.add_failure(mid, sig, "%s: caso fallito '%s' (tentativo %d)." % (spec["function"], sig, st["attempt"]), mission.get("tags", []))
                 previous = st["previous"] = {"code": code, "test_output": out}
+                st["history"][-1]["failure_signature"] = sig
+                _outcome(st, mid, False)
                 # alternate authors: after a failed patch by agent-b, agent-a re-implements (with B's analysis already in
                 # `previous` via the diagnosis message); avoids B looping on its own patches.
                 last_author = (messages.get(impl_msg_id) or {}).get("from")
-                if st["attempt"] >= budget["implementation_attempts"] or last_author == "agent-b":
+                if st["attempt"] >= max_attempts or last_author == "agent-b":
                     st["phase"] = "IMPLEMENT"
                     if last_author == "agent-b" and st.get("last_review_msg_id"):
                         an = messages.get(st["last_review_msg_id"]) or {}
@@ -313,6 +394,7 @@ def run_microtask(cp, mission, mt):
                     st["phase"] = "DIAGNOSE"
                 cp.save()
                 continue
+            _outcome(st, mid, True)
             st["phase"] = "REVIEW"
             cp.save()
         # ---- 9. error-guided correction: Agent B diagnoses A's failing code and proposes a corrected version (a PATCH
@@ -320,7 +402,7 @@ def run_microtask(cp, mission, mt):
         #         so the final approver is never the author of the code under review.
         if st["phase"] == "DIAGNOSE":
             impl = messages.get(impl_msg_id)
-            dprompt = agents.patch_prompt(spec, impl, previous["test_output"], mt["acceptance_tests"])
+            dprompt = agents.patch_prompt(spec, impl, previous["test_output"], stage_tests())
             dres = agents.infer("agent-b", dprompt, timeout=budget["inference_timeout_s"], num_predict=900)
             if _resource_wait(st, dres, mid, cp):
                 final = st.get("resource_final")
@@ -335,7 +417,7 @@ def run_microtask(cp, mission, mt):
                                      "reviewed_content_sha256": impl["content_sha256"], "hash_cited_correctly": causal, "wall_s": dres.get("wall_seconds"),
                                      "prompt_embeds_impl": agents.numbered(impl["content"]) in dprompt, "patch_proposed": bool(patch)})
             st["last_review_msg_id"] = dm["msg_id"]
-            usable = bool(patch) and common.sha256_text(patch) != impl["content_sha256"] and st["attempt"] < budget["implementation_attempts"]
+            usable = bool(patch) and common.sha256_text(patch) != impl["content_sha256"] and st["attempt"] < max_attempts
             st["history"].append({"diagnosis_msg_id": dm["msg_id"], "issues": analysis.count("\n") + 1 if analysis else 0, "hash_cited": causal,
                                   "patch_proposed": bool(patch), "patch_used": usable, "reviewer_error": dres.get("error")})
             if usable:
@@ -356,7 +438,8 @@ def run_microtask(cp, mission, mt):
             reviewer = "agent-a" if impl["from"] == "agent-b" else "agent-b"
             summary = "PASS %d/%d test" % (st["last_test"]["summary"]["tests_run"], st["last_test"]["summary"]["tests_run"])
             rprompt = agents.reviewer_prompt(spec, impl, summary)
-            rres = agents.infer(reviewer, rprompt, json_mode=True, timeout=budget["inference_timeout_s"], num_predict=700)
+            rres = agents.infer(reviewer, rprompt, json_mode=True, timeout=budget["inference_timeout_s"], num_predict=700,
+                                cache=st["review_round"] == 0 or not (st["history"] and st["history"][-1].get("unbound_approve")))
             if _resource_wait(st, rres, mid, cp):
                 final = st.get("resource_final")
                 if final:
@@ -371,14 +454,24 @@ def run_microtask(cp, mission, mt):
             st["last_review_msg_id"] = rm["msg_id"]
             st["review_round"] += 1
             st["history"].append({"review_round": st["review_round"], "review_msg_id": rm["msg_id"], "reviewer": reviewer, "author": impl["from"], "verdict": (review or {}).get("verdict"),
-                                  "issues": len((review or {}).get("issues", [])), "hash_cited": causal, "reviewer_error": rres.get("error")})
+                                  "issues": len((review or {}).get("issues", [])), "hash_cited": causal, "reviewer_error": rres.get("error"), "cached": bool(rres.get("cached")),
+                                  "spec_check": policy.review_against_spec(review, st["last_test"].get("passed"), (st.get("last_oracle") or {}).get("passed"))})
             if rm["from"] == impl["from"]:
                 final = {"outcome": "QUARANTINE", "reason": "SELF_APPROVAL_REFUSED"}
                 break
             # Approval = verdict APPROVE from a different identity on tests that passed. The code_id echo is a comprehension
             # metric (recorded); the causal dependency itself is proven by the recomputable prompt hash over A's message.
-            if review and review["verdict"] == "APPROVE":
+            if review and review["verdict"] == "APPROVE" and causal:
                 final = {"outcome": "INTEGRATE", "impl_msg_id": impl_msg_id, "review_msg_id": rm["msg_id"], "author": impl["from"], "reviewer": reviewer}
+                break
+            if review and review["verdict"] == "APPROVE" and not causal:
+                # MA-REVIEW-BIND-01: an APPROVE that does not cite the exact code_id is not a decision about THIS code.
+                st["history"][-1]["unbound_approve"] = True
+                if st["review_round"] < budget["review_rounds"]:
+                    st["phase"] = "REVIEW"
+                    cp.save()
+                    continue
+                final = {"outcome": "QUARANTINE", "reason": "REVIEW_UNBOUND", "impl_msg_id": impl_msg_id, "review_msg_id": rm["msg_id"]}
                 break
             # Reviews that contradict the specification: the code already passed the acceptance tests AND the hidden oracle.
             # One automatic adjudication by a third identity (agent-c, different model). Its APPROVE is a review by a
@@ -401,11 +494,11 @@ def run_microtask(cp, mission, mt):
                                                                                   "hash_cited_correctly": bool(adj) and adj["code_id"] == impl["content_sha256"][:8]})
                 st["history"].append({"adjudication_msg_id": am["msg_id"], "verdict": (adj or {}).get("verdict"), "author": impl["from"], "adjudicator": "agent-c"})
                 cp.save()
-                if adj and adj["verdict"] == "APPROVE" and impl["from"] != "agent-c":
+                if adj and adj["verdict"] == "APPROVE" and impl["from"] != "agent-c" and adj["code_id"] == impl["content_sha256"][:8]:
                     final = {"outcome": "INTEGRATE", "impl_msg_id": impl_msg_id, "review_msg_id": am["msg_id"], "author": impl["from"],
                              "reviewer": "agent-c", "dissent_msg_id": rm["msg_id"]}
                     break
-            if st["review_round"] >= budget["review_rounds"] or st["attempt"] >= budget["implementation_attempts"]:
+            if st["review_round"] >= budget["review_rounds"] or st["attempt"] >= max_attempts:
                 final = {"outcome": "QUARANTINE", "reason": "REVIEW_NOT_APPROVED" if review else "REVIEW_UNPARSEABLE",
                          "impl_msg_id": impl_msg_id, "review_msg_id": rm["msg_id"]}
                 break
@@ -429,9 +522,25 @@ def expected_receipt(cp, mission, mt, final, token, code):
     impl = messages.get(final["impl_msg_id"]) or {}
     rev = messages.get(final["review_msg_id"]) or {}
     try:
-        verdict = json.loads(rev.get("content") or "{}").get("verdict")
+        body = json.loads(rev.get("content") or "{}")
     except ValueError:
-        verdict = None
+        body = {}
+    verdict = body.get("verdict")
+    code_sha = common.sha256_text(code)
+    # MA-REVIEW-BIND-01: the decision must point at the exact implementation bytes, from a different identity.
+    if rev.get("kind") not in ("REVIEW", "ADJUDICATION"):
+        raise receipts.ReceiptRejected("REVIEW_KIND")
+    if final["impl_msg_id"] not in (rev.get("in_reply_to") or []):
+        raise receipts.ReceiptRejected("REVIEW_NOT_REPLY_TO_IMPLEMENTATION")
+    if (rev.get("meta") or {}).get("reviewed_content_sha256") != code_sha or impl.get("content_sha256") != code_sha:
+        raise receipts.ReceiptRejected("REVIEW_NOT_ON_THESE_BYTES")
+    if str(body.get("code_id", "")).lower()[:8] != code_sha[:8]:
+        raise receipts.ReceiptRejected("REVIEW_CODE_ID_MISMATCH")
+    if rev.get("from") == impl.get("from"):
+        raise receipts.ReceiptRejected("SELF_APPROVAL")
+    lt, lo = st.get("last_test") or {}, st.get("last_oracle") or {}
+    if lt.get("code_sha256") != code_sha or lo.get("code_sha256") != code_sha or not lt.get("passed") or not lo.get("passed"):
+        raise receipts.ReceiptRejected("RESULTS_NOT_ON_THESE_BYTES")
     vec = oracle.load(mission["mission_id"])
     return {"mission_id": mission["mission_id"], "microtask_id": mt["microtask_id"], "spec_sha256": _spec_sha(mt),
             "tests_sha256": common.sha256_text(mt["acceptance_tests"]),
@@ -469,9 +578,19 @@ def integrate(cp, mission, mt, final, token):
                 receipts.verify(receipt, expected=expected_receipt(cp, mission, mt, final, token, code))
             except receipts.ReceiptRejected as e:
                 return {"refused": "RECEIPT_" + e.reason}
-            rc, log = _git("log", "--oneline", "-200", "--grep", marker, "--fixed-strings")
-            if rc == 0 and log.strip():
-                return {"commit": log.split()[0], "idempotent_skip": True}
+            rc, log = _git("log", "--format=%H", "--grep", marker, "--fixed-strings")
+            shas = [x for x in log.split() if len(x) == 40] if rc == 0 else []
+            if shas:
+                # MA-REVIEW-BIND-01: idempotent only for the SAME receipt (attempt, bytes, decision); otherwise refuse.
+                for sha in shas:
+                    rc2, body = _git("log", "-1", "--format=%B", sha)
+                    if "receipt_mac=%s" % receipt["mac"] in body:
+                        rel = str(target.relative_to(REPO_ROOT)).replace("\\", "/")
+                        rc3, blob = _git("show", "%s:%s" % (sha, rel))
+                        if rc3 == 0 and blob.replace("\r\n", "\n").endswith(code.replace("\r\n", "\n").strip()):
+                            return {"commit": sha, "idempotent_skip": True, "verified_receipt_mac": True, "verified_bytes": True}
+                        return {"refused": "MARKER_BYTES_MISMATCH", "commit": sha}
+                return {"refused": "MARKER_OTHER_RECEIPT", "commits": shas[:5]}
             if not mission.get("integration_authorized"):
                 vdir = common.state_dir() / "verified" / mid
                 vdir.mkdir(parents=True, exist_ok=True)
@@ -584,6 +703,7 @@ def run_mission():
 
         def learn():
             if final["outcome"] in ("INTEGRATE", "VERIFIED_TRAINING"):
+                policy.record_verified(_digests(mission, mt), st["code"], mission["mission_id"], final["outcome"])
                 knowledge.add_knowledge(mission["mission_id"], "SUCCESS", "%s verificata (%s) dopo %d tentativi e %d revisioni; autore %s, revisore %s." % (
                     mt["function"], final["outcome"], st.get("attempt"), st.get("review_round"), final.get("author"), final.get("reviewer")), mission.get("tags", []))
             else:

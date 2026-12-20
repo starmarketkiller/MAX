@@ -1,0 +1,110 @@
+{
+ "mission_id": "MA-011",
+ "module": "chat_split",
+ "function": "split_message",
+ "cases": [
+  {
+   "args": [
+    "a b",
+    1
+   ],
+   "expect": [
+    "a",
+    "b"
+   ]
+  },
+  {
+   "args": [
+    "parola\nnuova riga qui",
+    8
+   ],
+   "expect": [
+    "parola",
+    "nuova",
+    "riga qui"
+   ]
+  },
+  {
+   "args": [
+    "xxxxxxxxx y",
+    9
+   ],
+   "expect": [
+    "xxxxxxxxx",
+    "y"
+   ]
+  },
+  {
+   "args": [
+    "aa bb",
+    2
+   ],
+   "expect": [
+    "aa",
+    "bb"
+   ]
+  },
+  {
+   "args": [
+    "aa bb",
+    3
+   ],
+   "expect": [
+    "aa",
+    "bb"
+   ]
+  },
+  {
+   "args": [
+    "",
+    1
+   ],
+   "expect": []
+  },
+  {
+   "args": [
+    "uno  due",
+    4
+   ],
+   "expect": [
+    "uno",
+    "due"
+   ]
+  },
+  {
+   "args": [
+    "αβγ δεζ",
+    3
+   ],
+   "expect": [
+    "αβγ",
+    "δεζ"
+   ]
+  },
+  {
+   "args": [
+    5,
+    3
+   ],
+   "raises": "TypeError"
+  },
+  {
+   "args": [
+    "x",
+    -1
+   ],
+   "raises": "ValueError"
+  },
+  {
+   "args": [
+    "tab\tsep\tok",
+    7
+   ],
+   "expect": [
+    "tab\tsep",
+    "ok"
+   ]
+  }
+ ],
+ "note": "Hidden oracle (MA03). Inputs differ from the acceptance tests. Expected values from a reference that passes the acceptance tests."
+}

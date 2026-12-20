@@ -1,0 +1,74 @@
+{
+ "mission_id": "MA-007",
+ "module": "holdout_guard",
+ "function": "sealed_window",
+ "cases": [
+  {
+   "args": [
+    "2025-05-03"
+   ],
+   "expect": "development_internal_validation"
+  },
+  {
+   "args": [
+    "2026-02-03"
+   ],
+   "expect": "locked_validation"
+  },
+  {
+   "args": [
+    "2026-02-04"
+   ],
+   "expect": "final_holdout"
+  },
+  {
+   "args": [
+    "2024-02-29"
+   ],
+   "expect": null
+  },
+  {
+   "args": [
+    "2025-02-29"
+   ],
+   "raises": "ValueError"
+  },
+  {
+   "args": [
+    "2026-09-17"
+   ],
+   "expect": null
+  },
+  {
+   "args": [
+    " 2025-01-01"
+   ],
+   "raises": "ValueError"
+  },
+  {
+   "args": [
+    "2025-01-01T00:00"
+   ],
+   "raises": "ValueError"
+  },
+  {
+   "args": [
+    null
+   ],
+   "raises": "TypeError"
+  },
+  {
+   "args": [
+    "0001-01-01"
+   ],
+   "expect": null
+  },
+  {
+   "args": [
+    "2025-06-31"
+   ],
+   "raises": "ValueError"
+  }
+ ],
+ "note": "Hidden oracle (MA03). Inputs differ from the acceptance tests. Expected values from a reference that passes the acceptance tests."
+}

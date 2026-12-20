@@ -1,0 +1,73 @@
+{
+  "mission_id": "MA-012",
+  "title": "Lettura dei modelli residenti in Ollama",
+  "goal": "Ricavare dai dati di /api/ps di Ollama la lista dei modelli residenti, per il governatore delle risorse e lo stato del PC.",
+  "tags": [
+    "ollama",
+    "resources",
+    "ram",
+    "status"
+  ],
+  "used_by": "Resource Governor e stato del PC su Jarvis Mobile",
+  "spec_revision": 1,
+  "spec_revision_note": "MA03: specifica eseguibile con passi algoritmici; oracolo nascosto da implementazione di riferimento.",
+  "microtasks": [
+    {
+      "microtask_id": "MA-012-T1",
+      "objective": "Ricavare dai dati di /api/ps di Ollama la lista dei modelli residenti, per il governatore delle risorse e lo stato del PC.",
+      "module": "ollama_ps",
+      "function": "resident_models",
+      "files_allowed": [
+        "server/jarvis_v1/minimum/generated/ollama_ps.py",
+        "server/jarvis_v1/minimum/generated/tests/test_ollama_ps.py"
+      ],
+      "inputs_outputs": "resident_models(payload: dict) -> list[dict] con chiavi name, size_gb, vram_gb",
+      "contract": {
+        "signature": "resident_models(payload: dict) -> list[dict] con chiavi name, size_gb, vram_gb",
+        "rules": [
+          "payload non dict -> TypeError; se payload['models'] manca o non e' una lista -> lista vuota",
+          "Per ogni voce: valida solo se e' un dict con 'name' stringa non vuota e 'size' int (non bool) >= 0; le altre si ignorano",
+          "size_gb = round(size / 1024**3, 2); vram_gb = round(size_vram / 1024**3, 2) se 'size_vram' e' int (non bool) >= 0, altrimenti 0.0",
+          "Ordina per size_gb decrescente e, a parita', per name crescente"
+        ],
+        "examples": {
+          "{\"models\": [{\"name\": \"gemma3:4b\", \"size\": 5368709120, \"size_vram\": 0}]}": [
+            {
+              "name": "gemma3:4b",
+              "size_gb": 5.0,
+              "vram_gb": 0.0
+            }
+          ]
+        },
+        "algorithm": [
+          "Se not isinstance(payload, dict): raise TypeError",
+          "models = payload.get('models'); se not isinstance(models, list): return []",
+          "def ok_int(x): return isinstance(x, int) and not isinstance(x, bool) and x >= 0",
+          "out = []; per m in models: se isinstance(m, dict) e isinstance(m.get('name'), str) e m['name'] e ok_int(m.get('size')): out.append({'name': m['name'], 'size_gb': round(m['size'] / 1024**3, 2), 'vram_gb': round(m['size_vram'] / 1024**3, 2) if ok_int(m.get('size_vram')) else 0.0})",
+          "out.sort(key=lambda d: (-d['size_gb'], d['name']))",
+          "return out"
+        ]
+      },
+      "allowed_imports": [],
+      "acceptance_tests": "import unittest\nfrom ollama_ps import resident_models as r\nG = 1024 ** 3\nclass T(unittest.TestCase):\n    def test_basic_sorted(self):\n        p = {\"models\": [{\"name\": \"qwen\", \"size\": 3 * G}, {\"name\": \"gemma\", \"size\": 5 * G, \"size_vram\": G // 2}]}\n        self.assertEqual(r(p), [{\"name\": \"gemma\", \"size_gb\": 5.0, \"vram_gb\": 0.5}, {\"name\": \"qwen\", \"size_gb\": 3.0, \"vram_gb\": 0.0}])\n    def test_tie_by_name(self):\n        p = {\"models\": [{\"name\": \"b\", \"size\": G}, {\"name\": \"a\", \"size\": G}]}\n        self.assertEqual([m[\"name\"] for m in r(p)], [\"a\", \"b\"])\n    def test_invalid_entries_skipped(self):\n        p = {\"models\": [None, {\"name\": \"\", \"size\": 1}, {\"name\": \"x\", \"size\": -1}, {\"name\": \"y\", \"size\": True}, {\"name\": \"z\", \"size\": 0}]}\n        self.assertEqual(r(p), [{\"name\": \"z\", \"size_gb\": 0.0, \"vram_gb\": 0.0}])\n    def test_no_models(self):\n        self.assertEqual(r({}), [])\n        self.assertEqual(r({\"models\": \"x\"}), [])\n    def test_type(self):\n        with self.assertRaises(TypeError):\n            r([])\n",
+      "baseline": "integration/minimum-autonomy-01 HEAD at assignment",
+      "forbidden": [
+        "I/O su file",
+        "rete",
+        "subprocess",
+        "import fuori elenco",
+        "modifica di file fuori da files_allowed",
+        "esecuzione fuori dal confinamento AppContainer"
+      ],
+      "budget": {
+        "implementation_attempts": 6,
+        "review_rounds": 3,
+        "test_timeout_s": 40,
+        "inference_timeout_s": 300,
+        "wall_budget_s": 2700
+      },
+      "escalation": "Scala di modelli locali decisa da Jarvis (policy.rank_models); poi quarantena e proposta motivata (mai premium automatico).",
+      "rollback": "Integrazione = un solo commit sul branch candidato; rollback = git revert <commit>. Nessun altro file toccato."
+    }
+  ]
+}

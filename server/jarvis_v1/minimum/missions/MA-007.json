@@ -1,0 +1,70 @@
+{
+  "mission_id": "MA-007",
+  "title": "Guardia delle finestre holdout sigillate",
+  "goal": "Dire se una data cade in una finestra holdout sigillata, per bloccare automaticamente l'accesso ai dati protetti.",
+  "tags": [
+    "holdout",
+    "guard",
+    "dates",
+    "safety"
+  ],
+  "used_by": "gate di ammissione delle future missioni Trading (holdout guard)",
+  "spec_revision": 1,
+  "spec_revision_note": "MA03: specifica eseguibile con passi algoritmici; oracolo nascosto da implementazione di riferimento.",
+  "microtasks": [
+    {
+      "microtask_id": "MA-007-T1",
+      "objective": "Dire se una data cade in una finestra holdout sigillata, per bloccare automaticamente l'accesso ai dati protetti.",
+      "module": "holdout_guard",
+      "function": "sealed_window",
+      "files_allowed": [
+        "server/jarvis_v1/minimum/generated/holdout_guard.py",
+        "server/jarvis_v1/minimum/generated/tests/test_holdout_guard.py"
+      ],
+      "inputs_outputs": "sealed_window(day: str) -> str | None",
+      "contract": {
+        "signature": "sealed_window(day: str) -> str | None",
+        "rules": [
+          "Input non stringa -> TypeError; stringa che non e' una data valida 'YYYY-MM-DD' -> ValueError",
+          "Finestre (estremi inclusi): development_internal_validation 2024-08-04..2025-05-03; locked_validation 2025-05-04..2026-02-03; final_holdout 2026-02-04..2026-09-16",
+          "Restituisce il nome della finestra che contiene la data, altrimenti None"
+        ],
+        "examples": {
+          "2025-05-04": "locked_validation",
+          "2026-09-17": null
+        },
+        "algorithm": [
+          "Se day non e' str: raise TypeError",
+          "Se re.fullmatch(r'\\d{4}-\\d{2}-\\d{2}', day) e' None: raise ValueError",
+          "d = datetime.date.fromisoformat(day) (lascia propagare ValueError per date impossibili)",
+          "WINDOWS = [('development_internal_validation', date(2024,8,4), date(2025,5,3)), ('locked_validation', date(2025,5,4), date(2026,2,3)), ('final_holdout', date(2026,2,4), date(2026,9,16))]",
+          "per (name, a, b) in WINDOWS: se a <= d <= b: return name",
+          "return None"
+        ]
+      },
+      "allowed_imports": [
+        "datetime",
+        "re"
+      ],
+      "acceptance_tests": "import unittest\nfrom holdout_guard import sealed_window as w\nclass T(unittest.TestCase):\n    def test_inside(self):\n        self.assertEqual(w(\"2024-12-25\"), \"development_internal_validation\")\n        self.assertEqual(w(\"2025-10-01\"), \"locked_validation\")\n        self.assertEqual(w(\"2026-05-05\"), \"final_holdout\")\n    def test_bounds(self):\n        self.assertEqual(w(\"2024-08-04\"), \"development_internal_validation\")\n        self.assertEqual(w(\"2026-09-16\"), \"final_holdout\")\n        self.assertIsNone(w(\"2024-08-03\"))\n    def test_outside(self):\n        self.assertIsNone(w(\"2023-01-01\"))\n        self.assertIsNone(w(\"2026-12-20\"))\n    def test_invalid(self):\n        for bad in [\"2025-13-01\", \"2025/01/01\", \"20250101\", \"2025-1-01\"]:\n            with self.assertRaises(ValueError):\n                w(bad)\n    def test_type(self):\n        with self.assertRaises(TypeError):\n            w(20250101)\n",
+      "baseline": "integration/minimum-autonomy-01 HEAD at assignment",
+      "forbidden": [
+        "I/O su file",
+        "rete",
+        "subprocess",
+        "import fuori elenco",
+        "modifica di file fuori da files_allowed",
+        "esecuzione fuori dal confinamento AppContainer"
+      ],
+      "budget": {
+        "implementation_attempts": 6,
+        "review_rounds": 3,
+        "test_timeout_s": 40,
+        "inference_timeout_s": 300,
+        "wall_budget_s": 2700
+      },
+      "escalation": "Scala di modelli locali decisa da Jarvis (policy.rank_models); poi quarantena e proposta motivata (mai premium automatico).",
+      "rollback": "Integrazione = un solo commit sul branch candidato; rollback = git revert <commit>. Nessun altro file toccato."
+    }
+  ]
+}

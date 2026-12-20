@@ -283,21 +283,78 @@ class TestClaims(_State):
 
 
 class TestLeaseHeartbeat(_State):
-    def test_renew_extends_and_expiry_fences(self):
+    """Controlled clock (VEGETA 21:30: the 2 s sleep-based test failed once under load). No sleeps: time is injected into
+    TaskQueue and integrity, so expiry/renewal boundaries are exact and load-independent."""
+    def test_renew_extends_and_expiry_fences_with_controlled_clock(self):
+        from datetime import datetime as _dt, timedelta as _td, timezone as _tz
+        from orchestrator_v1.core import task_queue as tq
         from jarvis_v1.minimum import integrity, loop
-        old = integrity.LEASE_S
-        integrity.LEASE_S = 2
+        clock = {"t": _dt(2026, 12, 21, 0, 0, 0, tzinfo=_tz.utc)}
+
+        class FakeDT(_dt):
+            @classmethod
+            def now(cls, tz=None):
+                return clock["t"]
+        orig_tq, orig_in = tq.datetime, integrity.datetime
+        tq.datetime, integrity.datetime = FakeDT, FakeDT
         try:
             loop.seed()
             q = loop.queue()
             rec, tok = integrity.acquire(q)
-            time.sleep(1.2); integrity.renew(q, rec["task_id"], tok)
-            time.sleep(1.2); q.assert_claim(rec["task_id"], tok)                        # alive thanks to the heartbeat
-            time.sleep(2.2)
+            lease = integrity.LEASE_S
+            clock["t"] += _td(seconds=lease - 1); q.assert_claim(rec["task_id"], tok)          # 1 s before expiry: valid
+            integrity.renew(q, rec["task_id"], tok)                                               # heartbeat -> new lease from now
+            clock["t"] += _td(seconds=lease - 1); q.assert_claim(rec["task_id"], tok)          # valid only thanks to renewal
+            clock["t"] += _td(seconds=1)                                                         # exactly at expiry
             with self.assertRaises(AssertionError):
-                integrity.renew(q, rec["task_id"], tok)                                 # no heartbeat -> fenced out
+                q.assert_claim(rec["task_id"], tok)
+            with self.assertRaises(AssertionError):
+                integrity.renew(q, rec["task_id"], tok)                                           # no renewal after expiry
+            rec2, tok2 = integrity.acquire(q)                                                     # expired lease -> takeover
+            self.assertEqual((rec2["task_id"], rec2["dispatch_claim"]["takeover_of"]), (rec["task_id"], tok))
         finally:
-            integrity.LEASE_S = old
+            tq.datetime, integrity.datetime = orig_tq, orig_in
+
+
+class TestReviewBinding(_State):
+    """MA-REVIEW-BIND-01: the receipt is refused unless the decision points at the exact implementation bytes."""
+    def setUp(self):
+        super().setUp()
+        from jarvis_v1.minimum import loop, messages, receipts, common
+        self.loop, self.msg, self.r, self.c = loop, messages, receipts, common
+        self.m = loop.load_catalog()["MA-005"]; self.mt = self.m["microtasks"][0]
+        self.code = "def mission_progress(steps):\n    return {}\n"
+        self.sha = common.sha256_text(self.code)
+        self.impl = messages.post("MA-005", "agent-a", "jarvis", "IMPLEMENTATION", self.code)
+        self.cp = loop.Checkpoint("TASK_MA_005")
+        self.cp.data["state"] = {"code": self.code, "attempt": 1, "last_test": {"passed": True, "code_sha256": self.sha, "summary": {"tests_run": 3}},
+                                 "last_oracle": {"passed": True, "code_sha256": self.sha, "cases": 8, "mismatches": 0, "vectors_sha256": "v"}}
+
+    def review(self, **kw):
+        body = {"code_id": kw.pop("cid", self.sha[:8]), "verdict": kw.pop("verdict", "APPROVE"), "issues": []}
+        rm = self.msg.post("MA-005", kw.pop("frm", "agent-b"), "agent-a", kw.pop("kind", "REVIEW"), json.dumps(body),
+                           in_reply_to=kw.pop("reply", [self.impl["msg_id"]]), meta={"reviewed_content_sha256": kw.pop("rsha", self.sha)})
+        return {"impl_msg_id": self.impl["msg_id"], "review_msg_id": rm["msg_id"]}
+
+    def rej(self, final, reason):
+        with self.assertRaises(self.r.ReceiptRejected) as cm:
+            self.loop.expected_receipt(self.cp, self.m, self.mt, final, "t" * 32, self.code)
+        self.assertEqual(cm.exception.reason, reason)
+
+    def test_bound_review_accepted(self):
+        exp = self.loop.expected_receipt(self.cp, self.m, self.mt, self.review(), "t" * 32, self.code)
+        self.assertEqual((exp["code_sha256"], exp["review_verdict"], exp["reviewer"]), (self.sha, "APPROVE", "agent-b"))
+
+    def test_unbound_reviews_rejected(self):
+        self.rej(self.review(reply=[]), "REVIEW_NOT_REPLY_TO_IMPLEMENTATION")
+        self.rej(self.review(rsha="0" * 64), "REVIEW_NOT_ON_THESE_BYTES")
+        self.rej(self.review(cid="deadbeef"), "REVIEW_CODE_ID_MISMATCH")
+        self.rej(self.review(frm="agent-a"), "SELF_APPROVAL")
+        self.rej(self.review(kind="DIAGNOSIS"), "REVIEW_KIND")
+        self.cp.data["state"]["last_oracle"] = dict(self.cp.data["state"]["last_oracle"], code_sha256="1" * 64)
+        self.rej(self.review(), "RESULTS_NOT_ON_THESE_BYTES")
+        self.cp.data["state"]["last_oracle"] = dict(self.cp.data["state"]["last_oracle"], code_sha256=self.sha, passed=False)
+        self.rej(self.review(), "RESULTS_NOT_ON_THESE_BYTES")
 
 
 # ------------------------------------------------------------------ P0 concurrent integration uniqueness (real git, real AppContainer recheck)
@@ -349,7 +406,8 @@ class TestConcurrentIntegration(_State):
             self.assertEqual(rec["task_id"], "TASK_MA_005")
             mt = loop.load_catalog()["MA-005"]["microtasks"][0]
             im = messages.post("MA-005", "agent-a", "jarvis", "IMPLEMENTATION", REF_MA005)
-            rm = messages.post("MA-005", "agent-b", "agent-a", "REVIEW", json.dumps({"code_id": im["content_sha256"][:8], "verdict": "APPROVE", "issues": []}), in_reply_to=[im["msg_id"]])
+            rm = messages.post("MA-005", "agent-b", "agent-a", "REVIEW", json.dumps({"code_id": im["content_sha256"][:8], "verdict": "APPROVE", "issues": []}), in_reply_to=[im["msg_id"]],
+                               meta={"reviewed_content_sha256": im["content_sha256"]})
             tr = confine.run_tests(mt["module"], REF_MA005, mt["acceptance_tests"])
             orc = confine.run_oracle(mt["module"], REF_MA005, oracle.load("MA-005"))
             self.assertTrue(tr["passed"]); self.assertTrue(orc["passed"], orc)
@@ -369,6 +427,13 @@ class TestConcurrentIntegration(_State):
             log = g("log", "--oneline", "--grep", "[MA-005-T1]", "--fixed-strings").stdout.strip().splitlines()
             self.assertEqual(len(log), 1, (results, outs))
             self.assertEqual(sorted(bool(r.get("idempotent_skip")) for r in results), [False, True], results)
+            # a different receipt (new attempt) for an already integrated marker is refused, never silently skipped
+            cp.data["state"]["attempt"] = 2
+            cp.data["steps"].pop("11b_receipt", None); cp.data["steps"].pop("12_integrate", None); cp.save()
+            loop.issue_receipt(cp, loop.load_catalog()["MA-005"], mt, final, tok)
+            cp.data["steps"].pop("12_integrate", None)
+            self.assertEqual(loop.integrate(cp, loop.load_catalog()["MA-005"], mt, final, tok).get("refused"), "MARKER_OTHER_RECEIPT")
+            self.assertEqual(len(g("log", "--oneline", "--grep", "[MA-005-T1]", "--fixed-strings").stdout.strip().splitlines()), 1)
             # a stale (taken-over) claim cannot integrate
             q.transition("TASK_MA_005", "RUNNING", dispatch_claim=dict(q.get("TASK_MA_005")["dispatch_claim"], token="0" * 32))
             cp.data["steps"].pop("12_integrate", None)

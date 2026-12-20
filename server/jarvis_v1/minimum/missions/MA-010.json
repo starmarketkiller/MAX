@@ -1,0 +1,74 @@
+{
+  "mission_id": "MA-010",
+  "title": "Testo delle notifiche di risultato",
+  "goal": "Comporre il testo della notifica di Jarvis Mobile quando una missione termina.",
+  "tags": [
+    "notification",
+    "mobile",
+    "missions",
+    "results"
+  ],
+  "used_by": "Jarvis Mobile: notifica dei risultati delle missioni",
+  "spec_revision": 1,
+  "spec_revision_note": "MA03: specifica eseguibile con passi algoritmici; oracolo nascosto da implementazione di riferimento.",
+  "microtasks": [
+    {
+      "microtask_id": "MA-010-T1",
+      "objective": "Comporre il testo della notifica di Jarvis Mobile quando una missione termina.",
+      "module": "notify_text",
+      "function": "result_notification",
+      "files_allowed": [
+        "server/jarvis_v1/minimum/generated/notify_text.py",
+        "server/jarvis_v1/minimum/generated/tests/test_notify_text.py"
+      ],
+      "inputs_outputs": "result_notification(result: dict) -> dict con chiavi title, body",
+      "contract": {
+        "signature": "result_notification(result: dict) -> dict con chiavi title, body",
+        "rules": [
+          "result non dict -> TypeError; manca 'mission_id' o non e' stringa -> ValueError",
+          "outcome (result.get('outcome')): INTEGRATED -> 'integrata'; VERIFIED_TRAINING -> 'verificata (addestramento)'; QUARANTINE -> 'in quarantena'; ADMISSION_REFUSED -> 'rifiutata'; altro o assente -> 'terminata'",
+          "title = '<mission_id> <stato>'",
+          "body: parti separate da ' · ' nell'ordine: 'commit ' + primi 8 caratteri di result['commit'] se e' una stringa non vuota; 'motivo: ' + result['reason'] se e' una stringa non vuota; '<n> tentativi' se result['attempts'] e' int (non bool) >= 0",
+          "body vuoto -> 'nessun dettaglio'; body piu' lungo di 180 caratteri -> primi 179 caratteri + '…'"
+        ],
+        "examples": {
+          "{\"mission_id\": \"MA-005\", \"outcome\": \"INTEGRATED\", \"commit\": \"bd896f11aa\", \"attempts\": 2}": {
+            "title": "MA-005 integrata",
+            "body": "commit bd896f11 · 2 tentativi"
+          }
+        },
+        "algorithm": [
+          "Se not isinstance(result, dict): raise TypeError",
+          "mid = result.get('mission_id'); se not isinstance(mid, str): raise ValueError",
+          "STATI = {'INTEGRATED': 'integrata', 'VERIFIED_TRAINING': 'verificata (addestramento)', 'QUARANTINE': 'in quarantena', 'ADMISSION_REFUSED': 'rifiutata'}",
+          "title = mid + ' ' + STATI.get(result.get('outcome'), 'terminata')",
+          "parts = []; c = result.get('commit'); se isinstance(c, str) e c: parts.append('commit ' + c[:8])",
+          "r = result.get('reason'); se isinstance(r, str) e r: parts.append('motivo: ' + r)",
+          "a = result.get('attempts'); se isinstance(a, int) e not isinstance(a, bool) e a >= 0: parts.append('%d tentativi' % a)",
+          "body = ' · '.join(parts) or 'nessun dettaglio'; se len(body) > 180: body = body[:179] + '…'",
+          "return {'title': title, 'body': body}"
+        ]
+      },
+      "allowed_imports": [],
+      "acceptance_tests": "import unittest\nfrom notify_text import result_notification as n\nclass T(unittest.TestCase):\n    def test_integrated(self):\n        self.assertEqual(n({\"mission_id\": \"MA-001\", \"outcome\": \"INTEGRATED\", \"commit\": \"5a6a8829ffff\", \"attempts\": 1}),\n                         {\"title\": \"MA-001 integrata\", \"body\": \"commit 5a6a8829 · 1 tentativi\"})\n    def test_quarantine(self):\n        self.assertEqual(n({\"mission_id\": \"LDC-007\", \"outcome\": \"QUARANTINE\", \"reason\": \"ATTEMPTS_EXHAUSTED\"}),\n                         {\"title\": \"LDC-007 in quarantena\", \"body\": \"motivo: ATTEMPTS_EXHAUSTED\"})\n    def test_unknown_and_empty(self):\n        self.assertEqual(n({\"mission_id\": \"X\"}), {\"title\": \"X terminata\", \"body\": \"nessun dettaglio\"})\n    def test_truncate(self):\n        b = n({\"mission_id\": \"X\", \"outcome\": \"QUARANTINE\", \"reason\": \"r\" * 300})[\"body\"]\n        self.assertEqual(len(b), 180)\n        self.assertTrue(b.endswith(\"…\"))\n    def test_errors(self):\n        with self.assertRaises(TypeError):\n            n([])\n        with self.assertRaises(ValueError):\n            n({\"outcome\": \"INTEGRATED\"})\n",
+      "baseline": "integration/minimum-autonomy-01 HEAD at assignment",
+      "forbidden": [
+        "I/O su file",
+        "rete",
+        "subprocess",
+        "import fuori elenco",
+        "modifica di file fuori da files_allowed",
+        "esecuzione fuori dal confinamento AppContainer"
+      ],
+      "budget": {
+        "implementation_attempts": 6,
+        "review_rounds": 3,
+        "test_timeout_s": 40,
+        "inference_timeout_s": 300,
+        "wall_budget_s": 2700
+      },
+      "escalation": "Scala di modelli locali decisa da Jarvis (policy.rank_models); poi quarantena e proposta motivata (mai premium automatico).",
+      "rollback": "Integrazione = un solo commit sul branch candidato; rollback = git revert <commit>. Nessun altro file toccato."
+    }
+  ]
+}

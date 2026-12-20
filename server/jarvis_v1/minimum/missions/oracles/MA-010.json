@@ -1,0 +1,113 @@
+{
+ "mission_id": "MA-010",
+ "module": "notify_text",
+ "function": "result_notification",
+ "cases": [
+  {
+   "args": [
+    {
+     "mission_id": "MA-009",
+     "outcome": "VERIFIED_TRAINING",
+     "attempts": 0
+    }
+   ],
+   "expect": {
+    "title": "MA-009 verificata (addestramento)",
+    "body": "0 tentativi"
+   }
+  },
+  {
+   "args": [
+    {
+     "mission_id": "A",
+     "outcome": "ADMISSION_REFUSED",
+     "reason": "STOP_PRESENT",
+     "commit": ""
+    }
+   ],
+   "expect": {
+    "title": "A rifiutata",
+    "body": "motivo: STOP_PRESENT"
+   }
+  },
+  {
+   "args": [
+    {
+     "mission_id": "A",
+     "attempts": true
+    }
+   ],
+   "expect": {
+    "title": "A terminata",
+    "body": "nessun dettaglio"
+   }
+  },
+  {
+   "args": [
+    {
+     "mission_id": "A",
+     "attempts": -1,
+     "commit": "abc"
+    }
+   ],
+   "expect": {
+    "title": "A terminata",
+    "body": "commit abc"
+   }
+  },
+  {
+   "args": [
+    {
+     "mission_id": 5
+    }
+   ],
+   "raises": "ValueError"
+  },
+  {
+   "args": [
+    null
+   ],
+   "raises": "TypeError"
+  },
+  {
+   "args": [
+    {
+     "mission_id": "A",
+     "outcome": "integrated"
+    }
+   ],
+   "expect": {
+    "title": "A terminata",
+    "body": "nessun dettaglio"
+   }
+  },
+  {
+   "args": [
+    {
+     "mission_id": "A",
+     "commit": "cccccccccccccccccccccccccccccccccccccccc",
+     "reason": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+     "attempts": 3
+    }
+   ],
+   "expect": {
+    "title": "A terminata",
+    "body": "commit cccccccc · motivo: xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx…"
+   }
+  },
+  {
+   "args": [
+    {
+     "mission_id": "",
+     "outcome": "QUARANTINE",
+     "reason": null
+    }
+   ],
+   "expect": {
+    "title": " in quarantena",
+    "body": "nessun dettaglio"
+   }
+  }
+ ],
+ "note": "Hidden oracle (MA03). Inputs differ from the acceptance tests. Expected values from a reference that passes the acceptance tests."
+}

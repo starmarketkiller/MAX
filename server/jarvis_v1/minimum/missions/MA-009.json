@@ -1,0 +1,72 @@
+{
+  "mission_id": "MA-009",
+  "title": "Oscuramento dei segreti nei testi",
+  "goal": "Oscurare password, token e chiavi nei testi prima di mostrarli su Jarvis Mobile o nei log.",
+  "tags": [
+    "redaction",
+    "secrets",
+    "mobile",
+    "logs",
+    "security"
+  ],
+  "used_by": "notifiche e registro di Jarvis Mobile; log del ciclo",
+  "spec_revision": 1,
+  "spec_revision_note": "MA03: specifica eseguibile con passi algoritmici; oracolo nascosto da implementazione di riferimento.",
+  "microtasks": [
+    {
+      "microtask_id": "MA-009-T1",
+      "objective": "Oscurare password, token e chiavi nei testi prima di mostrarli su Jarvis Mobile o nei log.",
+      "module": "redact",
+      "function": "redact_secrets",
+      "files_allowed": [
+        "server/jarvis_v1/minimum/generated/redact.py",
+        "server/jarvis_v1/minimum/generated/tests/test_redact.py"
+      ],
+      "inputs_outputs": "redact_secrets(text: str) -> str",
+      "contract": {
+        "signature": "redact_secrets(text: str) -> str",
+        "rules": [
+          "Input non stringa -> TypeError",
+          "Regola 1: 'password', 'passwd', 'pwd', 'token', 'secret', 'api_key', 'apikey' (case-insensitive, parola intera) seguiti da spazi opzionali, ':' o '=', spazi opzionali e un valore senza spazi: il valore diventa [REDACTED] (la chiave e il separatore restano)",
+          "Regola 2: 'Bearer ' (case-insensitive) seguito da un valore senza spazi: il valore diventa [REDACTED]",
+          "Regola 3: chiavi Tailscale 'tskey-' seguite da [A-Za-z0-9-]+ diventano [REDACTED]",
+          "Regola 4: sequenze esadecimali isolate di 32 o piu' caratteri diventano [REDACTED]",
+          "Applica le regole nell'ordine 1, 2, 3, 4; il resto del testo resta identico"
+        ],
+        "examples": {
+          "login ok, Password = hunter2 (rete)": "login ok, Password = [REDACTED] (rete)"
+        },
+        "algorithm": [
+          "Se text non e' str: raise TypeError",
+          "t = re.sub(r'(?i)\\b(password|passwd|pwd|token|secret|api_key|apikey)(\\s*[:=]\\s*)\\S+', lambda m: m.group(1) + m.group(2) + '[REDACTED]', text)",
+          "t = re.sub(r'(?i)\\b(bearer )\\S+', lambda m: m.group(1) + '[REDACTED]', t)",
+          "t = re.sub(r'tskey-[A-Za-z0-9-]+', '[REDACTED]', t)",
+          "t = re.sub(r'\\b[0-9a-fA-F]{32,}\\b', '[REDACTED]', t)",
+          "return t"
+        ]
+      },
+      "allowed_imports": [
+        "re"
+      ],
+      "acceptance_tests": "import unittest\nfrom redact import redact_secrets as r\nclass T(unittest.TestCase):\n    def test_key_value(self):\n        self.assertEqual(r(\"token=abc123 resto\"), \"token=[REDACTED] resto\")\n        self.assertEqual(r(\"API_KEY: sk-1\"), \"API_KEY: [REDACTED]\")\n    def test_bearer(self):\n        self.assertEqual(r(\"Authorization: Bearer eyJ.x.y\"), \"Authorization: Bearer [REDACTED]\")\n    def test_tailscale(self):\n        self.assertEqual(r(\"chiave tskey-auth-k123-ABC fine\"), \"chiave [REDACTED] fine\")\n    def test_hex(self):\n        self.assertEqual(r(\"sha \" + \"a\" * 64 + \".\"), \"sha [REDACTED].\")\n        self.assertEqual(r(\"id \" + \"a\" * 31), \"id \" + \"a\" * 31)\n    def test_untouched_and_type(self):\n        self.assertEqual(r(\"tokenizer pronto, password non impostata\"), \"tokenizer pronto, password non impostata\")\n        with self.assertRaises(TypeError):\n            r(None)\n",
+      "baseline": "integration/minimum-autonomy-01 HEAD at assignment",
+      "forbidden": [
+        "I/O su file",
+        "rete",
+        "subprocess",
+        "import fuori elenco",
+        "modifica di file fuori da files_allowed",
+        "esecuzione fuori dal confinamento AppContainer"
+      ],
+      "budget": {
+        "implementation_attempts": 6,
+        "review_rounds": 3,
+        "test_timeout_s": 40,
+        "inference_timeout_s": 300,
+        "wall_budget_s": 2700
+      },
+      "escalation": "Scala di modelli locali decisa da Jarvis (policy.rank_models); poi quarantena e proposta motivata (mai premium automatico).",
+      "rollback": "Integrazione = un solo commit sul branch candidato; rollback = git revert <commit>. Nessun altro file toccato."
+    }
+  ]
+}

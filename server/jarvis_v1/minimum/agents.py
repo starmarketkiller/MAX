@@ -73,11 +73,28 @@ def _cancellable(call, agent_id, model):
     return box.get("r") or {"success": False, "error": "INFERENCE_THREAD_NO_RESULT"}
 
 
-def infer(agent_id, prompt, *, json_mode=False, model=None, timeout=300, num_predict=900, temperature=0.2):
-    """One local inference as `agent_id`. Returns dict with success, text, model, timings, prompt_sha256."""
+def prompt_sha(agent_id, prompt):
+    return common.sha256_text(IDENTITIES[agent_id]["system"] + "\n\n" + prompt)
+
+
+def infer(agent_id, prompt, *, json_mode=False, model=None, timeout=300, num_predict=900, temperature=0.2, cache=False):
+    """One local inference as `agent_id`. Returns dict with success, text, model, timings, prompt_sha256.
+    cache=True (MA03, only for low-temperature review/adjudication calls): an identical (agent, model, params, prompt)
+    already answered successfully is served from the inference cache without calling the model again."""
     ident = IDENTITIES[agent_id]
     chosen = model or ident["model"]
     full = ident["system"] + "\n\n" + prompt
+    key = None
+    if cache:
+        from . import policy
+        key = policy.cache_key(agent_id, chosen, full, json_mode=json_mode, num_predict=num_predict, temperature=temperature)
+        hit = policy.cache_get(key)
+        if hit:
+            common.append_jsonl(common.state_dir() / "inference_usage.jsonl", {
+                "at": common.now_iso(), "agent": agent_id, "model": chosen, "success": True, "cached": True, "wall_s": 0,
+                "endpoint": "inference_cache", "premium": False})
+            return {"success": True, "response_text": hit["response_text"], "model": chosen, "agent_id": agent_id, "cached": True,
+                    "prompt_sha256": common.sha256_text(full), "prompt_chars": len(full), "wall_seconds": 0, "wall_total_s": 0}
     # Resource Governor gap (MA2-F06): admission is evaluated BEFORE ollama_worker unloads this process's other models,
     # so our own resident model could block the next one until keep_alive expires. Release only models WE loaded.
     for m in sorted(getattr(ow, "_LOADED_BY_US", set())):
@@ -101,6 +118,9 @@ def infer(agent_id, prompt, *, json_mode=False, model=None, timeout=300, num_pre
         "endpoint": ow.OLLAMA_BASE, "premium": False})
     if res.get("success"):
         _touch(agent_id)
+        if key:
+            from . import policy
+            policy.cache_put(key, agent_id, chosen, res)
     return res
 
 

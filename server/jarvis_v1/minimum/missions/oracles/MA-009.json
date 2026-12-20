@@ -1,0 +1,82 @@
+{
+ "mission_id": "MA-009",
+ "module": "redact",
+ "function": "redact_secrets",
+ "cases": [
+  {
+   "args": [
+    "PWD=x y"
+   ],
+   "expect": "PWD=[REDACTED] y"
+  },
+  {
+   "args": [
+    "secret:\tqq"
+   ],
+   "expect": "secret:\t[REDACTED]"
+  },
+  {
+   "args": [
+    "mypassword=abc"
+   ],
+   "expect": "mypassword=abc"
+  },
+  {
+   "args": [
+    "BEARER abc def"
+   ],
+   "expect": "BEARER [REDACTED] def"
+  },
+  {
+   "args": [
+    "tskey-client-XyZ_9"
+   ],
+   "expect": "[REDACTED]_9"
+  },
+  {
+   "args": [
+    "GGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGG"
+   ],
+   "expect": "GGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGG"
+  },
+  {
+   "args": [
+    "A1A1A1A1A1A1A1A1A1A1A1A1A1A1A1A1"
+   ],
+   "expect": "[REDACTED]"
+  },
+  {
+   "args": [
+    "token = "
+   ],
+   "expect": "token = "
+  },
+  {
+   "args": [
+    "nessun segreto qui"
+   ],
+   "expect": "nessun segreto qui"
+  },
+  {
+   "args": [
+    [
+     "token=x"
+    ]
+   ],
+   "raises": "TypeError"
+  },
+  {
+   "args": [
+    "password=a token=b"
+   ],
+   "expect": "password=[REDACTED] token=[REDACTED]"
+  },
+  {
+   "args": [
+    "xffffffffffffffffffffffffffffffffffffffff"
+   ],
+   "expect": "xffffffffffffffffffffffffffffffffffffffff"
+  }
+ ],
+ "note": "Hidden oracle (MA03). Inputs differ from the acceptance tests. Expected values from a reference that passes the acceptance tests."
+}

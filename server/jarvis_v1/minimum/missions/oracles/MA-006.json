@@ -1,0 +1,83 @@
+{
+ "mission_id": "MA-006",
+ "module": "sha256_manifest",
+ "function": "parse_sha256_manifest",
+ "cases": [
+  {
+   "args": [
+    "FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF *SHA256SUMS.txt\n"
+   ],
+   "expect": {
+    "SHA256SUMS.txt": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
+   }
+  },
+  {
+   "args": [
+    "\n\n\n"
+   ],
+   "expect": {}
+  },
+  {
+   "args": [
+    "  1111111111111111111111111111111111111111111111111111111111111111    padded path.txt   \n"
+   ],
+   "expect": {
+    "padded path.txt": "1111111111111111111111111111111111111111111111111111111111111111"
+   }
+  },
+  {
+   "args": [
+    "1111111111111111111111111111111111111111111111111111111111111111  a\n2222222222222222222222222222222222222222222222222222222222222222  a\n"
+   ],
+   "raises": "ValueError"
+  },
+  {
+   "args": [
+    "1111111111111111111111111111111111111111111111111111111111111111\ta"
+   ],
+   "raises": "ValueError"
+  },
+  {
+   "args": [
+    "gggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggg  a"
+   ],
+   "raises": "ValueError"
+  },
+  {
+   "args": [
+    "# only comment"
+   ],
+   "expect": {}
+  },
+  {
+   "args": [
+    "1111111111111111111111111111111111111111111111111111111111111111  *"
+   ],
+   "expect": {
+    "*": "1111111111111111111111111111111111111111111111111111111111111111"
+   }
+  },
+  {
+   "args": [
+    null
+   ],
+   "raises": "TypeError"
+  },
+  {
+   "args": [
+    "1111111111111111111111111111111111111111111111111111111111111111  a\n#x\n3333333333333333333333333333333333333333333333333333333333333333 b"
+   ],
+   "expect": {
+    "a": "1111111111111111111111111111111111111111111111111111111111111111",
+    "b": "3333333333333333333333333333333333333333333333333333333333333333"
+   }
+  },
+  {
+   "args": [
+    "11111111111111111111111111111111111111111111111111111111111111111  a"
+   ],
+   "raises": "ValueError"
+  }
+ ],
+ "note": "Hidden oracle (MA03). Inputs differ from the acceptance tests. Expected values from a reference that passes the acceptance tests."
+}

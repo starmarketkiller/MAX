@@ -1,0 +1,70 @@
+{
+  "mission_id": "MA-014",
+  "title": "Stima del tempo residuo di una missione",
+  "goal": "Stimare il tempo residuo di una missione dai passi completati, per la vista missioni di Jarvis Mobile.",
+  "tags": [
+    "eta",
+    "progress",
+    "missions",
+    "mobile"
+  ],
+  "used_by": "Jarvis Mobile: vista missioni",
+  "spec_revision": 1,
+  "spec_revision_note": "MA03: specifica eseguibile con passi algoritmici; oracolo nascosto da implementazione di riferimento.",
+  "microtasks": [
+    {
+      "microtask_id": "MA-014-T1",
+      "objective": "Stimare il tempo residuo di una missione dai passi completati, per la vista missioni di Jarvis Mobile.",
+      "module": "mission_eta",
+      "function": "eta_seconds",
+      "files_allowed": [
+        "server/jarvis_v1/minimum/generated/mission_eta.py",
+        "server/jarvis_v1/minimum/generated/tests/test_mission_eta.py"
+      ],
+      "inputs_outputs": "eta_seconds(elapsed_s, done: int, total: int) -> int | None",
+      "contract": {
+        "signature": "eta_seconds(elapsed_s, done: int, total: int) -> int | None",
+        "rules": [
+          "done e total devono essere int (non bool), altrimenti TypeError; elapsed_s int o float (non bool), altrimenti TypeError",
+          "Valori negativi, done > total, elapsed_s NaN o infinito -> ValueError",
+          "total == 0 -> 0; done == total -> 0; done == 0 (con total > 0) -> None (stima impossibile)",
+          "Altrimenti: round(elapsed_s / done * (total - done)) come int (arrotondamento di Python, al pari piu' vicino)"
+        ],
+        "examples": {
+          "[120, 2, 5]": 180
+        },
+        "algorithm": [
+          "def is_int(x): return isinstance(x, int) and not isinstance(x, bool)",
+          "Se not is_int(done) o not is_int(total) o isinstance(elapsed_s, bool) o not isinstance(elapsed_s, (int, float)): raise TypeError",
+          "Se isinstance(elapsed_s, float) e (math.isnan(elapsed_s) o math.isinf(elapsed_s)): raise ValueError",
+          "Se elapsed_s < 0 o done < 0 o total < 0 o done > total: raise ValueError",
+          "Se total == 0 o done == total: return 0",
+          "Se done == 0: return None",
+          "return int(round(elapsed_s / done * (total - done)))"
+        ]
+      },
+      "allowed_imports": [
+        "math"
+      ],
+      "acceptance_tests": "import unittest\nfrom mission_eta import eta_seconds as e\nclass T(unittest.TestCase):\n    def test_basic(self):\n        self.assertEqual(e(120, 2, 5), 180)\n        self.assertEqual(e(10.0, 3, 4), 3)\n    def test_edges(self):\n        self.assertEqual(e(50, 4, 4), 0)\n        self.assertEqual(e(0, 0, 0), 0)\n        self.assertIsNone(e(30, 0, 3))\n    def test_value_errors(self):\n        for args in [(-1, 1, 2), (1, 3, 2), (1, -1, 2), (float(\"nan\"), 1, 2)]:\n            with self.assertRaises(ValueError):\n                e(*args)\n    def test_type_errors(self):\n        for args in [(\"1\", 1, 2), (1, 1.0, 2), (1, True, 2), (True, 1, 2)]:\n            with self.assertRaises(TypeError):\n                e(*args)\n",
+      "baseline": "integration/minimum-autonomy-01 HEAD at assignment",
+      "forbidden": [
+        "I/O su file",
+        "rete",
+        "subprocess",
+        "import fuori elenco",
+        "modifica di file fuori da files_allowed",
+        "esecuzione fuori dal confinamento AppContainer"
+      ],
+      "budget": {
+        "implementation_attempts": 6,
+        "review_rounds": 3,
+        "test_timeout_s": 40,
+        "inference_timeout_s": 300,
+        "wall_budget_s": 2700
+      },
+      "escalation": "Scala di modelli locali decisa da Jarvis (policy.rank_models); poi quarantena e proposta motivata (mai premium automatico).",
+      "rollback": "Integrazione = un solo commit sul branch candidato; rollback = git revert <commit>. Nessun altro file toccato."
+    }
+  ]
+}

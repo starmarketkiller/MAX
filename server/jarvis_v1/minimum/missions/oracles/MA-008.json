@@ -1,0 +1,147 @@
+{
+ "mission_id": "MA-008",
+ "module": "replay_diff",
+ "function": "first_divergence",
+ "cases": [
+  {
+   "args": [
+    [],
+    []
+   ],
+   "expect": -1
+  },
+  {
+   "args": [
+    [
+     {
+      "t": 1,
+      "z": {
+       "b": 1,
+       "a": 2
+      }
+     }
+    ],
+    [
+     {
+      "z": {
+       "a": 2,
+       "b": 1
+      },
+      "t": 1
+     }
+    ]
+   ],
+   "expect": -1
+  },
+  {
+   "args": [
+    [
+     1,
+     2,
+     3
+    ],
+    [
+     1,
+     2
+    ]
+   ],
+   "expect": 2
+  },
+  {
+   "args": [
+    [
+     "è"
+    ],
+    [
+     "e"
+    ]
+   ],
+   "expect": 0
+  },
+  {
+   "args": [
+    [
+     true
+    ],
+    [
+     1
+    ]
+   ],
+   "expect": 0
+  },
+  {
+   "args": [
+    [
+     null
+    ],
+    [
+     null,
+     null
+    ]
+   ],
+   "expect": 1
+  },
+  {
+   "args": [
+    [
+     [
+      1,
+      [
+       2
+      ]
+     ]
+    ],
+    [
+     [
+      1,
+      [
+       2,
+       3
+      ]
+     ]
+    ]
+   ],
+   "expect": 0
+  },
+  {
+   "args": [
+    {
+     "a": 1
+    },
+    [
+     1
+    ]
+   ],
+   "raises": "TypeError"
+  },
+  {
+   "args": [
+    [
+     {
+      "$float": "inf"
+     }
+    ],
+    [
+     1
+    ]
+   ],
+   "raises": "ValueError"
+  },
+  {
+   "args": [
+    [
+     0,
+     {
+      "x": null
+     }
+    ],
+    [
+     0,
+     {}
+    ]
+   ],
+   "expect": 1
+  }
+ ],
+ "note": "Hidden oracle (MA03). Inputs differ from the acceptance tests. Expected values from a reference that passes the acceptance tests."
+}

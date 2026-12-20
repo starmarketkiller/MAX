@@ -1,0 +1,143 @@
+{
+ "mission_id": "MA-015",
+ "module": "inference_summary",
+ "function": "summarize_usage",
+ "cases": [
+  {
+   "args": [
+    [
+     {
+      "model": "q",
+      "success": 1,
+      "premium": 0
+     }
+    ]
+   ],
+   "expect": {
+    "models": {
+     "q": {
+      "calls": 1,
+      "ok": 0,
+      "cached": 0,
+      "seconds": 0.0
+     }
+    },
+    "total_calls": 1,
+    "premium": 1
+   }
+  },
+  {
+   "args": [
+    [
+     {
+      "model": "q",
+      "premium": null
+     },
+     {
+      "model": "q",
+      "premium": false,
+      "wall_s": 0.04
+     }
+    ]
+   ],
+   "expect": {
+    "models": {
+     "q": {
+      "calls": 2,
+      "ok": 0,
+      "cached": 0,
+      "seconds": 0.0
+     }
+    },
+    "total_calls": 2,
+    "premium": 1
+   }
+  },
+  {
+   "args": [
+    [
+     {
+      "model": "q",
+      "wall_s": "3"
+     },
+     {
+      "model": "r",
+      "success": true,
+      "cached": true
+     }
+    ]
+   ],
+   "expect": {
+    "models": {
+     "q": {
+      "calls": 1,
+      "ok": 0,
+      "cached": 0,
+      "seconds": 0.0
+     },
+     "r": {
+      "calls": 1,
+      "ok": 1,
+      "cached": 1,
+      "seconds": 0.0
+     }
+    },
+    "total_calls": 2,
+    "premium": 2
+   }
+  },
+  {
+   "args": [
+    {
+     "x": 1
+    }
+   ],
+   "raises": "TypeError"
+  },
+  {
+   "args": [
+    [
+     [],
+     5,
+     {
+      "model": 7
+     }
+    ]
+   ],
+   "expect": {
+    "models": {},
+    "total_calls": 0,
+    "premium": 0
+   }
+  },
+  {
+   "args": [
+    [
+     {
+      "model": "q",
+      "wall_s": 0.05,
+      "premium": false
+     },
+     {
+      "model": "q",
+      "wall_s": 0.1,
+      "premium": false
+     }
+    ]
+   ],
+   "expect": {
+    "models": {
+     "q": {
+      "calls": 2,
+      "ok": 0,
+      "cached": 0,
+      "seconds": 0.2
+     }
+    },
+    "total_calls": 2,
+    "premium": 0
+   }
+  }
+ ],
+ "note": "Hidden oracle (MA03). Inputs differ from the acceptance tests. Expected values from a reference that passes the acceptance tests."
+}

@@ -1,0 +1,134 @@
+{
+ "mission_id": "MA-012",
+ "module": "ollama_ps",
+ "function": "resident_models",
+ "cases": [
+  {
+   "args": [
+    {
+     "models": [
+      {
+       "name": "m",
+       "size": 1234567890,
+       "size_vram": 987654321
+      }
+     ]
+    }
+   ],
+   "expect": [
+    {
+     "name": "m",
+     "size_gb": 1.15,
+     "vram_gb": 0.92
+    }
+   ]
+  },
+  {
+   "args": [
+    {
+     "models": []
+    }
+   ],
+   "expect": []
+  },
+  {
+   "args": [
+    {
+     "models": [
+      {
+       "name": "m",
+       "size": 1.5
+      }
+     ]
+    }
+   ],
+   "expect": []
+  },
+  {
+   "args": [
+    {
+     "models": [
+      {
+       "name": "a",
+       "size": 10000000000
+      },
+      {
+       "name": "B",
+       "size": 10000000000
+      }
+     ]
+    }
+   ],
+   "expect": [
+    {
+     "name": "B",
+     "size_gb": 9.31,
+     "vram_gb": 0.0
+    },
+    {
+     "name": "a",
+     "size_gb": 9.31,
+     "vram_gb": 0.0
+    }
+   ]
+  },
+  {
+   "args": [
+    {
+     "models": null
+    }
+   ],
+   "expect": []
+  },
+  {
+   "args": [
+    "x"
+   ],
+   "raises": "TypeError"
+  },
+  {
+   "args": [
+    {
+     "models": [
+      {
+       "name": "m",
+       "size": 5,
+       "size_vram": -3
+      },
+      {
+       "size": 9
+      }
+     ]
+    }
+   ],
+   "expect": [
+    {
+     "name": "m",
+     "size_gb": 0.0,
+     "vram_gb": 0.0
+    }
+   ]
+  },
+  {
+   "args": [
+    {
+     "models": [
+      {
+       "name": "m",
+       "size": 2147483648,
+       "size_vram": true
+      }
+     ]
+    }
+   ],
+   "expect": [
+    {
+     "name": "m",
+     "size_gb": 2.0,
+     "vram_gb": 0.0
+    }
+   ]
+  }
+ ],
+ "note": "Hidden oracle (MA03). Inputs differ from the acceptance tests. Expected values from a reference that passes the acceptance tests."
+}

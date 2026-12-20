@@ -1,0 +1,73 @@
+{
+  "mission_id": "MA-011",
+  "title": "Suddivisione dei messaggi di chat",
+  "goal": "Spezzare un messaggio lungo di Jarvis in parti che rispettano il limite della chat mobile, senza tagliare le parole.",
+  "tags": [
+    "chat",
+    "mobile",
+    "text",
+    "split"
+  ],
+  "used_by": "Jarvis Mobile: chat",
+  "spec_revision": 1,
+  "spec_revision_note": "MA03: specifica eseguibile con passi algoritmici; oracolo nascosto da implementazione di riferimento.",
+  "microtasks": [
+    {
+      "microtask_id": "MA-011-T1",
+      "objective": "Spezzare un messaggio lungo di Jarvis in parti che rispettano il limite della chat mobile, senza tagliare le parole.",
+      "module": "chat_split",
+      "function": "split_message",
+      "files_allowed": [
+        "server/jarvis_v1/minimum/generated/chat_split.py",
+        "server/jarvis_v1/minimum/generated/tests/test_chat_split.py"
+      ],
+      "inputs_outputs": "split_message(text: str, max_len: int) -> list[str]",
+      "contract": {
+        "signature": "split_message(text: str, max_len: int) -> list[str]",
+        "rules": [
+          "text non stringa -> TypeError; max_len non int, bool, o < 1 -> ValueError",
+          "Lavora su rest = text.strip(); finche' rest non e' vuoto: se len(rest) <= max_len, l'ultima parte e' rest",
+          "Altrimenti cerca l'ultimo spazio bianco (str.isspace) nelle posizioni 1..max_len di rest (incluso l'indice max_len): se c'e', la parte e' rest[:i].rstrip() e si continua con rest[i:].lstrip()",
+          "Se non c'e' nessuno spazio, taglio netto: parte = rest[:max_len], si continua con rest[max_len:].lstrip()",
+          "Testo vuoto o solo spazi -> lista vuota"
+        ],
+        "examples": {
+          "[\"uno due tre\", 7]": [
+            "uno due",
+            "tre"
+          ]
+        },
+        "algorithm": [
+          "Se not isinstance(text, str): raise TypeError",
+          "Se isinstance(max_len, bool) o not isinstance(max_len, int) o max_len < 1: raise ValueError",
+          "parts = []; rest = text.strip()",
+          "while rest: se len(rest) <= max_len: parts.append(rest); break",
+          "  cut = -1; per i in range(min(max_len, len(rest) - 1), 0, -1): se rest[i].isspace(): cut = i; break",
+          "  se cut > 0: parts.append(rest[:cut].rstrip()); rest = rest[cut:].lstrip()",
+          "  altrimenti: parts.append(rest[:max_len]); rest = rest[max_len:].lstrip()",
+          "return parts"
+        ]
+      },
+      "allowed_imports": [],
+      "acceptance_tests": "import unittest\nfrom chat_split import split_message as s\nclass T(unittest.TestCase):\n    def test_short(self):\n        self.assertEqual(s(\"  ciao  \", 10), [\"ciao\"])\n    def test_words(self):\n        self.assertEqual(s(\"alfa beta gamma delta\", 10), [\"alfa beta\", \"gamma\", \"delta\"])\n    def test_hard_cut(self):\n        self.assertEqual(s(\"abcdefghij\", 4), [\"abcd\", \"efgh\", \"ij\"])\n    def test_empty(self):\n        self.assertEqual(s(\" \\n \", 5), [])\n    def test_errors(self):\n        with self.assertRaises(TypeError):\n            s(None, 5)\n        for bad in (0, True, 2.0):\n            with self.assertRaises(ValueError):\n                s(\"x\", bad)\n",
+      "baseline": "integration/minimum-autonomy-01 HEAD at assignment",
+      "forbidden": [
+        "I/O su file",
+        "rete",
+        "subprocess",
+        "import fuori elenco",
+        "modifica di file fuori da files_allowed",
+        "esecuzione fuori dal confinamento AppContainer"
+      ],
+      "budget": {
+        "implementation_attempts": 6,
+        "review_rounds": 3,
+        "test_timeout_s": 40,
+        "inference_timeout_s": 300,
+        "wall_budget_s": 2700
+      },
+      "escalation": "Scala di modelli locali decisa da Jarvis (policy.rank_models); poi quarantena e proposta motivata (mai premium automatico).",
+      "rollback": "Integrazione = un solo commit sul branch candidato; rollback = git revert <commit>. Nessun altro file toccato."
+    }
+  ]
+}
