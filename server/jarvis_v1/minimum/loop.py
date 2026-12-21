@@ -379,7 +379,9 @@ def run_microtask(cp, mission, mt):
                     knowledge.add_failure(mid, "ORACLE_MISMATCH", "%s: test verdi ma oracolo indipendente fallito (%s casi)." % (spec["function"], orc.get("mismatches")), mission.get("tags", []))
                     st["history"][-1]["failure_signature"] = "ORACLE_MISMATCH:%s" % orc.get("mismatches")
                     _outcome(st, mid, False)
-                    st["phase"] = "DIAGNOSE" if st["attempt"] < max_attempts else "IMPLEMENT"
+                    # MA3-F17: alternate authors on the oracle path too - agent-b never patches its own patch
+                    last_author = (messages.get(impl_msg_id) or {}).get("from")
+                    st["phase"] = "DIAGNOSE" if st["attempt"] < max_attempts and last_author != "agent-b" else "IMPLEMENT"
                     cp.save()
                     continue
             if tr.get("refused") == "CONFINEMENT_NOT_QUALIFIED":

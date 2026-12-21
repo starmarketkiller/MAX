@@ -137,7 +137,9 @@ def rank_models(ladder=DEFAULT_LADDER, stats=None, min_attempts=4):
 def choose_implementer(history, ladder):
     """Current rung: advance after STAGNATION consecutive failed attempts of the same rung that made no progress
     (same failure signature, same code, or inference error). Returns (agent, model, rung_index, reason)."""
-    impls = [h for h in history if h.get("rung") is not None and h.get("implementer_attempt")]
+    # MA3-F06: patches attempted while a rung is current count towards its stagnation (they share its failure)
+    impls = [dict(h, implementer_attempt=True) for h in history if h.get("rung") is not None and "code_sha256" in h or h.get("implementer_attempt")]
+    impls = [h for h in impls if h.get("rung") is not None]
     rung = 0
     streak, last_sig = 0, None
     for h in impls:
