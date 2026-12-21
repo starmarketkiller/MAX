@@ -21,9 +21,9 @@ from pathlib import Path
 
 from orchestrator_v1.core.task_queue import TaskQueue
 
-from . import capabilities, candidates, policy, agents, common, confine, integrity, knowledge, messages, oracle, receipts
+from . import capabilities, candidates, delegation, policy, agents, common, confine, integrity, knowledge, messages, oracle, receipts
 
-LOOP_VERSION = "minimum-loop 4.0.0 (full-capability-01)"
+LOOP_VERSION = "minimum-loop 5.0.0 (delegated-autonomy-01)"
 CATALOG_DIR = common.PACKAGE_DIR / "missions"
 REPO_ROOT = pathlib.Path(os.environ.get("NEXUS_MIN_REPO") or str(common.CANDIDATE_ROOT))
 GENERATED_DIR = REPO_ROOT / "server" / "jarvis_v1" / "minimum" / "generated"
@@ -164,7 +164,18 @@ class Checkpoint:
         common.atomic_write_json(self.path, self.data)
 
 
+def _delegation_guard():
+    """DA01: a delegated mission re-checks its delegation (signature, expiry, revocation, STOP) at every step/attempt."""
+    did = _CTX.get("delegation_id")
+    if did:
+        try:
+            delegation.load(did)
+        except delegation.DelegationError as e:
+            raise common.Stopped("DELEGATION:" + e.reason)
+
+
 def _renew():
+    _delegation_guard()
     if _CTX["task_id"] and _CTX["token"]:
         integrity.renew(queue(), _CTX["task_id"], _CTX["token"])
 
@@ -246,6 +257,38 @@ def _from_best(st, mid, previous, failure):
             "best_candidate": b["code_sha256"]}
 
 
+ROLE_OF = {"agent-a": "implementer", "agent-b": "reviewer", "agent-c": "arbiter", "jarvis": "coordinator", "verifier": "coordinator", "oracle": "coordinator"}
+
+
+def _form_team(q, task_id, token):
+    """DA01 Workforce: dynamic team under the delegation; direct messages through the ORIGINAL TeamExchange + EventLedger."""
+    from jarvis_v1.team_collaboration import TeamExchange
+    from orchestrator_v1.core.ledger import EventLedger
+    from .delegated_team import DelegatedTeam
+    team = DelegatedTeam(_CTX["delegation_id"], q, task_id, token)
+    _CTX["team"] = team
+    _CTX["exchange"] = TeamExchange(team, EventLedger(str(common.state_dir() / "team_ledger_v1.jsonl")), max_messages=32)
+    _CTX["team_budget_noted"] = False
+
+
+def _post(mission_id, sender, recipient, kind, content, **kw):
+    """messages.post + the same message, as digests, between team members through TeamExchange (when a team exists)."""
+    m = getattr(messages, "post")(mission_id, sender, recipient, kind, content, **kw)
+    ex, team = _CTX.get("exchange"), _CTX.get("team")
+    if ex and team:
+        a, b = ROLE_OF.get(sender), ROLE_OF.get(recipient)
+        if a and b and a != b and a in team.grants and b in team.grants:
+            try:
+                ex.send(team.grants[a].secret, b, m["msg_id"], {"kind": kind, "content_sha256": m["content_sha256"], "in_reply_to": m["in_reply_to"]})
+            except delegation.DelegationError as e:
+                raise common.Stopped("DELEGATION:" + e.reason)
+            except ValueError as e:
+                if "budget" in str(e) and not _CTX.get("team_budget_noted"):
+                    _CTX["team_budget_noted"] = True
+                    _event(event="TEAM_MESSAGE_BUDGET_REACHED", task=_CTX.get("task_id"))
+    return m
+
+
 def _outcome(st, mid, verified):
     """Measured outcome per implementer (agent, model) for rank_models; patches and reuse are attributed to their author."""
     m = messages.get(st.get("impl_msg_id")) or {}
@@ -280,7 +323,7 @@ def run_microtask(cp, mission, mt):
     sel = step(cp, "05_select", select)
     stages = sel["stages"]
     st.setdefault("stage", 0)
-    step(cp, "06_assign", lambda: messages.post(mid, "jarvis", "agent-a", "ASSIGN",
+    step(cp, "06_assign", lambda: _post(mid, "jarvis", "agent-a", "ASSIGN",
                                                 json.dumps({"spec": spec, "lessons": lessons}, ensure_ascii=False))["msg_id"])
 
     budget = mt["budget"]
@@ -317,7 +360,7 @@ def run_microtask(cp, mission, mt):
                 hit = policy.reuse_verified(_digests(mission, mt))
                 if hit and hit["code_sha256"] == sel["reuse"]["code_sha256"]:
                     st["attempt"] += 1
-                    m = messages.post(mid, "jarvis", "jarvis", "IMPLEMENTATION", hit["code"], meta={"deterministic": "verified_reuse", "attempt": st["attempt"],
+                    m = _post(mid, "jarvis", "jarvis", "IMPLEMENTATION", hit["code"], meta={"deterministic": "verified_reuse", "attempt": st["attempt"],
                                                                                                       "reuse_of_mission": hit["mission_id"]})
                     impl_msg_id = st["impl_msg_id"] = m["msg_id"]
                     st["code"] = hit["code"]
@@ -356,7 +399,7 @@ def run_microtask(cp, mission, mt):
                 continue
             code = agents.extract_code(res["response_text"])
             parent = [st["last_review_msg_id"]] if st.get("last_review_msg_id") else []
-            m = messages.post(mid, agent, "jarvis", "IMPLEMENTATION", code, in_reply_to=parent + ([impl_msg_id] if impl_msg_id else []),
+            m = _post(mid, agent, "jarvis", "IMPLEMENTATION", code, in_reply_to=parent + ([impl_msg_id] if impl_msg_id else []),
                               meta={"model": model, "attempt": st["attempt"], "prompt_sha256": res["prompt_sha256"], "rung": rung, "why": why, "stage": st["stage"],
                                     "wall_s": res.get("wall_seconds"), "eval_count": res.get("eval_count")})
             impl_msg_id = st["impl_msg_id"] = m["msg_id"]
@@ -377,7 +420,7 @@ def run_microtask(cp, mission, mt):
             tr["code_sha256"] = common.sha256_text(code)
             tr["stage"] = st["stage"]
             test_text = json.dumps({k: tr.get(k) for k in ("passed", "refused", "violations", "summary", "exit_code", "timed_out")}, ensure_ascii=False)
-            tm = messages.post(mid, "verifier", "jarvis", "TEST_RESULT", test_text, in_reply_to=[impl_msg_id],
+            tm = _post(mid, "verifier", "jarvis", "TEST_RESULT", test_text, in_reply_to=[impl_msg_id],
                                meta={"code_sha256": common.sha256_text(code), "seconds": tr.get("seconds")})
             st["history"].append({"attempt": st["attempt"], "author": (messages.get(impl_msg_id) or {}).get("from"), "code_sha256": common.sha256_text(code), "tests_passed": tr.get("passed"),
                                   "refused": tr.get("refused"), "violations": tr.get("violations"), "summary": tr.get("summary"),
@@ -402,7 +445,7 @@ def run_microtask(cp, mission, mt):
                     {"executed": False, "passed": False, "refused": "NO_ORACLE"}
                 orc["code_sha256"] = orc.get("code_sha256") or common.sha256_text(code)
                 st["last_oracle"] = orc
-                om = messages.post(mid, "oracle", "jarvis", "ORACLE_RESULT",
+                om = _post(mid, "oracle", "jarvis", "ORACLE_RESULT",
                                    json.dumps({k: orc.get(k) for k in ("passed", "cases", "mismatches", "refused")}), in_reply_to=[impl_msg_id],
                                    meta={"code_sha256": common.sha256_text(code), "vectors_sha256": orc.get("vectors_sha256")})
                 st["history"][-1].update({"oracle_passed": orc.get("passed"), "oracle_mismatches": orc.get("mismatches"), "oracle_msg_id": om["msg_id"]})
@@ -463,7 +506,7 @@ def run_microtask(cp, mission, mt):
                 continue
             analysis, patch, cid = agents.split_patch(dres.get("response_text")) if dres.get("success") else ("", "", "")
             causal = cid == impl["content_sha256"][:8]
-            dm = messages.post(mid, "agent-b", "agent-a", "DIAGNOSIS", analysis or (dres.get("error") or "")[:600],
+            dm = _post(mid, "agent-b", "agent-a", "DIAGNOSIS", analysis or (dres.get("error") or "")[:600],
                                in_reply_to=[impl_msg_id, st["history"][-1].get("test_msg_id")],
                                meta={"model": agents.IDENTITIES["agent-b"]["model"], "prompt_sha256": dres.get("prompt_sha256"),
                                      "reviewed_content_sha256": impl["content_sha256"], "hash_cited_correctly": causal, "wall_s": dres.get("wall_seconds"),
@@ -474,7 +517,7 @@ def run_microtask(cp, mission, mt):
                                   "patch_proposed": bool(patch), "patch_used": usable, "reviewer_error": dres.get("error")})
             if usable:
                 st["attempt"] += 1
-                pm = messages.post(mid, "agent-b", "jarvis", "IMPLEMENTATION", patch, in_reply_to=[dm["msg_id"], impl_msg_id],
+                pm = _post(mid, "agent-b", "jarvis", "IMPLEMENTATION", patch, in_reply_to=[dm["msg_id"], impl_msg_id],
                                    meta={"model": agents.IDENTITIES["agent-b"]["model"], "attempt": st["attempt"], "kind": "PATCH_OF", "patch_of": impl["content_sha256"]})
                 impl_msg_id = st["impl_msg_id"] = pm["msg_id"]
                 st["code"] = patch
@@ -499,7 +542,7 @@ def run_microtask(cp, mission, mt):
                 continue
             review = agents.parse_review(rres.get("response_text")) if rres.get("success") else None
             causal = bool(review) and review["code_id"] == impl["content_sha256"][:8]
-            rm = messages.post(mid, reviewer, impl["from"], "REVIEW", json.dumps(review or {"unparsed": (rres.get("response_text") or rres.get("error") or "")[:600]}, ensure_ascii=False),
+            rm = _post(mid, reviewer, impl["from"], "REVIEW", json.dumps(review or {"unparsed": (rres.get("response_text") or rres.get("error") or "")[:600]}, ensure_ascii=False),
                                in_reply_to=[impl_msg_id], meta={"model": agents.IDENTITIES[reviewer]["model"], "prompt_sha256": rres.get("prompt_sha256"),
                                                                 "reviewed_content_sha256": impl["content_sha256"], "hash_cited_correctly": causal,
                                                                 "wall_s": rres.get("wall_seconds"), "prompt_embeds_impl": agents.numbered(impl["content"]) in rprompt})
@@ -544,7 +587,7 @@ def run_microtask(cp, mission, mt):
                         break
                     continue
                 adj = agents.parse_review(ares.get("response_text")) if ares.get("success") else None
-                am = messages.post(mid, "agent-c", "jarvis", "ADJUDICATION", json.dumps(adj or {"unparsed": (ares.get("response_text") or ares.get("error") or "")[:400]}, ensure_ascii=False),
+                am = _post(mid, "agent-c", "jarvis", "ADJUDICATION", json.dumps(adj or {"unparsed": (ares.get("response_text") or ares.get("error") or "")[:400]}, ensure_ascii=False),
                                    in_reply_to=[impl_msg_id, rm["msg_id"]], meta={"model": agents.IDENTITIES["agent-c"]["model"], "prompt_sha256": ares.get("prompt_sha256"),
                                                                                   "reviewed_content_sha256": impl["content_sha256"],
                                                                                   "hash_cited_correctly": bool(adj) and adj["code_id"] == impl["content_sha256"][:8]})
@@ -731,6 +774,24 @@ def run_mission():
                 raise common.Stopped("admission")
             q.transition(task_id, "BLOCKED", _claim_token=token, minimum_result={"outcome": "ADMISSION_REFUSED", "reason": e.reason})
             return {"task_id": task_id, "outcome": "ADMISSION_REFUSED", "reason": e.reason}
+        # DA01: a mission approved by the Jarvis operator identity must sit inside an active, untampered owner delegation
+        did = params.get("delegation_id")
+        if did or str(params.get("approved_by", "")).startswith("jarvis-operator:"):
+            try:
+                drec = delegation.load(did)
+                if params.get("approved_by") != drec["operator"]:
+                    raise delegation.DelegationError("APPROVER_NOT_THE_DELEGATED_OPERATOR")
+                why = delegation.perimeter_check(drec, mission)
+                if why:
+                    raise delegation.DelegationError(why)
+            except delegation.DelegationError as e:
+                _event(event="DELEGATION_REFUSED", task=task_id, reason=e.reason)
+                if did and delegation.ID_RE.fullmatch(str(did)):
+                    delegation.activity(did, "MISSION_REFUSED", {"task_id": task_id, "reason": e.reason})
+                q.transition(task_id, "BLOCKED", _claim_token=token, minimum_result={"outcome": "AWAITING_AUTHORIZATION", "reason": e.reason})
+                return {"task_id": task_id, "outcome": "AWAITING_AUTHORIZATION", "reason": e.reason}
+            _CTX["delegation_id"] = did
+            delegation.activity(did, "MISSION_STARTED", {"task_id": task_id, "mission_id": mission["mission_id"]})
         # FCC01: Capability Registry + trading action gate + deterministic worker, after the fail-closed admission
         try:
             capres = step(cp, "01b_capabilities", lambda: dict(trading=capabilities.trading_action_check(mission),
@@ -739,6 +800,8 @@ def run_mission():
             _event(event="ADMISSION_REFUSED", task=task_id, reason=e.reason, detail=e.detail)
             q.transition(task_id, "BLOCKED", _claim_token=token, minimum_result={"outcome": "ADMISSION_REFUSED", "reason": e.reason})
             return {"task_id": task_id, "outcome": "ADMISSION_REFUSED", "reason": e.reason}
+        if _CTX.get("delegation_id") and mission.get("microtasks"):
+            _form_team(q, task_id, token)
         if mission.get("deterministic"):
             try:
                 res = step(cp, "07_deterministic", lambda: capabilities.run_deterministic(mission["deterministic"]))
@@ -803,8 +866,23 @@ def run_mission():
             q.transition(task_id, "BLOCKED", _claim_token=token, minimum_result={"outcome": "QUARANTINE", "reason": final.get("reason")})
         q.release_claim(task_id, token)
         return {"task_id": task_id, "outcome": final["outcome"], "reason": final.get("reason"), "commit": commit}
+    except common.Stopped as s:
+        r = str(s)
+        if r.startswith("DELEGATION:") and r != "DELEGATION:STOP_PRESENT":
+            # revocation / expiry / tampering during execution: the mission stops here and waits for a new authorization
+            _event(event="DELEGATION_HALT", task=task_id, reason=r)
+            delegation.activity(_CTX["delegation_id"], "MISSION_HALTED", {"task_id": task_id, "reason": r[11:]})
+            q.transition(task_id, "BLOCKED", _claim_token=token, minimum_result={"outcome": "AWAITING_AUTHORIZATION", "reason": r[11:]})
+            q.release_claim(task_id, token)
+            return {"task_id": task_id, "outcome": "DELEGATION_HALTED", "reason": r[11:]}
+        raise
     finally:
-        _CTX.update(task_id=None, token=None)
+        if _CTX.get("team"):
+            try:
+                _CTX["team"].close()
+            except Exception:  # noqa: BLE001
+                pass
+        _CTX.update(task_id=None, token=None, delegation_id=None, team=None, exchange=None)
 
 
 def _route(rec):
@@ -873,7 +951,7 @@ class LoopLock:
         self.path.unlink(missing_ok=True)
 
 
-def run(max_missions=1):
+def run(max_missions=1, delegation_id=None):
     agents.register_identities()
     results = []
     with LoopLock():
@@ -886,6 +964,13 @@ def run(max_missions=1):
                     _event(event="STOP_HONOURED")
                     break
                 common.atomic_write_json(common.state_dir() / "loop_status.json", {"running": True, "pid": os.getpid(), "since": common.now_iso()})
+                if delegation_id:
+                    from . import delegated_planner
+                    try:
+                        _event(event="DELEGATED_PLAN", **{"delegation": delegation_id, **delegated_planner.plan(delegation_id)})
+                    except delegation.DelegationError as e:
+                        _event(event="DELEGATION_CANNOT_ACT", delegation=delegation_id, reason=e.reason)
+                        break
                 try:
                     r = run_mission()
                 except AssertionError as e:            # lost/expired claim or refused transition: stop, never continue blindly
@@ -902,6 +987,12 @@ def run(max_missions=1):
                     break
                 results.append(r)
                 _event(event="MISSION_DONE", **r)
+                if delegation_id and r.get("task_id"):
+                    rr = queue().get(r["task_id"])
+                    if (rr.get("action_params") or {}).get("delegation_id") == delegation_id:
+                        delegation.activity(delegation_id, "MISSION_DONE", {k: r.get(k) for k in ("task_id", "outcome", "reason", "commit")})
+                if r.get("outcome") == "DELEGATION_HALTED":
+                    break
         finally:
             common.atomic_write_json(common.state_dir() / "loop_status.json", {"running": False, "last_results": results, "until": common.now_iso()})
             _event(event="LOOP_END", results=results)
@@ -914,6 +1005,7 @@ def main(argv=None):
     sub.add_parser("seed")
     r = sub.add_parser("run")
     r.add_argument("--max", type=int, default=1)
+    r.add_argument("--delegation", default=None)
     rq = sub.add_parser("requeue")
     rq.add_argument("task_id")
     rq.add_argument("--note", default="")
@@ -923,7 +1015,7 @@ def main(argv=None):
     if a.cmd == "seed":
         print(json.dumps(seed()))
     elif a.cmd == "run":
-        print(json.dumps(run(a.max), ensure_ascii=False, indent=1))
+        print(json.dumps(run(a.max, delegation_id=a.delegation), ensure_ascii=False, indent=1))
     elif a.cmd == "requeue":
         print(json.dumps(requeue(a.task_id, a.note)))
     elif a.cmd == "status":

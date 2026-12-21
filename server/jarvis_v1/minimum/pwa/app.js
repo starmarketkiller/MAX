@@ -43,7 +43,7 @@ function openTab(t) {
   current = t;
   document.querySelectorAll("nav button").forEach((b) => b.classList.toggle("on", b.dataset.tab === t));
   document.querySelectorAll(".tab").forEach((s) => { s.hidden = s.id !== "tab-" + t; });
-  ({ stato: loadStato, missioni: loadMissioni, agenti: loadAgenti, registro: loadRegistro, info: loadInfo }[t] || (() => {}))();
+  ({ stato: loadStato, missioni: loadMissioni, delega: loadDelega, agenti: loadAgenti, registro: loadRegistro, info: loadInfo }[t] || (() => {}))();
 }
 
 function addMsg(who, text, meta) {
@@ -150,6 +150,60 @@ $("goalForm").addEventListener("submit", async (ev) => {
   alertLine(r.data.ok ? "Proposta " + r.data.task_id + " in attesa di approvazione." : "Errore: " + r.data.error); loadMissioni();
 });
 function alertLine(t) { const p = el("p", "muted", t); $("missioni").prepend(p); }
+
+const DEPS = ["engineering", "trading", "chart", "research", "platform"];
+function dlgMsg(r, ok) {
+  const e = r.data && r.data.error;
+  const txt = { REAUTH_REQUIRED: "Serve un accesso recente: esci e rientra.", OWNER_SESSION_REQUIRED: "Sessione non valida.",
+    OBJECTIVES_INVALID: "Scrivi almeno un obiettivo.", DELEGATION_REVOKED: "Delega revocata.", DELEGATION_EXPIRED: "Delega scaduta.",
+    LOOP_ALREADY_RUNNING: "Il ciclo è già in esecuzione.", STOP_PRESENT: "STOP attivo: premi Riprendi prima." }[e];
+  alert(e ? (txt || e) : ok);
+}
+async function loadDelega() {
+  const deps = $("dlgDeps");
+  if (!deps.childElementCount) DEPS.forEach((d) => { const l = el("label", null, " " + d); const c = el("input"); c.type = "checkbox"; c.value = d; c.checked = d === "engineering"; l.prepend(c); deps.appendChild(l); });
+  const r = await api("/api/delegations");
+  const box = $("delega"); box.textContent = "";
+  if (r.status !== 200) { box.appendChild(el("p", "note", "Deleghe non disponibili.")); return; }
+  if (!r.data.delegations.length) box.appendChild(el("p", "note", "Nessuna delega. Jarvis non agisce in autonomia finché non ne autorizzi una."));
+  r.data.delegations.slice().reverse().forEach((d) => {
+    const c = el("div", "card");
+    if (d.error) { c.appendChild(el("b", null, d.delegation_id + " — " + d.error)); box.appendChild(c); return; }
+    c.appendChild(el("b", null, d.delegation_id + " · rev " + d.revision + " · " + (d.active ? "ATTIVA" : d.revoked ? "REVOCATA" : "SCADUTA")));
+    c.appendChild(el("div", "note", "Identità: " + d.operator));
+    c.appendChild(el("div", null, "Obiettivi: " + d.objectives.join(" · ")));
+    c.appendChild(el("div", "note", "Reparti: " + d.departments.join(", ") + " · Strumenti: " + d.tools.join(", ")));
+    c.appendChild(el("div", "note", "File: " + d.file_globs.join(", ") + " · Missioni: " + d.mission_patterns.join(", ")));
+    c.appendChild(el("div", "note", "Risorse: RAM " + d.resources.max_ram_gb + " GB, " + d.resources.max_missions + " missioni, " + d.resources.max_inferences_per_mission + " inferenze/missione · Premium 0 €"));
+    if (d.active) c.appendChild(el("div", "note", "Scade tra " + Math.round(d.seconds_left / 3600 * 10) / 10 + " h"));
+    c.appendChild(el("div", "note", "Registro attività: " + (d.activity_chain_ok ? "integro" : "ALTERATO")));
+    d.missions.forEach((m) => c.appendChild(el("div", "note", "• " + m.task_id + " — " + m.state + (m.result ? " (" + m.result + ")" : ""))));
+    const row = el("div", "row");
+    if (d.active) {
+      const go = el("button", null, "Avvia missioni delegate");
+      go.onclick = async () => { dlgMsg(await api("/api/delegations/" + d.delegation_id + "/start", {}), "Ciclo delegato avviato."); loadDelega(); };
+      const ext = el("button", "ghost", "Proroga 8 h");
+      ext.onclick = async () => { dlgMsg(await api("/api/delegations/" + d.delegation_id + "/modify", { hours: d.seconds_left / 3600 + 8 }), "Nuova revisione firmata."); loadDelega(); };
+      const rv = el("button", "danger", "Revoca subito");
+      rv.onclick = async () => { if (!confirm("Revocare la delega? Le missioni in corso si fermano al passo successivo.")) return; dlgMsg(await api("/api/delegations/" + d.delegation_id + "/revoke", {}), "Delega revocata."); loadDelega(); };
+      row.append(go, ext, rv);
+    }
+    const act = el("button", "ghost", "Attività");
+    act.onclick = async () => { const a = await api("/api/delegations/" + d.delegation_id + "/activity"); const pre = el("pre", null, (a.data.activity || []).map((x) => x.at.slice(11, 19) + " " + x.kind + " " + JSON.stringify(x.detail)).join("\n")); c.appendChild(pre); };
+    row.appendChild(act);
+    c.appendChild(row);
+    box.appendChild(c);
+  });
+}
+$("dlgForm").addEventListener("submit", async (ev) => {
+  ev.preventDefault();
+  const departments = [...document.querySelectorAll("#dlgDeps input:checked")].map((x) => x.value);
+  const r = await api("/api/delegations", { objectives: $("dlgObj").value, departments, hours: Number($("dlgHours").value),
+    resources: { max_missions: Number($("dlgMax").value) } });
+  dlgMsg(r, "Delega autorizzata e firmata.");
+  if (r.status === 200) $("dlgObj").value = "";
+  loadDelega();
+});
 
 async function loadAgenti() {
   const box = $("agenti"); box.textContent = "…";

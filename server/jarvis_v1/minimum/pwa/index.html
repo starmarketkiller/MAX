@@ -35,6 +35,17 @@
     <form id="goalForm"><textarea id="goalText" rows="2" placeholder="Proponi un obiettivo (resta una proposta finché non approvi)" maxlength="2000"></textarea><button type="submit">Proponi</button></form>
     <div id="missioni"></div>
   </section>
+  <section id="tab-delega" class="tab" hidden>
+    <form id="dlgForm">
+      <textarea id="dlgObj" rows="3" placeholder="Obiettivi autorizzati (uno per riga)" maxlength="2000"></textarea>
+      <div class="row" id="dlgDeps"></div>
+      <div class="row"><label>Durata (ore) <input id="dlgHours" type="number" min="1" max="168" value="8"></label>
+      <label>Missioni max <input id="dlgMax" type="number" min="1" max="50" value="5"></label></div>
+      <p class="note">Budget premium: 0 € (fisso). Strumenti: solo modelli locali, test confinati, oracolo nascosto, commit sul candidato. Mai broker, dati di mercato, holdout o promozioni.</p>
+      <button type="submit">Autorizza delega</button>
+    </form>
+    <div id="delega"></div>
+  </section>
   <section id="tab-agenti" class="tab" hidden><div id="agenti"></div></section>
   <section id="tab-registro" class="tab" hidden>
     <form id="regForm"><input id="regQ" placeholder="Filtra (es. AWC, LOCAL_FIRST)"><button type="submit">Cerca</button></form>
@@ -44,7 +55,7 @@
 </main>
 
 <nav id="nav" hidden>
-  <button data-tab="chat" class="on">Chat</button><button data-tab="stato">Stato</button><button data-tab="missioni">Missioni</button>
+  <button data-tab="chat" class="on">Chat</button><button data-tab="stato">Stato</button><button data-tab="missioni">Missioni</button><button data-tab="delega">Delega</button>
   <button data-tab="agenti">Agenti</button><button data-tab="registro">Registro</button><button data-tab="info">Info</button>
 </nav>
 <script src="/app.js"></script>

@@ -24,9 +24,9 @@ from urllib.parse import parse_qs, unquote, urlparse
 
 from orchestrator_v1.core import ollama_worker as ow
 
-from . import agents, auth, common, knowledge, loop, messages, pcstatus
+from . import agents, auth, common, delegation, knowledge, loop, messages, pcstatus
 
-VERSION = "jarvis-mobile 2.2.0 (private-access-01, no generated code loaded)"
+VERSION = "jarvis-mobile 2.3.0 (delegated-autonomy-01, no generated code loaded)"
 PRIVATE_ACCESS_FILE = "mobile_private_access.json"
 STEP_UP_S = 900          # actions that change what runs need a session opened in the last 15 minutes (STOP never does)
 EXPOSURE_FILE = "mobile_exposure_authorization.json"
@@ -298,7 +298,57 @@ def loop_running():
     return bool(common.read_json(common.state_dir() / "loop_status.json", {}).get("running"))
 
 
-def start_loop(n):
+def view_delegations():
+    out = []
+    for p in sorted((common.state_dir() / "delegations").glob("DLG-*.json")) if (common.state_dir() / "delegations").exists() else []:
+        try:
+            rec = delegation.load(p.stem, verify_active=False)
+        except delegation.DelegationError as e:
+            out.append({"delegation_id": p.stem, "error": e.reason})
+            continue
+        v = delegation.view(rec)
+        q = loop.queue()
+        v["missions"] = [{"task_id": r["task_id"], "state": r["state"], "title": r["manifest"]["title"],
+                          "result": (r.get("minimum_result") or {}).get("outcome")}
+                         for r in q.list_all() if (r.get("action_params") or {}).get("delegation_id") == rec["delegation_id"]]
+        v["activity_chain_ok"] = delegation.verify_activity(rec["delegation_id"])
+        out.append(v)
+    return {"delegations": out, "presets": {"departments": sorted(delegation.DEPARTMENTS), "tools": sorted(delegation.TOOLS)}}
+
+
+def view_delegation_activity(did, limit=80):
+    rows = common.read_jsonl(common.state_dir() / "delegations" / (did + ".activity.jsonl"))
+    return {"delegation_id": did, "chain_ok": delegation.verify_activity(did), "activity": rows[-limit:]}
+
+
+DEFAULT_DELEGATION = {"tools": ["local_models", "appcontainer_tests", "hidden_oracle", "git_candidate_commit", "deterministic_worker",
+                                "knowledge", "mission_factory", "team_exchange"],
+                      "repositories": ["NEXUS_FCC01 (integration/delegated-autonomy-01)"],
+                      "file_globs": ["server/jarvis_v1/minimum/generated/*.py", "server/jarvis_v1/minimum/generated/tests/*.py"],
+                      "mission_patterns": ["MA-*", "DT-*"],
+                      "resources": {"max_ram_gb": 6, "max_missions": 5, "max_inferences_per_mission": 20}}
+
+
+def delegation_spec(body):
+    """Owner's form -> spec. Only whitelisted keys; anything else is ignored (never widened server-side)."""
+    spec = json.loads(json.dumps(DEFAULT_DELEGATION))
+    objs = body.get("objectives")
+    if isinstance(objs, str):
+        objs = [clean_text(x) for x in objs.splitlines() if clean_text(x)]
+    spec["objectives"] = objs if isinstance(objs, list) else []
+    spec["departments"] = body.get("departments") if isinstance(body.get("departments"), list) else ["engineering"]
+    for k in ("tools", "file_globs", "mission_patterns", "repositories"):
+        if isinstance(body.get(k), list):
+            spec[k] = body[k]
+    if isinstance(body.get("resources"), dict):
+        spec["resources"].update({k: v for k, v in body["resources"].items() if k in spec["resources"]})
+    h = body.get("hours", 8)
+    spec["duration_s"] = int(h * 3600) if isinstance(h, (int, float)) and 0 < h <= 168 else 0
+    spec["premium_budget_eur"] = body.get("premium_budget_eur", 0)
+    return spec
+
+
+def start_loop(n, delegation_id=None):
     if loop_running():
         return {"ok": False, "error": "LOOP_ALREADY_RUNNING"}
     if common.stop_requested():
@@ -306,7 +356,8 @@ def start_loop(n):
     env = dict(os.environ, PYTHONIOENCODING="utf-8")
     log = open(common.state_dir() / "loop_stdout.log", "a", encoding="utf-8")
     flags = 0x08000000 if os.name == "nt" else 0          # CREATE_NO_WINDOW
-    _loop_proc["p"] = subprocess.Popen([sys.executable, "-m", "jarvis_v1.minimum.loop", "run", "--max", str(n)],
+    cmd = [sys.executable, "-m", "jarvis_v1.minimum.loop", "run", "--max", str(n)] + (["--delegation", delegation_id] if delegation_id else [])
+    _loop_proc["p"] = subprocess.Popen(cmd,
                                        cwd=str(common.SERVER_DIR), stdout=log, stderr=subprocess.STDOUT, env=env, creationflags=flags)
     return {"ok": True, "pid": _loop_proc["p"].pid, "max": n}
 
@@ -457,6 +508,11 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(200, {"capabilities": [{"id": a, "available": b, "detail": c} for a, b, c in CAPABILITIES]})
             if u.path == "/api/sessions":
                 return self._json(200, {"sessions": auth.list_sessions()})
+            if u.path == "/api/delegations":
+                return self._json(200, view_delegations())
+            m = re.fullmatch(r"/api/delegations/(DLG-[0-9a-f]{12})/activity", u.path)
+            if m:
+                return self._json(200, view_delegation_activity(m.group(1)))
         except KeyError:
             return self._json(404, {"error": "NOT_FOUND"})
         return self._json(404, {"error": "NOT_FOUND"})
@@ -495,7 +551,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(200, {"ok": True})
         # privilege separation: STOP, logout and revoke are always allowed; anything that makes work RUN (approve, resume,
         # start) needs a recent login (step-up), so a stolen long-lived cookie cannot start execution.
-        if (u.path in ("/api/resume", "/api/loop/start") or re.fullmatch(r"/api/missions/[^/]+/approve", u.path)) and \
+        if (u.path in ("/api/resume", "/api/loop/start", "/api/delegations") or re.fullmatch(r"/api/missions/[^/]+/approve", u.path)
+                or re.fullmatch(r"/api/delegations/[^/]+/(modify|start)", u.path)) and \
                 time.time() - s.get("created", 0) > STEP_UP_S:
             return self._json(403, {"error": "REAUTH_REQUIRED", "note": "Per avviare o approvare serve un accesso recente: esci e rientra."})
         if u.path == "/api/chat":
@@ -516,6 +573,29 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(200, {"ok": True, "state": rec["state"]})
             except (KeyError, ValueError) as e:
                 return self._json(409, {"error": str(e)})
+        # DA01: the owner authorizes, inspects, modifies (= new signed revision) and revokes the operational delegation
+        if u.path == "/api/delegations":
+            try:
+                rec = delegation.issue(self._token(), delegation_spec(body))
+                return self._json(200, {"ok": True, "delegation": delegation.view(rec)})
+            except delegation.DelegationError as e:
+                return self._json(400, {"error": e.reason})
+        m = re.fullmatch(r"/api/delegations/(DLG-[0-9a-f]{12})/(modify|revoke|start)", u.path)
+        if m:
+            did, act = m.group(1), m.group(2)
+            try:
+                if act == "revoke":
+                    return self._json(200, delegation.revoke(self._token(), did, "revocata dal proprietario (Jarvis Mobile)"))
+                if act == "modify":
+                    allowed = {k: v for k, v in delegation_spec(body).items() if k in body or (k == "duration_s" and "hours" in body)}
+                    rec = delegation.modify(self._token(), did, allowed)
+                    return self._json(200, {"ok": True, "delegation": delegation.view(rec)})
+                rec = delegation.load(did)
+                n = body.get("max", rec["resources"]["max_missions"])
+                n = n if isinstance(n, int) and 1 <= n <= rec["resources"]["max_missions"] else 1
+                return self._json(200, start_loop(n, did))
+            except delegation.DelegationError as e:
+                return self._json(409, {"error": e.reason})
         if u.path == "/api/stop":
             (common.state_dir() / "STOP").write_text(common.now_iso(), encoding="utf-8")
             return self._json(200, {"ok": True, "note": "STOP registrato: il ciclo si ferma alla fine del passo in corso."})
