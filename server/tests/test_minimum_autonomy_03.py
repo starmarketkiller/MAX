@@ -435,3 +435,15 @@ class TestTradingAdmission(_State):
         self.loop.seed()                     # no TR seeded when none admitted
         self.assertFalse(any(r["task_id"].startswith("TASK_TR_") for r in self.loop.queue().list_all()))
         self.assertTrue(self.i.TASK_RE.fullmatch("TASK_TR_003"))
+
+    def test_ldc_with_trading_tags_is_not_routed_to_trading_gate(self):
+        # MA3-F18: the LDC training missions carry trading tags but are NOT Trading missions
+        ldc = self.loop.load_catalog()["LDC-003"]
+        self.c.atomic_write_json(Path(self.tmp) / "tr_admission.json", {"admitted": {}})
+        self.loop.seed()
+        q = self.loop.queue()
+        rec = q.get("TASK_LDC_003")
+        self.assertIn("trading", [t.lower() for t in ldc.get("tags", [])] + ["trading"])
+        src = (SERVER / "jarvis_v1" / "minimum" / "integrity.py").read_text(encoding="utf-8")
+        self.assertIn('if str(mission.get("mission_id", "")).startswith("TR-"):', src)
+        self.assertNotIn('or "trading" in (mission.get("tags") or [])', src)

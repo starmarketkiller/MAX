@@ -70,7 +70,7 @@ def admit(record, *, token, mission, stop_requested):
             raise AdmissionRefused("APPROVED_DIGEST_MISSING")
         if approval_digest(man, mission) != expected:
             raise AdmissionRefused("APPROVED_DIGEST_MISMATCH")
-        if str(mission.get("mission_id", "")).startswith("TR-") or "trading" in (mission.get("tags") or []):
+        if str(mission.get("mission_id", "")).startswith("TR-"):      # MA3-F18: only TR missions; LDC training keeps its own path
             trading_admission(mission)
     if stop_requested:
         raise AdmissionRefused("STOP_PRESENT")

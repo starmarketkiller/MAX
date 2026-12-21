@@ -1,6 +1,8 @@
 {
   "mission_id": "TR-001",
   "title": "Eventi di tocco di una banda",
+  "spec_revision": 2,
+  "spec_revision_note": "Rev.2 (MA3-F19): passi algoritmici espliciti e regole sugli import; test e oracolo invariati.",
   "goal": "Eventi di tocco di una banda - attivita' delegabile: controlli deterministici + compatibilita' produttore (structmap2.touch_events)",
   "tags": [
     "trading",

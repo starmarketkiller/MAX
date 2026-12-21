@@ -1,6 +1,8 @@
 {
   "mission_id": "TR-002",
   "title": "Zona di scambio dagli eventi",
+  "spec_revision": 2,
+  "spec_revision_note": "Rev.2 (MA3-F19): passi algoritmici espliciti e regole sugli import; test e oracolo invariati.",
   "goal": "Zona di scambio dagli eventi - attivita' delegabile: controlli deterministici + compatibilita' produttore (structmap2.exchange_zone_from_events)",
   "tags": [
     "trading",
@@ -32,7 +34,12 @@
           "Campi e formati come nel produttore: tempi ISO 'YYYY-MM-DD HH:MM' in UTC, role_sequence 'NON ASSEGNATO (A3 aperta)'"
         ],
         "algorithm": [
-          "Segui esattamente il produttore structmap2 (Causal Closure 04); _iso(t) = datetime.utcfromtimestamp(t).strftime('%Y-%m-%d %H:%M')"
+          "ev = [e for e in L['events'] if e['side'] in ('BELOW', 'ABOVE')]",
+          "seen = set(); born = None; for i, e in enumerate(ev): seen.add(e['side']); if len(seen) == 2: born = i; break",
+          "if born is None: return None",
+          "right = ev[born + 1] if born + 1 < len(ev) else None",
+          "def _iso(t): return datetime.datetime.fromtimestamp(t, datetime.timezone.utc).strftime('%Y-%m-%d %H:%M')",
+          "return {'id': 'XZ:' + L['id'], 'level_id': L['id'], 'tf': L['tf'], 'lo': L['lo'], 'hi': L['hi'], 'left': _iso(ev[0]['observed_at']), 'born': _iso(ev[born]['observed_at']), 'right': _iso(right['observed_at']) if right else 'OPEN', 'left_at': ev[0]['observed_at'], 'born_at': ev[born]['observed_at'], 'right_at': right['observed_at'] if right else None, 'first_side': ev[0]['side'], 'completing_side': ev[born]['side'], 'return_side': right['side'] if right else None, 'event_ids': [ev[0]['id'], ev[born]['id']] + ([right['id']] if right else []), 'role_sequence': 'NON ASSEGNATO (A3 aperta)'}"
         ],
         "examples": {}
       },

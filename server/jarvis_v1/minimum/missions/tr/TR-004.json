@@ -1,6 +1,8 @@
 {
   "mission_id": "TR-004",
   "title": "Barre chiuse entro il cutoff",
+  "spec_revision": 2,
+  "spec_revision_note": "Rev.2 (MA3-F19): passi algoritmici espliciti e regole sugli import; test e oracolo invariati.",
   "goal": "Barre chiuse entro il cutoff - attivita' delegabile: test di causalita' (validate_v2.causal_errors, blocco inputs_at_cutoff)",
   "tags": [
     "trading",
@@ -27,10 +29,14 @@
         "signature": "inputs_cutoff_errors(m: dict) -> list[str]",
         "rules": [
           "Per ogni timeframe in m['inputs_at_cutoff'] (ordine del dict): se last_bar_open_at non e' None e last_bar_open_at + durata del TF > cutoff_at, errore 'barra non chiusa entro il cutoff <TF>'",
-          "Durate: H4 14400, H1 3600, M30 1800, M15 900, M5 300, M1 60 secondi; cutoff inclusivo"
+          "Durate: H4 14400, H1 3600, M30 1800, M15 900, M5 300, M1 60 secondi; cutoff inclusivo; timeframe sconosciuto -> KeyError",
+          "NESSUN import: il modulo non importa nulla"
         ],
         "algorithm": [
-          "Copia il blocco di validate_v2.causal_errors (Causal Closure 04) senza cambiarne la semantica"
+          "SEC = {'H4': 14400, 'H1': 3600, 'M30': 1800, 'M15': 900, 'M5': 300, 'M1': 60}",
+          "def inputs_cutoff_errors(m): E = []; T = m['cutoff_at']",
+          "per tf, inp in m.get('inputs_at_cutoff', {}).items(): se inp['last_bar_open_at'] is not None e inp['last_bar_open_at'] + SEC[tf] > T: E.append('barra non chiusa entro il cutoff ' + tf)",
+          "return E"
         ],
         "examples": {}
       },

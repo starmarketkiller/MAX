@@ -1,6 +1,8 @@
 {
   "mission_id": "TR-003",
   "title": "Lettura stretta della mappa v2",
+  "spec_revision": 2,
+  "spec_revision_note": "Rev.2 (MA3-F19): passi algoritmici espliciti e regole sugli import; test e oracolo invariati.",
   "goal": "Lettura stretta della mappa v2 - attivita' delegabile: validazione della mappa V2 (validate_v2.parse_raw)",
   "tags": [
     "trading",
@@ -26,10 +28,15 @@
       "contract": {
         "signature": "parse_raw(text: str) -> object",
         "rules": [
-          "JSON standard; chiavi duplicate in un oggetto -> ValueError; NaN, Infinity, -Infinity -> ValueError"
+          "JSON standard; chiavi duplicate in un oggetto (a qualsiasi profondita') -> ValueError; NaN, Infinity, -Infinity -> ValueError",
+          "Unico import ammesso: json"
         ],
         "algorithm": [
-          "Usa json.loads con object_pairs_hook che rifiuta i duplicati e parse_constant che solleva ValueError (come validate_v2)"
+          "import json",
+          "def no_dup(pairs): d = {}; per k, v in pairs: se k in d: raise ValueError('chiave duplicata ' + k); d[k] = v; return d",
+          "def bad_const(x): raise ValueError('valore non ammesso ' + x)",
+          "def parse_raw(text): return json.loads(text, object_pairs_hook=no_dup, parse_constant=bad_const)",
+          "Nota: object_pairs_hook riceve una LISTA di coppie (chiave, valore) e deve restituire il dict; parse_constant riceve solo 'NaN', 'Infinity', '-Infinity'"
         ],
         "examples": {}
       },

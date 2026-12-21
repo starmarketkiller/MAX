@@ -1,6 +1,8 @@
 {
   "mission_id": "TR-005",
   "title": "ATR a 14 barre del produttore",
+  "spec_revision": 2,
+  "spec_revision_note": "Rev.2 (MA3-F19): passi algoritmici espliciti e regole sugli import; test e oracolo invariati.",
   "goal": "ATR a 14 barre del produttore - attivita' delegabile: regressioni / compatibilita' produttore (structmap2.atr14)",
   "tags": [
     "trading",
@@ -28,10 +30,13 @@
         "rules": [
           "j < 1 -> 0.0",
           "True range della barra k: max(high_k, close_{k-1}) - min(low_k, close_{k-1})",
-          "Media dei true range per k da max(1, j - 13) a j inclusi"
+          "Media dei true range per k da max(1, j - 13) a j inclusi; bars[k] = [t, open, high, low, close]",
+          "NESSUN import: il modulo non importa nulla (niente math, niente json)"
         ],
         "algorithm": [
-          "Copia structmap2.atr14 (Causal Closure 04)"
+          "def atr14(bars, j): se j < 1: return 0.0",
+          "trs = [max(bars[k][2], bars[k - 1][4]) - min(bars[k][3], bars[k - 1][4]) for k in range(max(1, j - 13), j + 1)]",
+          "return sum(trs) / len(trs)"
         ],
         "examples": {}
       },
