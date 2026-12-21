@@ -258,6 +258,30 @@ class TestRunMicrotaskPolicy(_State):
         outcomes = [json.loads(l) for l in open(Path(self.tmp) / "attempt_outcomes.jsonl")]
         self.assertTrue(any(o["model"] == "gemma3:4b" and o["verified"] for o in outcomes))
 
+    def test_oracle_mismatch_after_patch_goes_back_to_implementer(self):
+        # MA3-F17: agent-b must not patch its own patch after an oracle mismatch
+        from jarvis_v1.minimum import policy
+        self.script = {"qwen2.5:3b-instruct": [MA002_WRONG]}
+        orig_infer, orig_oracle, orig_dec = self.agents.infer, self.confine.run_oracle, policy.decompose
+        calls = self.calls
+        def infer2(agent_id, prompt, **kw):
+            if agent_id == "agent-b" and not kw.get("json_mode"):
+                cid = re.search(r"code_id ([0-9a-f]{8})", prompt).group(1)
+                calls.append(("agent-b", "ministral-3:3b", False))
+                return {"success": True, "response_text": "code_id: %s\ncausa: tipo\n```python\n# patch\n%s```" % (cid, MA002_REF),
+                        "prompt_sha256": "p", "model": "ministral-3:3b"}
+            return orig_infer(agent_id, prompt, **kw)
+        self.agents.infer = infer2
+        self.confine.run_oracle = lambda module, code, vec, timeout_s=40: {"executed": True, "passed": "# patch" not in code, "cases": 1,
+                                                                          "mismatches": 1 if "# patch" in code else 0, "vectors_sha256": "v"}
+        policy.decompose = lambda mt, size=2: [None]
+        try:
+            final, cp = self.run_mt()
+        finally:
+            self.agents.infer, self.confine.run_oracle, policy.decompose = orig_infer, orig_oracle, orig_dec
+        self.assertEqual(final["outcome"], "INTEGRATE", final)
+        self.assertEqual([c[0] for c in calls if not c[2]][:3], ["agent-a", "agent-b", "agent-a"])
+
     def test_unbound_approve_never_integrates(self):
         # MA-REVIEW-BIND-01: an APPROVE that does not cite the exact code_id is not a decision on these bytes
         self.script = {"bad_cid": True}
@@ -447,3 +471,14 @@ class TestTradingAdmission(_State):
         src = (SERVER / "jarvis_v1" / "minimum" / "integrity.py").read_text(encoding="utf-8")
         self.assertIn('if str(mission.get("mission_id", "")).startswith("TR-"):', src)
         self.assertNotIn('or "trading" in (mission.get("tags") or [])', src)
+
+
+class TestRenderContract(_State):
+    """MA3-F16: regexes reach the model exactly as written (no doubled backslashes)."""
+    def test_regex_not_doubled(self):
+        from jarvis_v1.minimum import agents, loop
+        mt = loop.load_catalog()["MA-009"]["microtasks"][0]
+        spec = {k: mt[k] for k in ("contract", "module", "function", "allowed_imports")}
+        p = agents.implementer_prompt(spec, [], None, tests=None)
+        self.assertIn(r"\b(password", p)
+        self.assertNotIn(r"\\b(password", p)
