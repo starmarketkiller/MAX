@@ -209,7 +209,9 @@ class TestRunMicrotaskPolicy(_State):
             self.calls.append((agent_id, model, json_mode))
             if json_mode:
                 cid = "deadbeef" if self.script.get("bad_cid") else re.search(r"code_id ([0-9a-f]{8})", prompt).group(1)
-                return {"success": True, "response_text": json.dumps({"code_id": cid, "verdict": "APPROVE", "issues": []}),
+                verdict = self.script.get("review_verdict", "APPROVE")
+                issues = [] if verdict == "APPROVE" else [{"line": 9, "problem": "il titolo va cercato anche nelle righe successive", "fix": "scorri tutte le righe"}]
+                return {"success": True, "response_text": json.dumps({"code_id": cid, "verdict": verdict, "issues": issues}),
                         "prompt_sha256": agents.prompt_sha(agent_id, prompt), "model": model}
             if agent_id == "agent-b" and self.script.get("patch"):
                 return {"success": False, "error": "NO_PATCH_IN_SCRIPT", "prompt_sha256": "x"}
@@ -482,3 +484,111 @@ class TestRenderContract(_State):
         p = agents.implementer_prompt(spec, [], None, tests=None)
         self.assertIn(r"\b(password", p)
         self.assertNotIn(r"\\b(password", p)
+
+
+class TestPrivateAccess(_State):
+    """JARVIS MOBILE PRIVATE ACCESS 01: tailnet requests (via `tailscale serve`) only from owner-authorized devices."""
+    def test_private_access_fail_closed_and_device_allowlist(self):
+        from jarvis_v1.minimum import auth, common, mobile_server as ms
+        auth._fails.clear()
+        auth.set_password("private pw")
+        import socket
+        s = socket.socket(); s.bind(("127.0.0.1", 0)); port = s.getsockname()[1]; s.close()
+        threading.Thread(target=ms.serve, args=("127.0.0.1", port), daemon=True).start()
+        for _ in range(60):
+            if Path(self.tmp, "mobile_server.json").exists():
+                break
+            time.sleep(0.1)
+        time.sleep(0.3)
+        ctx = ssl.create_default_context(cafile=str(Path(self.tmp, "tls", "cert.pem")))
+        ORIGIN = "https://desktop-x.tailnet.ts.net"
+
+        def req(m, p, b=None, h=None):
+            c = http.client.HTTPSConnection("127.0.0.1", port, context=ctx, timeout=60)
+            hh = dict(h or {})
+            if b is not None:
+                hh.update({"X-Jarvis-Request": "1", "Content-Type": "application/json"})
+            c.request(m, p, body=json.dumps(b) if b is not None else None, headers=hh)
+            r = c.getresponse(); d = r.read(); c.close()
+            return r.status, (json.loads(d or b"null") if r.getheader("Content-Type", "").startswith("application/json") else None)
+        phone = {"X-Forwarded-For": "100.70.187.44", "Tailscale-User-Login": "owner@example"}
+        self.assertEqual(req("GET", "/api/session")[0], 200)                       # local loopback, no proxy headers
+        self.assertEqual(req("GET", "/api/session", h=phone), (403, {"error": "DEVICE_NOT_AUTHORIZED"}))   # no owner file: refused
+        self.assertEqual(req("GET", "/", h=phone)[0], 403)                          # static pages too
+        common.atomic_write_json(Path(self.tmp) / ms.PRIVATE_ACCESS_FILE, {"authorized_by": "owner", "allowed_tailnet_ips": ["100.70.187.44"],
+                                                                          "allowed_logins": ["owner@example"], "allowed_origins": [ORIGIN]})
+        self.assertEqual(req("GET", "/api/session", h=phone)[0], 200)
+        self.assertEqual(req("GET", "/api/session", h={"X-Forwarded-For": "100.99.1.1", "Tailscale-User-Login": "owner@example"})[0], 403)
+        self.assertEqual(req("GET", "/api/session", h={"X-Forwarded-For": "100.70.187.44", "Tailscale-User-Login": "intruder@example"})[0], 403)
+        st, d = req("POST", "/api/login", {"password": "private pw"}, h=dict(phone, Origin=ORIGIN))
+        self.assertEqual(st, 200)
+        st, d = req("POST", "/api/login", {"password": "private pw"}, h=dict(phone, Origin="https://evil.example"))
+        self.assertEqual((st, d["error"]), (403, "CSRF_REFUSED"))
+        st, d = req("POST", "/api/login", {"password": "private pw"}, h={"Origin": ORIGIN})   # allowed origin only via tailnet proxy
+        self.assertEqual((st, d["error"]), (403, "CSRF_REFUSED"))
+
+
+class TestBestCandidate(_State):
+    """ATC01 §2: best verified candidate preservation (department-neutral)."""
+    def rec(self, code, **k):
+        d = {"code": code, "attempt": 1, "author": "agent-a", "impl_msg_id": "MSG-a", "spec_sha256": "s" * 64, "tests_sha256": "t" * 64,
+             "oracle_sha256": "o" * 64, "tests_passed": True, "oracle_passed": True, "oracle_mismatches": 0, "tests_failures": 0,
+             "test_result_sha256": "r" * 64, "oracle_result_sha256": "q" * 64}
+        d.update(k)
+        return d
+
+    def test_preserve_rules(self):
+        from jarvis_v1.minimum import candidates as C
+        self.assertEqual(C.preserve("trading", "TR-X", self.rec("a=1\n", oracle_passed=False)), (None, False))   # not verified
+        r, ch = C.preserve("trading", "TR-X", self.rec("a=1\n"))
+        self.assertTrue(ch and r["status"] == "PRESERVED_NOT_APPROVED")
+        r2, ch2 = C.preserve("trading", "TR-X", self.rec("a=2\n", attempt=2))                      # equal rank: never overwrites
+        self.assertFalse(ch2)
+        self.assertEqual(C.best("trading", "TR-X")["code"], "a=1\n")
+        self.assertTrue(C.is_regression("trading", "TR-X", {"tests_passed": True, "oracle_passed": False, "oracle_mismatches": 2}))
+        self.assertFalse(C.is_regression("trading", "TR-X", self.rec("a=3\n")))
+        self.assertIsNone(C.best("chart", "TR-X"))                                                   # namespaces are separate
+        with self.assertRaises(ValueError):
+            C.annotate("trading", "TR-X", code="evil")
+        C.annotate("trading", "TR-X", arbitration={"verdict": "REQUEST_CHANGES"})
+        self.assertEqual(C.best("trading", "TR-X")["arbitration"]["verdict"], "REQUEST_CHANGES")
+        with self.assertRaises(ValueError):
+            C.preserve("../x", "k", self.rec("a\n"))
+
+    def test_tampered_record_is_ignored(self):
+        from jarvis_v1.minimum import candidates as C, common
+        C.preserve("minimum-loop", "MA-Z", self.rec("x=1\n"))
+        p = Path(self.tmp) / "candidates" / "minimum-loop" / "MA-Z.json"
+        d = json.loads(p.read_text(encoding="utf-8")); d["code"] = "x=2\n"; d["code_sha256"] = common.sha256_text("x=2\n")
+        p.write_text(json.dumps(d), encoding="utf-8")
+        self.assertIsNone(C.best("minimum-loop", "MA-Z"))
+
+    def test_contradictions_link_rules(self):
+        from jarvis_v1.minimum import candidates as C
+        out = C.contradictions({"issues": [{"line": 3, "problem": "il titolo va cercato nelle righe successive"}]},
+                               {"rules": ["title: guarda SOLO la prima riga non vuota del testo", "date: formato YYYY-MM-DD"]}, "test 5/5; oracolo ok")
+        self.assertEqual(out[0]["related_rules"][0], "title: guarda SOLO la prima riga non vuota del testo")
+
+
+class TestBestCandidateInLoop(TestRunMicrotaskPolicy):
+    """Verified code rejected by spec-contradicting reviews is preserved; regressions restart from it; never integrated."""
+    def test_preserved_restored_and_not_approved(self):
+        from jarvis_v1.minimum import candidates as C, common, policy
+        self.script = {"qwen2.5:3b-instruct": [MA002_REF, MA002_WRONG, MA002_WRONG, MA002_WRONG], "review_verdict": "REQUEST_CHANGES"}
+        orig_dec = policy.decompose
+        policy.decompose = lambda mt, size=2: [None]
+        try:
+            final, cp = self.run_mt()
+        finally:
+            policy.decompose = orig_dec
+        self.assertEqual(final["outcome"], "QUARANTINE", final)
+        ref_sha = common.sha256_text(self.agents.extract_code("```python\n" + MA002_REF + "```"))
+        self.assertEqual(final["best_candidate"]["code_sha256"], ref_sha)
+        self.assertEqual(final["best_candidate"]["status"], "PRESERVED_NOT_APPROVED")
+        b = C.best("minimum-loop", "MA-002")
+        self.assertTrue(b["contradictions"] and b["arbitration"]["verdict"] == "REQUEST_CHANGES")
+        ev = [json.loads(l) for l in open(Path(self.tmp) / "loop_events.jsonl", encoding="utf-8")]
+        kinds = [e["event"] for e in ev]
+        for k in ("BEST_CANDIDATE_PRESERVED", "BEST_CANDIDATE_CONTRADICTED", "BEST_CANDIDATE_RESTORED", "BEST_CANDIDATE_KEPT_AT_QUARANTINE"):
+            self.assertIn(k, kinds)
+        self.assertNotIn("11b_receipt", cp.data["steps"])                                           # preservation is not approval

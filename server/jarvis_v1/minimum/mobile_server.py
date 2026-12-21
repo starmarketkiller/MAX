@@ -26,7 +26,8 @@ from orchestrator_v1.core import ollama_worker as ow
 
 from . import agents, auth, common, knowledge, loop, messages, pcstatus
 
-VERSION = "jarvis-mobile 2.1.0 (minimum-autonomy-03, no generated code loaded)"
+VERSION = "jarvis-mobile 2.2.0 (private-access-01, no generated code loaded)"
+PRIVATE_ACCESS_FILE = "mobile_private_access.json"
 STEP_UP_S = 900          # actions that change what runs need a session opened in the last 15 minutes (STOP never does)
 EXPOSURE_FILE = "mobile_exposure_authorization.json"
 PWA_DIR = common.PACKAGE_DIR / "pwa"
@@ -340,7 +341,7 @@ class Handler(BaseHTTPRequestHandler):
     timeout = 30
 
     def log_message(self, fmt, *args):
-        common.append_jsonl(common.state_dir() / "mobile_access.jsonl", {"at": common.now_iso(), "addr": self.client_address[0],
+        common.append_jsonl(common.state_dir() / "mobile_access.jsonl", {"at": common.now_iso(), "addr": self._client()[0], "via_tailnet": self._client()[1],
                             "line": (fmt % args)[:200]})
 
     def _headers(self, code, ctype, length, extra=None):
@@ -387,10 +388,39 @@ class Handler(BaseHTTPRequestHandler):
         origin = self.headers.get("Origin")
         if origin is None:
             return True
-        return urlparse(origin).netloc == (self.headers.get("Host") or "")
+        if urlparse(origin).netloc == (self.headers.get("Host") or ""):
+            return True
+        # behind `tailscale serve` (tailnet only) the Host may be rewritten: accept only the owner-authorized tailnet origin
+        return self._client()[1] and origin in (private_access().get("allowed_origins") or [])
+
+    def _client(self):
+        """(effective client ip, via_tailnet_proxy, tailscale login). The server binds loopback only; a request carrying the
+        headers of `tailscale serve` comes from the tailnet through the local Tailscale daemon."""
+        peer = self.client_address[0]
+        xff = (self.headers.get("X-Forwarded-For") or "").split(",")[0].strip()
+        login = self.headers.get("Tailscale-User-Login") or ""
+        if peer in ("127.0.0.1", "::1") and (xff or login):
+            return xff or "?", True, login
+        return peer, False, ""
+
+    def _private_ok(self):
+        """PRIVATE ACCESS 01: tailnet requests only from the owner-authorized devices (exact tailnet IPs) and logins.
+        Fail-closed: without the owner's authorization file every proxied request is refused."""
+        ip, via, login = self._client()
+        if not via:
+            return True
+        pa = private_access()
+        if not str(pa.get("authorized_by", "")).startswith("owner"):
+            return False
+        if ip not in (pa.get("allowed_tailnet_ips") or []):
+            return False
+        allowed = pa.get("allowed_logins") or []
+        return not allowed or login in allowed
 
     def do_GET(self):  # noqa: N802
         u = urlparse(self.path)
+        if not self._private_ok():
+            return self._json(403, {"error": "DEVICE_NOT_AUTHORIZED"})
         if u.path in STATIC:
             name, ctype = STATIC[u.path]
             data = (PWA_DIR / name).read_bytes()
@@ -433,11 +463,13 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):  # noqa: N802
         u = urlparse(self.path)
-        addr = self.client_address[0]
+        addr = self._client()[0]
         try:
             body = self._body()                       # always drain the (bounded) body first: a refused request still ends cleanly
         except (ValueError, UnicodeDecodeError):
             return self._json(400, {"error": "BAD_BODY"})
+        if not self._private_ok():
+            return self._json(403, {"error": "DEVICE_NOT_AUTHORIZED"})
         if self.headers.get("X-Jarvis-Request") != "1" or not self._same_origin():
             return self._json(403, {"error": "CSRF_REFUSED"})
         if u.path == "/api/login":
@@ -536,6 +568,10 @@ def ensure_cert(ips):
     meta = {"ips": sorted(set(ips)), "sha256_fingerprint": fp, "created": common.now_iso(), "not_after": cert.not_valid_after_utc.isoformat()}
     common.atomic_write_json(meta_p, meta)
     return cert_p, key_p, meta
+
+
+def private_access():
+    return common.read_json(common.state_dir() / PRIVATE_ACCESS_FILE, {}) or {}
 
 
 def exposure_allowed(host):

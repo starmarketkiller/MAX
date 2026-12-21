@@ -21,7 +21,7 @@ from pathlib import Path
 
 from orchestrator_v1.core.task_queue import TaskQueue
 
-from . import policy, agents, common, confine, integrity, knowledge, messages, oracle, receipts
+from . import candidates, policy, agents, common, confine, integrity, knowledge, messages, oracle, receipts
 
 LOOP_VERSION = "minimum-loop 3.0.0 (minimum-autonomy-03)"
 CATALOG_DIR = common.PACKAGE_DIR / "missions"
@@ -209,6 +209,35 @@ def _digests(mission, mt):
             "oracle_sha256": receipts.digest(vec) if vec else "0" * 64}
 
 
+def _preserve(st, mission, mt, impl_msg_id):
+    """ATC01 §2: preserve the best verified candidate (tests + oracle passed) with hashes, attempt, results. Not approval."""
+    m = messages.get(impl_msg_id) or {}
+    lt, lo = st.get("last_test") or {}, st.get("last_oracle") or {}
+    d = _digests(mission, mt)
+    rec, changed = candidates.preserve("minimum-loop", mission["mission_id"], dict(
+        d, code=st["code"], attempt=st.get("attempt"), author=m.get("from"), impl_msg_id=impl_msg_id,
+        tests_passed=lt.get("passed") is True, oracle_passed=lo.get("passed") is True, oracle_mismatches=lo.get("mismatches") or 0,
+        tests_failures=((lt.get("summary") or {}).get("failures") or 0), test_result_sha256=receipts.digest(lt.get("summary")),
+        oracle_result_sha256=receipts.digest({k: lo.get(k) for k in ("passed", "cases", "mismatches", "code_sha256", "vectors_sha256")})))
+    if rec and rec.get("spec_sha256") == d["spec_sha256"]:
+        st["best_candidate"] = rec["code_sha256"]
+    if changed:
+        _event(event="BEST_CANDIDATE_PRESERVED", task=_CTX.get("task_id"), code_sha256=rec["code_sha256"], attempt=rec.get("attempt"))
+
+
+def _from_best(st, mid, previous, failure):
+    """A later version regressed below the preserved verified candidate: the next attempt restarts from the preserved code."""
+    b = candidates.best("minimum-loop", mid)
+    if not b or b.get("code_sha256") != st.get("best_candidate"):
+        return previous
+    st["best_restored"] = st.get("best_restored", 0) + 1
+    _event(event="BEST_CANDIDATE_RESTORED", task=_CTX.get("task_id"), code_sha256=b["code_sha256"], n=st["best_restored"])
+    return {"code": b["code"], "test_output": ("La tua ultima modifica ha introdotto una regressione (%s). La versione qui sotto (code_id %s) "
+                                               "supera test di accettazione e oracolo nascosto: riparti da questa e cambia solo cio' che la "
+                                               "specifica richiede davvero." % (str(failure)[:600], b["code_sha256"][:8])),
+            "best_candidate": b["code_sha256"]}
+
+
 def _outcome(st, mid, verified):
     """Measured outcome per implementer (agent, model) for rank_models; patches and reuse are attributed to their author."""
     m = messages.get(st.get("impl_msg_id")) or {}
@@ -376,6 +405,7 @@ def run_microtask(cp, mission, mt):
                     previous = st["previous"] = {"code": code, "test_output": "I test di accettazione passano, ma un oracolo indipendente con casi "
                                                  "nascosti ha trovato %s casi sbagliati: rileggi TUTTE le regole della specifica (tipi, casi limite, "
                                                  "nessun caso speciale per i valori dei test)." % orc.get("mismatches", "?")}
+                    previous = st["previous"] = _from_best(st, mid, previous, "oracolo nascosto: %s casi sbagliati" % orc.get("mismatches", "?"))
                     knowledge.add_failure(mid, "ORACLE_MISMATCH", "%s: test verdi ma oracolo indipendente fallito (%s casi)." % (spec["function"], orc.get("mismatches")), mission.get("tags", []))
                     st["history"][-1]["failure_signature"] = "ORACLE_MISMATCH:%s" % orc.get("mismatches")
                     _outcome(st, mid, False)
@@ -392,7 +422,7 @@ def run_microtask(cp, mission, mt):
                 out = agents.compact_failures(details) or json.dumps(tr.get("violations") or tr.get("stderr_tail"))[:1500]
                 sig = (out.strip().splitlines() or ["?"])[-1][:160]
                 knowledge.add_failure(mid, sig, "%s: caso fallito '%s' (tentativo %d)." % (spec["function"], sig, st["attempt"]), mission.get("tags", []))
-                previous = st["previous"] = {"code": code, "test_output": out}
+                previous = st["previous"] = _from_best(st, mid, {"code": code, "test_output": out}, out)
                 st["history"][-1]["failure_signature"] = sig
                 _outcome(st, mid, False)
                 # alternate authors: after a failed patch by agent-b, agent-a re-implements (with B's analysis already in
@@ -408,6 +438,7 @@ def run_microtask(cp, mission, mt):
                 cp.save()
                 continue
             _outcome(st, mid, True)
+            _preserve(st, mission, mt, impl_msg_id)
             st["phase"] = "REVIEW"
             cp.save()
         # ---- 9. error-guided correction: Agent B diagnoses A's failing code and proposes a corrected version (a PATCH
@@ -469,6 +500,10 @@ def run_microtask(cp, mission, mt):
             st["history"].append({"review_round": st["review_round"], "review_msg_id": rm["msg_id"], "reviewer": reviewer, "author": impl["from"], "verdict": (review or {}).get("verdict"),
                                   "issues": len((review or {}).get("issues", [])), "hash_cited": causal, "reviewer_error": rres.get("error"), "cached": bool(rres.get("cached")),
                                   "spec_check": policy.review_against_spec(review, st["last_test"].get("passed"), (st.get("last_oracle") or {}).get("passed"))})
+            if st["history"][-1]["spec_check"].get("incompatible") and st.get("best_candidate") == impl["content_sha256"]:
+                cands = candidates.contradictions(review, spec["contract"], "test %s; oracolo nascosto superato" % summary)
+                candidates.annotate("minimum-loop", mid, contradictions=cands, contradicting_review_msg_id=rm["msg_id"])
+                _event(event="BEST_CANDIDATE_CONTRADICTED", task=_CTX.get("task_id"), issues=len(cands))
             if rm["from"] == impl["from"]:
                 final = {"outcome": "QUARANTINE", "reason": "SELF_APPROVAL_REFUSED"}
                 break
@@ -506,6 +541,8 @@ def run_microtask(cp, mission, mt):
                                                                                   "reviewed_content_sha256": impl["content_sha256"],
                                                                                   "hash_cited_correctly": bool(adj) and adj["code_id"] == impl["content_sha256"][:8]})
                 st["history"].append({"adjudication_msg_id": am["msg_id"], "verdict": (adj or {}).get("verdict"), "author": impl["from"], "adjudicator": "agent-c"})
+                if st.get("best_candidate") == impl["content_sha256"]:
+                    candidates.annotate("minimum-loop", mid, arbitration={"msg_id": am["msg_id"], "verdict": (adj or {}).get("verdict"), "by": "agent-c"})
                 cp.save()
                 if adj and adj["verdict"] == "APPROVE" and impl["from"] != "agent-c" and adj["code_id"] == impl["content_sha256"][:8]:
                     final = {"outcome": "INTEGRATE", "impl_msg_id": impl_msg_id, "review_msg_id": am["msg_id"], "author": impl["from"],
@@ -520,6 +557,11 @@ def run_microtask(cp, mission, mt):
             st["phase"] = "IMPLEMENT"
             cp.save()
             continue
+    b = candidates.best("minimum-loop", mid)
+    if final and final.get("outcome") != "INTEGRATE" and b and b.get("spec_sha256") == _spec_sha(mt):
+        final = dict(final, best_candidate={"code_sha256": b["code_sha256"], "attempt": b["attempt"], "impl_msg_id": b["impl_msg_id"],
+                                            "status": "PRESERVED_NOT_APPROVED", "contradictions": len(b.get("contradictions") or [])})
+        _event(event="BEST_CANDIDATE_KEPT_AT_QUARANTINE", task=_CTX.get("task_id"), code_sha256=b["code_sha256"])
     st["final"] = final
     cp.save()
     return final
@@ -651,6 +693,9 @@ def quarantine(cp, mission, final):
         qdir = common.state_dir() / "quarantine" / mission["mission_id"]
         qdir.mkdir(parents=True, exist_ok=True)
         (qdir / "last_code.py").write_text(cp.data["state"].get("code") or "", encoding="utf-8")
+        b = candidates.best("minimum-loop", mission["mission_id"])
+        if b and b.get("code_sha256") == cp.data["state"].get("best_candidate"):
+            (qdir / "best_verified_candidate.py").write_text(b["code"], encoding="utf-8")   # preserved, NOT approved
         common.atomic_write_json(qdir / "reason.json", final)
         return {"quarantine_dir": str(qdir)}
     return step(cp, "12_quarantine", do)
