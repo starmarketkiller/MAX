@@ -800,8 +800,8 @@ def run_mission():
             _event(event="ADMISSION_REFUSED", task=task_id, reason=e.reason, detail=e.detail)
             q.transition(task_id, "BLOCKED", _claim_token=token, minimum_result={"outcome": "ADMISSION_REFUSED", "reason": e.reason})
             return {"task_id": task_id, "outcome": "ADMISSION_REFUSED", "reason": e.reason}
-        if _CTX.get("delegation_id") and mission.get("microtasks"):
-            _form_team(q, task_id, token)
+        if _CTX.get("delegation_id") and mission.get("microtasks") and "team_exchange" in drec["tools"]:
+            _form_team(q, task_id, token)          # DA01: a team only when the delegation grants team_exchange
         if mission.get("deterministic"):
             try:
                 res = step(cp, "07_deterministic", lambda: capabilities.run_deterministic(mission["deterministic"]))

@@ -153,6 +153,19 @@ class TestDelegatedAuthority(_State):
             self.D.load(third["delegation_id"])
         self.assertEqual(cm.exception.reason, "STOP_PRESENT")
 
+    def test_signed_but_forbidden_content_refused(self):
+        # defence in depth: even a record re-signed by someone holding the key cannot carry premium or forbidden tools
+        rec = self.issue()
+        from jarvis_v1.minimum import common
+        p = Path(self.tmp) / "delegations" / (rec["delegation_id"] + ".json")
+        for field, value in (("tools", rec["tools"] + ["broker"]), ("premium_budget_eur", 1)):
+            bad = dict(rec, **{field: value})
+            bad["signature"] = self.D._sign(bad)
+            common.atomic_write_json(p, bad)
+            with self.assertRaises(self.D.DelegationError, msg=field) as cm:
+                self.D.load(rec["delegation_id"])
+            self.assertEqual(cm.exception.reason, "DELEGATION_TAMPERED")
+
     def test_perimeter(self):
         rec = self.issue()
         cat = self.loop.load_catalog()
@@ -208,7 +221,9 @@ class TestDelegatedTeam(_State):
             self.assertEqual(ev["payload"]["delegation_id"], rec["delegation_id"])
             self.assertEqual(len(ex.receive(team.grants["implementer"].secret)), 1)
             with self.assertRaises(PermissionError):
-                ex.send("not-a-member", "implementer", "MSG-2", {})
+                ex.send("not-a-member", "reviewer", "MSG-2", {})
+            with self.assertRaises(PermissionError):
+                ex.receive("not-a-member")
             self.D.revoke(self.token, rec["delegation_id"])
             with self.assertRaises(self.D.DelegationError):
                 ex.send(team.grants["reviewer"].secret, "implementer", "MSG-3", {})
@@ -315,6 +330,14 @@ class TestDelegatedLoop(_LoopFakes):
         self.assertFalse(list(Path(self.tmp).rglob("receipt*.json")) and any("11b_receipt" in p.read_text() for p in Path(self.tmp).rglob("checkpoint.json")))
         self.assertEqual(len(res), 1)                                                     # nothing else runs on a revoked delegation
         self.assertIn("MISSION_HALTED", self.activity(rec["delegation_id"]))
+
+    def test_revocation_halts_without_team_by_step_guard(self):
+        # no team_exchange tool: no team is formed, the per-step delegation guard alone must stop the mission
+        rec = self.issue(tools=["local_models", "appcontainer_tests", "hidden_oracle", "git_candidate_commit", "knowledge"])
+        self.hook = lambda n: self.D.revoke(self.token, rec["delegation_id"]) if n == 1 else None
+        res = self.loop.run(2, delegation_id=rec["delegation_id"])
+        self.assertEqual((res[0]["outcome"], res[0]["reason"]), ("DELEGATION_HALTED", "DELEGATION_REVOKED"), res)
+        self.assertNotIn("TEAM_FORMED", self.activity(rec["delegation_id"]))
 
     def test_expiry_before_next_mission_stops_planning(self):
         rec = self.issue(duration_s=60)
