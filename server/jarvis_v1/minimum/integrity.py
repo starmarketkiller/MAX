@@ -15,7 +15,7 @@ from orchestrator_v1.core.identity_lock import IdentityLock, process_state, DEAD
 
 from . import common
 
-TASK_RE = re.compile(r"^TASK_(MA|LDC|GOAL)_[0-9A-Za-z_]{1,40}$")
+TASK_RE = re.compile(r"^TASK_(MA|LDC|GOAL|TR)_[0-9A-Za-z_]{1,40}$")
 ALLOWED_ACTIONS = {"minimum_loop", "goal_intake"}
 LEASE_S = 900
 
@@ -70,8 +70,43 @@ def admit(record, *, token, mission, stop_requested):
             raise AdmissionRefused("APPROVED_DIGEST_MISSING")
         if approval_digest(man, mission) != expected:
             raise AdmissionRefused("APPROVED_DIGEST_MISMATCH")
+        if str(mission.get("mission_id", "")).startswith("TR-") or "trading" in (mission.get("tags") or []):
+            trading_admission(mission)
     if stop_requested:
         raise AdmissionRefused("STOP_PRESENT")
+    return True
+
+
+SEALED = (("2024-08-04", "2025-05-03"), ("2025-05-04", "2026-02-03"), ("2026-02-04", "2026-09-16"))
+TR_SAFE_IMPORTS = {"bisect", "datetime", "json", "math", "re", "collections", "itertools", "functools"}
+
+
+def trading_admission(mission):
+    """MA03 §6-7: progressive admission of Trading missions (training only, never integrated into Trading).
+    Fail-closed: an explicit owner-directive admission for THIS mission and spec digest, the essential controls qualified
+    (evidence file present with the recorded digest), no integration, no unsafe import, no date inside a sealed window."""
+    import hashlib as _h
+    import json as _j
+    rec = common.read_json(common.state_dir() / "tr_admission.json", {})
+    entry = (rec.get("admitted") or {}).get(mission.get("mission_id"))
+    if not entry or not str(entry.get("approved_by", "")).startswith("owner-directive:"):
+        raise AdmissionRefused("TR_NOT_ADMITTED")
+    q = rec.get("controls_qualification") or {}
+    qp = common.state_dir() / "tr_controls_qualification.json"
+    if not qp.exists() or _h.sha256(qp.read_bytes()).hexdigest() != q.get("sha256") or not common.read_json(qp, {}).get("all_passed"):
+        raise AdmissionRefused("TR_CONTROLS_NOT_QUALIFIED")
+    if mission.get("integration_authorized") is not False:
+        raise AdmissionRefused("TR_INTEGRATION_NOT_ALLOWED")
+    mt = (mission.get("microtasks") or [{}])[0]
+    spec_digest = _h.sha256(_j.dumps(mt, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
+    if entry.get("spec_sha256") != spec_digest:
+        raise AdmissionRefused("TR_SPEC_CHANGED")
+    if not set(mt.get("allowed_imports") or []) <= TR_SAFE_IMPORTS:
+        raise AdmissionRefused("TR_UNSAFE_IMPORT")
+    text = _j.dumps(mt, ensure_ascii=False)
+    for d in re.findall(r"\b(\d{4}-\d{2}-\d{2})\b", text):
+        if any(a <= d <= b for a, b in SEALED):
+            raise AdmissionRefused("TR_SEALED_DATE")
     return True
 
 

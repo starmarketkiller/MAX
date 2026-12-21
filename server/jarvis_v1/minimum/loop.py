@@ -66,6 +66,17 @@ def load_catalog():
             m = json.load(fh)
         m.setdefault("integration_authorized", True)
         out[m["mission_id"]] = m
+    # MA03: Trading missions (TR-*) enter the catalog ONLY when progressively admitted (tr_admission.json); always training.
+    admitted = (common.read_json(common.state_dir() / "tr_admission.json", {}).get("admitted") or {})
+    for f in sorted(glob.glob(str(CATALOG_DIR / "tr" / "TR-*.json"))):
+        with open(f, encoding="utf-8") as fh:
+            m = json.load(fh)
+        if m.get("mission_id") not in admitted:
+            continue
+        m["integration_authorized"] = False
+        for mt in m["microtasks"]:
+            mt["budget"] = dict(POLICY_BUDGET)
+        out[m["mission_id"]] = m
     for f in sorted(glob.glob(str(CATALOG_DIR / "ldc" / "LDC-*.json"))):
         with open(f, encoding="utf-8-sig") as fh:
             m = json.load(fh)

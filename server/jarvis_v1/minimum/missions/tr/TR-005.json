@@ -1,0 +1,61 @@
+{
+  "mission_id": "TR-005",
+  "title": "ATR a 14 barre del produttore",
+  "goal": "ATR a 14 barre del produttore - attivita' delegabile: regressioni / compatibilita' produttore (structmap2.atr14)",
+  "tags": [
+    "trading",
+    "structmap-v2",
+    "causal04"
+  ],
+  "admission": "BLOCKED_PENDING_GATES",
+  "admission_note": "Ammissione nel ciclo solo dopo i gate minimi e la qualificazione indipendente (direttiva MA03 §6).",
+  "reference": {
+    "file": "structmap2.py",
+    "sha256": "0963c256afd1b2e6bbad636d3a8dd592262174c5fc068be9857ffed9adff6147"
+  },
+  "microtasks": [
+    {
+      "microtask_id": "TR-005-T1",
+      "objective": "ATR a 14 barre del produttore",
+      "module": "atr",
+      "function": "atr14",
+      "files_allowed": [
+        "(addestramento) state/verified/TR-005"
+      ],
+      "inputs_outputs": "atr14(bars: list, j: int) -> float",
+      "contract": {
+        "signature": "atr14(bars: list, j: int) -> float",
+        "rules": [
+          "j < 1 -> 0.0",
+          "True range della barra k: max(high_k, close_{k-1}) - min(low_k, close_{k-1})",
+          "Media dei true range per k da max(1, j - 13) a j inclusi"
+        ],
+        "algorithm": [
+          "Copia structmap2.atr14 (Causal Closure 04)"
+        ],
+        "examples": {}
+      },
+      "allowed_imports": [],
+      "acceptance_tests": "import unittest\nfrom atr import atr14 as a\nB = [[0, 10, 11, 9, 10], [1, 10, 12, 10, 11], [2, 11, 11.5, 8, 9], [3, 9, 9.5, 8.5, 9.2]]\nclass T(unittest.TestCase):\n    def test_zero(self):\n        self.assertEqual(a(B, 0), 0.0)\n    def test_values(self):\n        self.assertAlmostEqual(a(B, 1), 2.0)\n        self.assertAlmostEqual(a(B, 3), (2.0 + 3.5 + 1.0) / 3)\n",
+      "baseline": "Causal Closure 04 (VEGETA_CAUSAL04_structmap2, manifest verificato)",
+      "forbidden": [
+        "I/O su file",
+        "rete",
+        "subprocess",
+        "import fuori elenco",
+        "accesso a dati di mercato o holdout",
+        "modifica del produttore o del codice MQL5",
+        "esecuzione fuori dal confinamento AppContainer"
+      ],
+      "budget": {
+        "implementation_attempts": 6,
+        "review_rounds": 3,
+        "test_timeout_s": 40,
+        "inference_timeout_s": 300,
+        "wall_budget_s": 2700
+      },
+      "escalation": "Quarantena e analisi; nessun premium automatico.",
+      "rollback": "Nessuna integrazione nel dipartimento Trading: verificato solo in addestramento finche' i gate non lo ammettono."
+    }
+  ]
+}

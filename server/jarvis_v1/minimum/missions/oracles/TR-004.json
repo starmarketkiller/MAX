@@ -1,0 +1,55 @@
+{
+ "mission_id": "TR-004",
+ "module": "cutoff_inputs",
+ "function": "inputs_cutoff_errors",
+ "cases": [
+  {
+   "args": [
+    {
+     "cutoff_at": 14400,
+     "inputs_at_cutoff": {
+      "H4": {
+       "last_bar_open_at": 0
+      },
+      "M5": {
+       "last_bar_open_at": 14101
+      }
+     }
+    }
+   ],
+   "expect": [
+    "barra non chiusa entro il cutoff M5"
+   ]
+  },
+  {
+   "args": [
+    {
+     "cutoff_at": 100,
+     "inputs_at_cutoff": {
+      "M1": {
+       "last_bar_open_at": 40
+      },
+      "H1": {
+       "last_bar_open_at": null
+      }
+     }
+    }
+   ],
+   "expect": []
+  },
+  {
+   "args": [
+    {
+     "cutoff_at": 100,
+     "inputs_at_cutoff": {
+      "D1": {
+       "last_bar_open_at": 0
+      }
+     }
+    }
+   ],
+   "raises": "KeyError"
+  }
+ ],
+ "note": "Oracolo nascosto: valori attesi dal codice del checkpoint Causal Closure 04 (riferimento verbatim)."
+}

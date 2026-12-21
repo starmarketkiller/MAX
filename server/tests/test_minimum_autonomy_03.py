@@ -368,3 +368,70 @@ class TestMobileMA03(_State):
         st, _, sc2 = req("POST", "/api/login", {"password": "ma03 mobile pw"})
         self.assertEqual(req("POST", "/api/resume", {}, cookie=sc2.split(";")[0])[0], 200)
         self.assertFalse(Path(self.tmp, "STOP").exists())
+
+
+# ------------------------------------------------------------------ Trading progressive admission (MA03 §6-7)
+class TestTradingAdmission(_State):
+    def setUp(self):
+        super().setUp()
+        import hashlib
+        from jarvis_v1.minimum import common, integrity, loop
+        self.h, self.c, self.i, self.loop = hashlib, common, integrity, loop
+        q = {"all_passed": True, "checks": []}
+        common.atomic_write_json(Path(self.tmp) / "tr_controls_qualification.json", q)
+        self.qsha = hashlib.sha256((Path(self.tmp) / "tr_controls_qualification.json").read_bytes()).hexdigest()
+
+    def spec_digest(self, m):
+        return self.h.sha256(json.dumps(m["microtasks"][0], sort_keys=True, ensure_ascii=False).encode()).hexdigest()
+
+    def admit_file(self, mids, **over):
+        self.c.atomic_write_json(Path(self.tmp) / "tr_admission.json", {"admitted": {k: {"approved_by": "owner-directive:T", "spec_sha256": v} for k, v in mids.items()},
+                                                                         "controls_qualification": {"sha256": over.get("qsha", self.qsha)}})
+
+    def test_catalog_only_admitted_and_training(self):
+        cat = self.loop.load_catalog()
+        self.assertFalse(any(k.startswith("TR-") for k in cat))
+        raw = json.load(open(self.loop.CATALOG_DIR / "tr" / "TR-003.json", encoding="utf-8"))
+        self.admit_file({"TR-003": "x"})
+        cat = self.loop.load_catalog()
+        self.assertEqual([k for k in cat if k.startswith("TR-")], ["TR-003"])
+        self.assertIs(cat["TR-003"]["integration_authorized"], False)
+        m = cat["TR-003"]
+        self.admit_file({"TR-003": self.spec_digest(m)})
+        self.assertTrue(self.i.trading_admission(m))
+        self.assertEqual(raw["admission"], "BLOCKED_PENDING_GATES")
+
+    def rej(self, m, reason):
+        with self.assertRaises(self.i.AdmissionRefused) as cm:
+            self.i.trading_admission(m)
+        self.assertEqual(cm.exception.reason, reason)
+
+    def test_refusals(self):
+        self.admit_file({"TR-003": "x"})
+        m = self.loop.load_catalog()["TR-003"]
+        d = self.spec_digest(m)
+        self.rej(m, "TR_SPEC_CHANGED")
+        self.c.atomic_write_json(Path(self.tmp) / "tr_admission.json", {"admitted": {}})
+        self.rej(m, "TR_NOT_ADMITTED")
+        self.c.atomic_write_json(Path(self.tmp) / "tr_admission.json", {"admitted": {"TR-003": {"approved_by": "jarvis", "spec_sha256": d}}})
+        self.rej(m, "TR_NOT_ADMITTED")                              # only an owner directive admits
+        self.admit_file({"TR-003": d}, qsha="0" * 64)
+        self.rej(m, "TR_CONTROLS_NOT_QUALIFIED")
+        self.admit_file({"TR-003": d})
+        self.rej(dict(m, integration_authorized=True), "TR_INTEGRATION_NOT_ALLOWED")
+        import copy
+        m2 = copy.deepcopy(m); m2["microtasks"][0]["allowed_imports"] = ["os"]
+        self.admit_file({"TR-003": self.spec_digest(m2)})
+        self.rej(m2, "TR_UNSAFE_IMPORT")
+        m3 = copy.deepcopy(m); m3["microtasks"][0]["objective"] += " dati del 2025-06-01"
+        self.admit_file({"TR-003": self.spec_digest(m3)})
+        self.rej(m3, "TR_SEALED_DATE")
+        self.c.atomic_write_json(Path(self.tmp) / "tr_controls_qualification.json", {"all_passed": False})
+        self.admit_file({"TR-003": d}, qsha=self.h.sha256((Path(self.tmp) / "tr_controls_qualification.json").read_bytes()).hexdigest())
+        self.rej(m, "TR_CONTROLS_NOT_QUALIFIED")
+
+    def test_admit_gate_routes_trading(self):
+        self.admit_file({})
+        self.loop.seed()                     # no TR seeded when none admitted
+        self.assertFalse(any(r["task_id"].startswith("TASK_TR_") for r in self.loop.queue().list_all()))
+        self.assertTrue(self.i.TASK_RE.fullmatch("TASK_TR_003"))

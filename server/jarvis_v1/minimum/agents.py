@@ -160,12 +160,35 @@ def strip_embedded_tests(code):
     return ast.unparse(tree).strip() + "\n"
 
 
+def render_contract(c):
+    """MA03 (MA3-F16): the contract as plain text. JSON-encoding the contract doubled every backslash, so regular
+    expressions such as \\d or \\b reached the models as '\\\\d' and were copied into non-raw strings. Plain text keeps
+    regexes exactly as written; examples are shown as Python literals (repr)."""
+    if not isinstance(c, dict):
+        return str(c)
+    out = []
+    if c.get("signature"):
+        out.append("Firma: " + str(c["signature"]))
+    if c.get("rules"):
+        out.append("Regole:\n" + "\n".join("- " + str(r) for r in c["rules"]))
+    if c.get("algorithm"):
+        out.append("Passi dell'algoritmo (seguili esattamente; le espressioni regolari vanno scritte come stringhe raw r'...'):\n" +
+                   "\n".join("%d. %s" % (i, a) for i, a in enumerate(c["algorithm"], 1)))
+    ex = c.get("examples") or {}
+    if ex:
+        out.append("Esempi (ingresso -> uscita, letterali Python):\n" + "\n".join("- %r -> %r" % (k, v) for k, v in ex.items()))
+    for k, v in c.items():
+        if k not in ("signature", "rules", "algorithm", "examples"):
+            out.append("%s: %s" % (k, v))
+    return "\n\n".join(out)
+
+
 def numbered(code):
     return "\n".join("%3d| %s" % (i, line) for i, line in enumerate(code.splitlines(), 1))
 
 
 def implementer_prompt(spec, lessons, previous=None, tests=None):
-    p = ["SPECIFICA ESEGUIBILE (contratto):", json.dumps(spec["contract"], ensure_ascii=False),
+    p = ["SPECIFICA ESEGUIBILE (contratto):", render_contract(spec["contract"]),
          "Scrivi il modulo Python completo `%s.py` che definisce `%s`. Segui ESATTAMENTE i passi di \"algorithm\" se presenti." % (spec["module"], spec["function"]),
          "Vincoli: solo la libreria standard tra questi moduli: %s. Nessun I/O, nessuna rete, nessun print." % ", ".join(spec["allowed_imports"] or ["nessuno"]),
          "NON includere test, classi unittest ne' blocchi __main__: solo il modulo. Rispondi SOLO con un blocco ```python ... ```."]
@@ -190,7 +213,7 @@ def reviewer_prompt(spec, impl_msg, test_summary):
     code = impl_msg["content"]
     return "\n\n".join([
         "Revisiona l'implementazione scritta da %s (messaggio %s, code_id %s)." % (impl_msg["from"], impl_msg["msg_id"], impl_msg["content_sha256"][:8]),
-        "SPECIFICA:", json.dumps(spec["contract"], ensure_ascii=False),
+        "SPECIFICA:", render_contract(spec["contract"]),
         "CODICE CON NUMERI DI RIGA:", numbered(code),
         "ESITO DEI TEST DETERMINISTICI ESEGUITI IN CONFINAMENTO: " + test_summary,
         ("Rispondi in JSON con le chiavi: \"code_id\" (copia il code_id indicato sopra), "
@@ -212,7 +235,7 @@ def compact_failures(details):
 def diagnosis_prompt(spec, impl_msg, failures):
     return "\n\n".join([
         "I test deterministici hanno FALLITO sul codice di %s (messaggio %s, code_id %s)." % (impl_msg["from"], impl_msg["msg_id"], impl_msg["content_sha256"][:8]),
-        "SPECIFICA:", json.dumps(spec["contract"], ensure_ascii=False),
+        "SPECIFICA:", render_contract(spec["contract"]),
         "CODICE CON NUMERI DI RIGA:", numbered(impl_msg["content"]),
         "CASI FALLITI (test -> atteso vs ottenuto):", failures,
         ("Trova la causa di ogni fallimento confrontando codice e specifica, e proponi la correzione precisa riga per riga. "
@@ -228,7 +251,7 @@ _ISSUE = re.compile(r'"line"\s*:\s*(\d+)\s*,\s*"problem"\s*:\s*"((?:[^"\\]|\\.)*
 def patch_prompt(spec, impl_msg, failures, tests):
     return "\n\n".join([
         "I test deterministici hanno FALLITO sul codice di %s (messaggio %s, code_id %s)." % (impl_msg["from"], impl_msg["msg_id"], impl_msg["content_sha256"][:8]),
-        "SPECIFICA:", json.dumps(spec["contract"], ensure_ascii=False),
+        "SPECIFICA:", render_contract(spec["contract"]),
         "CODICE CON NUMERI DI RIGA:", numbered(impl_msg["content"]),
         "CASI FALLITI (test -> atteso vs ottenuto):", failures,
         ("Primo: scrivi 'code_id: <code_id>' e poi in al massimo 3 righe la causa di ogni fallimento. "
@@ -249,7 +272,7 @@ def adjudication_prompt(spec, impl_msg, review, evidence):
     return "\n\n".join([
         "Arbitrato. Il codice di %s (messaggio %s, code_id %s) ha superato i test di accettazione E un oracolo indipendente con casi nascosti." % (
             impl_msg["from"], impl_msg["msg_id"], impl_msg["content_sha256"][:8]),
-        "SPECIFICA:", json.dumps(spec["contract"], ensure_ascii=False),
+        "SPECIFICA:", render_contract(spec["contract"]),
         "CODICE CON NUMERI DI RIGA:", numbered(impl_msg["content"]),
         "OSSERVAZIONI DEL REVISORE (che chiede modifiche):", json.dumps(review.get("issues", []), ensure_ascii=False)[:1500],
         "EVIDENZE DETERMINISTICHE: " + evidence,

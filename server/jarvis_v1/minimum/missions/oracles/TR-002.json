@@ -1,0 +1,92 @@
+{
+ "mission_id": "TR-002",
+ "module": "xzone",
+ "function": "exchange_zone_from_events",
+ "cases": [
+  {
+   "args": [
+    {
+     "id": "Q",
+     "tf": "H4",
+     "lo": 5,
+     "hi": 6,
+     "events": []
+    }
+   ],
+   "expect": null
+  },
+  {
+   "args": [
+    {
+     "id": "Q",
+     "tf": "H4",
+     "lo": 5,
+     "hi": 6,
+     "events": [
+      {
+       "id": "a",
+       "side": "INSIDE",
+       "observed_at": 0
+      }
+     ]
+    }
+   ],
+   "expect": null
+  },
+  {
+   "args": [
+    {
+     "id": "Q",
+     "tf": "H4",
+     "lo": 5,
+     "hi": 6,
+     "events": [
+      {
+       "id": "a",
+       "side": "ABOVE",
+       "observed_at": 0
+      },
+      {
+       "id": "b",
+       "side": "ABOVE",
+       "observed_at": 60
+      },
+      {
+       "id": "c",
+       "side": "BELOW",
+       "observed_at": 120
+      },
+      {
+       "id": "d",
+       "side": "ABOVE",
+       "observed_at": 180
+      }
+     ]
+    }
+   ],
+   "expect": {
+    "id": "XZ:Q",
+    "level_id": "Q",
+    "tf": "H4",
+    "lo": 5,
+    "hi": 6,
+    "left": "1970-01-01 00:00",
+    "born": "1970-01-01 00:02",
+    "right": "1970-01-01 00:03",
+    "left_at": 0,
+    "born_at": 120,
+    "right_at": 180,
+    "first_side": "ABOVE",
+    "completing_side": "BELOW",
+    "return_side": "ABOVE",
+    "event_ids": [
+     "a",
+     "c",
+     "d"
+    ],
+    "role_sequence": "NON ASSEGNATO (A3 aperta)"
+   }
+  }
+ ],
+ "note": "Oracolo nascosto: valori attesi dal codice del checkpoint Causal Closure 04 (riferimento verbatim)."
+}
