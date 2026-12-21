@@ -15,7 +15,7 @@ from orchestrator_v1.core.identity_lock import IdentityLock, process_state, DEAD
 
 from . import common
 
-TASK_RE = re.compile(r"^TASK_(MA|LDC|GOAL|TR)_[0-9A-Za-z_]{1,40}$")
+TASK_RE = re.compile(r"^TASK_(MA|LDC|GOAL|TR|DT)_[0-9A-Za-z_]{1,40}$")
 ALLOWED_ACTIONS = {"minimum_loop", "goal_intake"}
 LEASE_S = 900
 

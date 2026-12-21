@@ -21,9 +21,9 @@ from pathlib import Path
 
 from orchestrator_v1.core.task_queue import TaskQueue
 
-from . import candidates, policy, agents, common, confine, integrity, knowledge, messages, oracle, receipts
+from . import capabilities, candidates, policy, agents, common, confine, integrity, knowledge, messages, oracle, receipts
 
-LOOP_VERSION = "minimum-loop 3.0.0 (minimum-autonomy-03)"
+LOOP_VERSION = "minimum-loop 4.0.0 (full-capability-01)"
 CATALOG_DIR = common.PACKAGE_DIR / "missions"
 REPO_ROOT = pathlib.Path(os.environ.get("NEXUS_MIN_REPO") or str(common.CANDIDATE_ROOT))
 GENERATED_DIR = REPO_ROOT / "server" / "jarvis_v1" / "minimum" / "generated"
@@ -75,6 +75,14 @@ def load_catalog():
             continue
         m["integration_authorized"] = False
         for mt in m["microtasks"]:
+            mt["budget"] = dict(POLICY_BUDGET)
+        out[m["mission_id"]] = m
+    # FCC01: missions built by the Mission Factory (proposals until the owner approves them in the queue)
+    for f in sorted(glob.glob(str(CATALOG_DIR / "factory" / "*-*.json"))):
+        with open(f, encoding="utf-8") as fh:
+            m = json.load(fh)
+        m["integration_authorized"] = bool(m.get("integration_authorized", False))
+        for mt in m.get("microtasks") or []:
             mt["budget"] = dict(POLICY_BUDGET)
         out[m["mission_id"]] = m
     for f in sorted(glob.glob(str(CATALOG_DIR / "ldc" / "LDC-*.json"))):
@@ -723,6 +731,24 @@ def run_mission():
                 raise common.Stopped("admission")
             q.transition(task_id, "BLOCKED", _claim_token=token, minimum_result={"outcome": "ADMISSION_REFUSED", "reason": e.reason})
             return {"task_id": task_id, "outcome": "ADMISSION_REFUSED", "reason": e.reason}
+        # FCC01: Capability Registry + trading action gate + deterministic worker, after the fail-closed admission
+        try:
+            capres = step(cp, "01b_capabilities", lambda: dict(trading=capabilities.trading_action_check(mission),
+                                                               resolution=capabilities.resolve(mission, rec["manifest"]) if mission.get("microtasks") else None))
+        except capabilities.CapabilityRefused as e:
+            _event(event="ADMISSION_REFUSED", task=task_id, reason=e.reason, detail=e.detail)
+            q.transition(task_id, "BLOCKED", _claim_token=token, minimum_result={"outcome": "ADMISSION_REFUSED", "reason": e.reason})
+            return {"task_id": task_id, "outcome": "ADMISSION_REFUSED", "reason": e.reason}
+        if mission.get("deterministic"):
+            try:
+                res = step(cp, "07_deterministic", lambda: capabilities.run_deterministic(mission["deterministic"]))
+            except capabilities.CapabilityRefused as e:
+                res = {"success": False, "errors": [e.reason]}
+            outcome = "VERIFIED_DETERMINISTIC" if res.get("success") else "DETERMINISTIC_FAILED"
+            q.transition(task_id, "COMPLETED" if res.get("success") else "BLOCKED", _claim_token=token,
+                         minimum_result={"outcome": outcome, "reason": None if res.get("success") else "; ".join(map(str, res.get("errors") or []))[:200]})
+            q.release_claim(task_id, token)
+            return {"task_id": task_id, "outcome": outcome}
         if was_running:
             cp.data["resumes"] = cp.data.get("resumes", 0) + 1
             cp.save()
