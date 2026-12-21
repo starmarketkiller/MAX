@@ -103,10 +103,41 @@ def trading_admission(mission):
         raise AdmissionRefused("TR_SPEC_CHANGED")
     if not set(mt.get("allowed_imports") or []) <= TR_SAFE_IMPORTS:
         raise AdmissionRefused("TR_UNSAFE_IMPORT")
+    if mission.get("requires_independent_qualification"):
+        independent_qualification_ok()
     text = _j.dumps(mt, ensure_ascii=False)
     for d in re.findall(r"\b(\d{4}-\d{2}-\d{2})\b", text):
         if any(a <= d <= b for a, b in SEALED):
             raise AdmissionRefused("TR_SEALED_DATE")
+    return True
+
+
+ESSENTIAL_CONTROL_FILES = ("integrity.py", "receipts.py", "loop.py", "confine.py", "candidates.py", "oracle.py", "agents.py", "policy.py")
+PRODUCERS = ("claude", "producer", "jarvis", "agent-a", "agent-b", "agent-c")
+
+
+def essential_controls_digest():
+    """Digest of the essential control code, so an independent qualification is bound to exactly what it qualified."""
+    import hashlib as _h
+    from pathlib import Path as _P
+    base = _P(__file__).resolve().parent
+    h = _h.sha256()
+    for f in ESSENTIAL_CONTROL_FILES:
+        h.update(f.encode() + b"\0" + (base / f).read_bytes().replace(b"\r\n", b"\n") + b"\0")
+    return h.hexdigest()
+
+
+def independent_qualification_ok():
+    """ATC01 §7: new autonomous Trading executions need an INDEPENDENT qualification of the essential controls
+    (not by the producer), recorded with its verdict and bound to the current control code digest. Fail-closed."""
+    rec = common.read_json(common.state_dir() / "independent_controls_qualification.json", {}) or {}
+    who = str(rec.get("qualifier", "")).strip().lower()
+    if not who or any(who.startswith(x) for x in PRODUCERS):
+        raise AdmissionRefused("TR_INDEPENDENT_QUALIFICATION_MISSING")
+    if not str(rec.get("verdict", "")).upper().startswith("ACCEPT") or "essential_controls" not in (rec.get("scope") or []):
+        raise AdmissionRefused("TR_INDEPENDENT_QUALIFICATION_NOT_ACCEPTED")
+    if rec.get("controls_digest") != essential_controls_digest():
+        raise AdmissionRefused("TR_INDEPENDENT_QUALIFICATION_STALE")
     return True
 
 

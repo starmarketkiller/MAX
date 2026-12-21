@@ -1,0 +1,77 @@
+{
+  "mission_id": "TR-006A",
+  "title": "Validatore v2: regole causali complete",
+  "goal": "Validatore v2: regole causali complete - TR-006 validatore strutturale V2 completo",
+  "tags": [
+    "trading",
+    "structmap-v2",
+    "validator",
+    "causal04"
+  ],
+  "admission": "BLOCKED_PENDING_INDEPENDENT_QUALIFICATION",
+  "requires_independent_qualification": true,
+  "reference": {
+    "note": "validate_v2.causal_errors (verbatim)",
+    "validate_v2_sha256": "f2ef6a5609857dd301c4c939ce3addec961a647b2f5f4ee56ab089a47b46958f"
+  },
+  "spec_revision": 1,
+  "microtasks": [
+    {
+      "microtask_id": "TR-006A-T1",
+      "objective": "Validatore v2: regole causali complete",
+      "module": "causal",
+      "function": "causal_errors",
+      "files_allowed": [
+        "(addestramento) state/verified/TR-006A"
+      ],
+      "inputs_outputs": "causal_errors(m: dict) -> list[str]",
+      "contract": {
+        "signature": "causal_errors(m: dict) -> list[str]",
+        "rules": [
+          "Regole causali della mappa v2 che lo schema non puo' esprimere (cutoff inclusivo): barre chiuse, livelli, eventi, zone, diagonali, intersezioni, zigzag, L1/L2",
+          "Messaggi esattamente come nei passi; ordine: inputs, poi per ogni timeframe livelli/zone/diagonali/intersezioni/zigzag, poi L1/L2",
+          "NESSUN import"
+        ],
+        "algorithm": [
+          "Esattamente come validate_v2.causal_errors di Causal Closure 04; passi:",
+          "E = []; T = m['cutoff_at']; SEC = {'H4': 14400, 'H1': 3600, 'M30': 1800, 'M15': 900, 'M5': 300, 'M1': 60}",
+          "per tf, inp in m.get('inputs_at_cutoff', {}).items(): se inp['last_bar_open_at'] is not None e inp['last_bar_open_at'] + SEC[tf] > T: E.append(f'barra non chiusa entro il cutoff {tf}')",
+          "per tf, v in m['tfs'].items(): lid = set()",
+          "  per L in v['levels']: se L['id'] in lid: E.append(f\"id livello duplicato {L['id']}\"); lid.add(L['id']); se L['available_at'] > T: E.append(f\"livello futuro {L['id']}\"); se L['origin_at'] > L['available_at']: E.append(f\"origine dopo disponibilita' {L['id']}\")",
+          "    last = None; per i, e in enumerate(L['events']): se e['observed_at'] > T: E.append(f\"evento futuro {e['id']}\"); se e['seq'] != i: E.append(f\"seq non ordinata {e['id']}\"); se last is not None e e['observed_at'] <= last: E.append(f\"eventi non crescenti {e['id']}\"); se e['observed_at'] <= L['available_at']: E.append(f\"evento prima della disponibilita' {e['id']}\"); last = e['observed_at']",
+          "    per c in L['congruent_anchors']: se c['available_at'] > L['available_at']: E.append(f\"ancora congruente successiva {L['id']}\")",
+          "    lq = L['liquidity']; se lq e lq['taken_observed_at'] is not None e lq['taken_observed_at'] > T: E.append(f\"liquidita' presa nel futuro {L['id']}\")",
+          "  per z in v['exchange_zones']: se z['level_id'] not in lid: E.append(f\"zona senza livello {z['id']}\"); per k in ('left_at', 'born_at', 'right_at'): se z[k] is not None e z[k] > T: E.append(f\"zona futura {z['id']} {k}\")",
+          "    se not (z['left_at'] <= z['born_at'] e (z['right_at'] is None o z['born_at'] < z['right_at'])): E.append(f\"cronologia zona {z['id']}\"); se z['first_side'] == z['completing_side']: E.append(f\"zona nata senza lato opposto {z['id']}\")",
+          "  did = set(); per d in v['diagonals']: se d['id'] in did: E.append(f\"id diagonale duplicato {d['id']}\"); did.add(d['id']); se d['available_at'] > T: E.append(f\"diagonale futura {d['id']}\")",
+          "  per x in v['intersections']: se x['available_at'] > T: E.append(f\"intersezione da oggetti futuri {x['id']}\"); se x['diag'] not in did o ('diag2' in x e x['diag2'] not in did) o ('level' in x e x['level'] not in lid): E.append(f\"riferimento rotto {x['id']}\")",
+          "  per zz in v['zigzag']: se zz['available_at'] > T: E.append(f\"vertice futuro {zz['id']}\")",
+          "per c in m['l1l2_candidates']: se c['L2']['available_at'] > T o c['L1_PRICE']['available_at'] > T: E.append(f\"L1/L2 futuro {c['id']}\"); se c['L1_ZONE'] e c['L1_ZONE']['born_at'] > T: E.append(f\"L1_ZONE futura {c['id']}\")",
+          "return E  (NESSUN import)"
+        ],
+        "examples": {}
+      },
+      "allowed_imports": [],
+      "acceptance_tests": "import unittest, copy\nfrom causal import causal_errors as f\ndef M():\n    return {\"cutoff_at\": 1000,\n            \"inputs_at_cutoff\": {\"M15\": {\"last_bar_open_at\": 100}},\n            \"tfs\": {\"M15\": {\"levels\": [{\"id\": \"L1\", \"available_at\": 100, \"origin_at\": 50, \"congruent_anchors\": [{\"available_at\": 90}],\n                                        \"liquidity\": None, \"events\": [{\"id\": \"L1:T0\", \"observed_at\": 200, \"seq\": 0}, {\"id\": \"L1:T1\", \"observed_at\": 300, \"seq\": 1}]}],\n                            \"exchange_zones\": [{\"id\": \"XZ:L1\", \"level_id\": \"L1\", \"left_at\": 200, \"born_at\": 300, \"right_at\": None,\n                                                \"first_side\": \"BELOW\", \"completing_side\": \"ABOVE\"}],\n                            \"diagonals\": [{\"id\": \"D1\", \"available_at\": 400}],\n                            \"intersections\": [{\"id\": \"X1\", \"available_at\": 500, \"diag\": \"D1\", \"level\": \"L1\"}],\n                            \"zigzag\": [{\"id\": \"Z1\", \"available_at\": 600}]}},\n            \"l1l2_candidates\": [{\"id\": \"C1\", \"L2\": {\"available_at\": 700}, \"L1_PRICE\": {\"available_at\": 700}, \"L1_ZONE\": None}]}\nclass T(unittest.TestCase):\n    def test_valid(self):\n        self.assertEqual(f(M()), [])\n    def test_future_level_and_event(self):\n        m = M(); m[\"tfs\"][\"M15\"][\"levels\"][0][\"available_at\"] = 1001\n        self.assertIn(\"livello futuro L1\", f(m))\n        m = M(); m[\"tfs\"][\"M15\"][\"levels\"][0][\"events\"][1][\"observed_at\"] = 1001\n        self.assertIn(\"evento futuro L1:T1\", f(m))\n    def test_open_bar(self):\n        m = M(); m[\"inputs_at_cutoff\"][\"M15\"][\"last_bar_open_at\"] = 101\n        self.assertEqual(f(m), [\"barra non chiusa entro il cutoff M15\"])\n    def test_zone_and_refs(self):\n        m = M(); m[\"tfs\"][\"M15\"][\"exchange_zones\"][0][\"completing_side\"] = \"BELOW\"\n        self.assertEqual(f(m), [\"zona nata senza lato opposto XZ:L1\"])\n        m = M(); m[\"tfs\"][\"M15\"][\"intersections\"][0][\"diag\"] = \"NO\"\n        self.assertEqual(f(m), [\"riferimento rotto X1\"])\n    def test_events_order(self):\n        m = M(); m[\"tfs\"][\"M15\"][\"levels\"][0][\"events\"][1][\"seq\"] = 3\n        self.assertEqual(f(m), [\"seq non ordinata L1:T1\"])\n",
+      "baseline": "Causal Closure 04 (VEGETA_CAUSAL04_structmap2, manifest verificato)",
+      "forbidden": [
+        "I/O su file",
+        "rete",
+        "subprocess",
+        "import fuori elenco",
+        "accesso a dati di mercato o holdout",
+        "modifica del produttore o del codice MQL5",
+        "esecuzione fuori dal confinamento AppContainer"
+      ],
+      "budget": {
+        "implementation_attempts": 6,
+        "review_rounds": 3,
+        "test_timeout_s": 40,
+        "inference_timeout_s": 300,
+        "wall_budget_s": 2700
+      },
+      "escalation": "Quarantena con miglior candidato conservato; nessun premium.",
+      "rollback": "Nessuna integrazione nel dipartimento Trading: verificato solo in addestramento."
+    }
+  ]
+}

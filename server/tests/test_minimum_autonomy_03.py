@@ -592,3 +592,27 @@ class TestBestCandidateInLoop(TestRunMicrotaskPolicy):
         for k in ("BEST_CANDIDATE_PRESERVED", "BEST_CANDIDATE_CONTRADICTED", "BEST_CANDIDATE_RESTORED", "BEST_CANDIDATE_KEPT_AT_QUARANTINE"):
             self.assertIn(k, kinds)
         self.assertNotIn("11b_receipt", cp.data["steps"])                                           # preservation is not approval
+
+
+class TestIndependentQualificationGate(TestTradingAdmission):
+    """ATC01 §7: TR-006A/B and TR-008 need an independent qualification of the essential controls, bound to the code."""
+    def test_wave3_requires_independent_qualification(self):
+        self.admit_file({"TR-008": "x"})
+        m = self.loop.load_catalog()["TR-008"]
+        self.assertTrue(m.get("requires_independent_qualification"))
+        self.admit_file({"TR-008": self.spec_digest(m)})
+        self.rej(m, "TR_INDEPENDENT_QUALIFICATION_MISSING")
+        q = Path(self.tmp) / "independent_controls_qualification.json"
+        good = {"qualifier": "VEGETA", "verdict": "ACCEPT_ISOLATED", "scope": ["essential_controls"], "controls_digest": self.i.essential_controls_digest()}
+        for who in ("Claude", "producer", "jarvis", "agent-b"):
+            self.c.atomic_write_json(q, dict(good, qualifier=who)); self.rej(m, "TR_INDEPENDENT_QUALIFICATION_MISSING")
+        self.c.atomic_write_json(q, dict(good, verdict="CHANGES_REQUIRED")); self.rej(m, "TR_INDEPENDENT_QUALIFICATION_NOT_ACCEPTED")
+        self.c.atomic_write_json(q, dict(good, scope=["mobile"])); self.rej(m, "TR_INDEPENDENT_QUALIFICATION_NOT_ACCEPTED")
+        self.c.atomic_write_json(q, dict(good, controls_digest="0" * 64)); self.rej(m, "TR_INDEPENDENT_QUALIFICATION_STALE")
+        self.c.atomic_write_json(q, good)
+        self.assertTrue(self.i.trading_admission(m))
+        # earlier waves (no flag) are unaffected
+        self.admit_file({"TR-003": "x"}); m3 = self.loop.load_catalog()["TR-003"]
+        self.admit_file({"TR-003": self.spec_digest(m3)})
+        q.unlink()
+        self.assertTrue(self.i.trading_admission(m3))

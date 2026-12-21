@@ -1,0 +1,130 @@
+{
+  "mission_id": "TR-006B",
+  "title": "Validatore v2: identita', provenienza, binding, compatibilita'",
+  "goal": "Validatore v2: identita', provenienza, binding, compatibilita' - TR-006 validatore strutturale V2 completo",
+  "tags": [
+    "trading",
+    "structmap-v2",
+    "validator",
+    "causal04"
+  ],
+  "admission": "BLOCKED_PENDING_INDEPENDENT_QUALIFICATION",
+  "requires_independent_qualification": true,
+  "reference": {
+    "note": "scritto in ATC01; verificato contro i verdetti dello schema originale sui 22 vettori",
+    "validate_v2_sha256": "f2ef6a5609857dd301c4c939ce3addec961a647b2f5f4ee56ab089a47b46958f"
+  },
+  "spec_revision": 1,
+  "microtasks": [
+    {
+      "microtask_id": "TR-006B-T1",
+      "objective": "Validatore v2: identita', provenienza, binding, compatibilita'",
+      "module": "identity",
+      "function": "identity_errors",
+      "files_allowed": [
+        "(addestramento) state/verified/TR-006B"
+      ],
+      "inputs_outputs": "identity_errors(m) -> list[str]",
+      "contract": {
+        "signature": "identity_errors(m) -> list[str]",
+        "rules": [
+          "Non dict -> ['mappa non oggetto']",
+          "schema deve essere 'nexus.structure.map.v2' (altrimenti 'schema non v2'); producer stringa non vuota",
+          "provenance: dataset, symbol, broker_server, clock, partition stringhe non vuote; input_files_sha256 e producer_sources_sha256 dict non vuoti di sha256 esadecimali minuscoli",
+          "t 'YYYY-MM-DD HH:MM'; cutoff_at intero (non bool) in +-9007199254740991; timeframes lista non vuota, unici, tra H4 H1 M30 M15 M5 M1",
+          "inputs_at_cutoff (binding del dataset): per ogni tf noto, n_closed_bars intero >= 0, last_bar_open_at intero sicuro o None, closed_bars_sha256 esadecimale minuscolo 64",
+          "selection deve essere 'NONE (mappa completa)'; ovunque nella mappa una chiave 'decision', 'authorized_execution' o 'unexpected_decision' e' un errore",
+          "Unico import ammesso: re"
+        ],
+        "algorithm": [
+          "import re",
+          "SAFE = 9007199254740991",
+          "TFS = (\"H4\", \"H1\", \"M30\", \"M15\", \"M5\", \"M1\")",
+          "HEX = re.compile(r\"[0-9a-f]{64}\")",
+          "FORBIDDEN = (\"decision\", \"authorized_execution\", \"unexpected_decision\")",
+          "def _int(x, lo=-SAFE, hi=SAFE):",
+          "    return type(x) is int and lo <= x <= hi",
+          "def identity_errors(m):",
+          "    if not isinstance(m, dict):",
+          "        return [\"mappa non oggetto\"]",
+          "    E = []",
+          "    if m.get(\"schema\") != \"nexus.structure.map.v2\":",
+          "        E.append(\"schema non v2\")",
+          "    if not (isinstance(m.get(\"producer\"), str) and m.get(\"producer\")):",
+          "        E.append(\"produttore mancante\")",
+          "    p = m.get(\"provenance\")",
+          "    if not isinstance(p, dict):",
+          "        E.append(\"provenienza mancante\")",
+          "    else:",
+          "        for k in (\"dataset\", \"symbol\", \"broker_server\", \"clock\", \"partition\"):",
+          "            if not (isinstance(p.get(k), str) and p.get(k)):",
+          "                E.append(\"provenienza \" + k)",
+          "        for k in (\"input_files_sha256\", \"producer_sources_sha256\"):",
+          "            v = p.get(k)",
+          "            if not (isinstance(v, dict) and v and all(isinstance(h, str) and HEX.fullmatch(h) for h in v.values())):",
+          "                E.append(\"provenienza \" + k)",
+          "    t = m.get(\"t\")",
+          "    if not (isinstance(t, str) and re.fullmatch(r\"[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}\", t)):",
+          "        E.append(\"t non temporale\")",
+          "    if not _int(m.get(\"cutoff_at\")):",
+          "        E.append(\"cutoff non intero sicuro\")",
+          "    tf = m.get(\"timeframes\")",
+          "    if not (isinstance(tf, list) and tf and all(x in TFS for x in tf) and len(set(tf)) == len(tf)):",
+          "        E.append(\"timeframes non validi\")",
+          "    inp = m.get(\"inputs_at_cutoff\")",
+          "    if not isinstance(inp, dict):",
+          "        E.append(\"binding mancante\")",
+          "    else:",
+          "        for k, v in inp.items():",
+          "            if k not in TFS or not isinstance(v, dict):",
+          "                E.append(\"binding \" + str(k))",
+          "                continue",
+          "            if not _int(v.get(\"n_closed_bars\"), 0):",
+          "                E.append(\"binding n_closed_bars \" + k)",
+          "            lb = v.get(\"last_bar_open_at\")",
+          "            if not (lb is None or _int(lb)):",
+          "                E.append(\"binding last_bar_open_at \" + k)",
+          "            if not (isinstance(v.get(\"closed_bars_sha256\"), str) and HEX.fullmatch(v[\"closed_bars_sha256\"])):",
+          "                E.append(\"binding closed_bars_sha256 \" + k)",
+          "    if m.get(\"selection\") != \"NONE (mappa completa)\":",
+          "        E.append(\"selezione non ammessa\")",
+          "    stack = [m]",
+          "    while stack:",
+          "        x = stack.pop(0)",
+          "        if isinstance(x, dict):",
+          "            for k, v in x.items():",
+          "                if k in FORBIDDEN:",
+          "                    E.append(\"campo decisionale \" + k)",
+          "                stack.append(v)",
+          "        elif isinstance(x, list):",
+          "            stack.extend(x)",
+          "    return E"
+        ],
+        "examples": {}
+      },
+      "allowed_imports": [
+        "re"
+      ],
+      "acceptance_tests": "import unittest\nfrom identity import identity_errors as f\nH = \"ab\" * 32\ndef M():\n    return {\"schema\": \"nexus.structure.map.v2\", \"producer\": \"structmap 2.0.0 (causal04)\",\n            \"provenance\": {\"dataset\": \"d\", \"symbol\": \"GOLD\", \"broker_server\": \"s\", \"clock\": \"c\", \"partition\": \"p\",\n                           \"input_files_sha256\": {\"a.csv\": H}, \"producer_sources_sha256\": {\"x.py\": H}, \"mgcore\": {}},\n            \"t\": \"2026-11-16 10:39\", \"cutoff_at\": 1794825540, \"timeframes\": [\"H4\", \"M15\"],\n            \"inputs_at_cutoff\": {\"M15\": {\"n_closed_bars\": 3, \"last_bar_open_at\": None, \"closed_bars_sha256\": H, \"format\": \"f\"}},\n            \"tfs\": {\"M15\": {\"levels\": [{\"id\": \"L\"}]}}, \"selection\": \"NONE (mappa completa)\"}\nclass T(unittest.TestCase):\n    def test_valid(self):\n        self.assertEqual(f(M()), [])\n    def test_incompatible_schema(self):\n        m = M(); m[\"schema\"] = \"nexus.structure.map.v1\"\n        self.assertEqual(f(m), [\"schema non v2\"])\n    def test_cutoff(self):\n        for bad in (True, 1.5, \"1\", 2 ** 60):\n            m = M(); m[\"cutoff_at\"] = bad\n            self.assertEqual(f(m), [\"cutoff non intero sicuro\"])\n    def test_binding(self):\n        m = M(); m[\"inputs_at_cutoff\"][\"M15\"][\"closed_bars_sha256\"] = \"xyz\"\n        self.assertEqual(f(m), [\"binding closed_bars_sha256 M15\"])\n    def test_decision_anywhere(self):\n        m = M(); m[\"tfs\"][\"M15\"][\"levels\"][0][\"decision\"] = \"SELL\"\n        self.assertEqual(f(m), [\"campo decisionale decision\"])\n",
+      "baseline": "Causal Closure 04 (VEGETA_CAUSAL04_structmap2, manifest verificato)",
+      "forbidden": [
+        "I/O su file",
+        "rete",
+        "subprocess",
+        "import fuori elenco",
+        "accesso a dati di mercato o holdout",
+        "modifica del produttore o del codice MQL5",
+        "esecuzione fuori dal confinamento AppContainer"
+      ],
+      "budget": {
+        "implementation_attempts": 6,
+        "review_rounds": 3,
+        "test_timeout_s": 40,
+        "inference_timeout_s": 300,
+        "wall_budget_s": 2700
+      },
+      "escalation": "Quarantena con miglior candidato conservato; nessun premium.",
+      "rollback": "Nessuna integrazione nel dipartimento Trading: verificato solo in addestramento."
+    }
+  ]
+}

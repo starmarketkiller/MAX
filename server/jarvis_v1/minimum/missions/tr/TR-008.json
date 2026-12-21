@@ -1,0 +1,107 @@
+{
+  "mission_id": "TR-008",
+  "title": "Qualificazione del replay strutturale (logica di verifica, senza dati)",
+  "goal": "Matrice di qualificazione del replay: avanzamento, rewind, salti, riapertura, ripetizione, cambio timeframe, istanze alternate",
+  "tags": [
+    "trading",
+    "replay",
+    "determinism",
+    "causal04"
+  ],
+  "admission": "BLOCKED_PENDING_INDEPENDENT_QUALIFICATION",
+  "requires_independent_qualification": true,
+  "spec_revision": 1,
+  "reference": {
+    "note": "stessa struttura di test_replay_determinism.json (108 verifiche di Causal Closure 04)"
+  },
+  "microtasks": [
+    {
+      "microtask_id": "TR-008-T1",
+      "objective": "Qualificazione del replay strutturale",
+      "module": "replay_q",
+      "function": "replay_matrix",
+      "files_allowed": [
+        "(addestramento) state/verified/TR-008"
+      ],
+      "inputs_outputs": "replay_matrix(records: list[dict]) -> dict con 'cases' e 'summary'",
+      "contract": {
+        "signature": "replay_matrix(records: list[dict]) -> dict con 'cases' e 'summary'",
+        "rules": [
+          "records: lista di dict con cutoff (str), kind, digest (str); non lista -> TypeError",
+          "kind 'fresh' = riferimento per quel cutoff (uno solo, duplicato -> ValueError)",
+          "kind tra truncated, rewind, repeat, reopen, tf_subset_M15, tf_subset_M15_M5: passa se digest == fresh del cutoff; duplicato per lo stesso cutoff -> ValueError",
+          "kind 'jump' e 'interleaved': liste di esiti (digest == fresh)",
+          "cutoff senza fresh -> ValueError; kind sconosciuto -> ValueError; un percorso mancante conta come fallito",
+          "cases ordinati per cutoff; summary con n_dates, pass_counts, jump_snapshots, interleaved_snapshots, checks = n*6 + jump + interleaved, passed_checks, all_pass",
+          "NESSUN import"
+        ],
+        "algorithm": [
+          "def replay_matrix(records):",
+          "    if not isinstance(records, list):",
+          "        raise TypeError(\"records\")",
+          "    fresh, paths, jumps, inter = {}, {}, [], []",
+          "    for r in records:",
+          "        kind = r[\"kind\"]",
+          "        if kind == \"fresh\":",
+          "            if r[\"cutoff\"] in fresh:",
+          "                raise ValueError(\"fresh duplicato \" + r[\"cutoff\"])",
+          "            fresh[r[\"cutoff\"]] = r[\"digest\"]",
+          "    for r in records:",
+          "        kind = r[\"kind\"]",
+          "        if kind == \"fresh\":",
+          "            continue",
+          "        if r[\"cutoff\"] not in fresh:",
+          "            raise ValueError(\"manca il riferimento fresh per \" + r[\"cutoff\"])",
+          "        ok = r[\"digest\"] == fresh[r[\"cutoff\"]]",
+          "        if kind == \"jump\":",
+          "            jumps.append(ok)",
+          "        elif kind == \"interleaved\":",
+          "            inter.append(ok)",
+          "        elif kind in (\"truncated\", \"rewind\", \"repeat\", \"reopen\", \"tf_subset_M15\", \"tf_subset_M15_M5\"):",
+          "            paths.setdefault(r[\"cutoff\"], {})",
+          "            if kind in paths[r[\"cutoff\"]]:",
+          "                raise ValueError(\"percorso duplicato \" + kind + \" \" + r[\"cutoff\"])",
+          "            paths[r[\"cutoff\"]][kind] = ok",
+          "        else:",
+          "            raise ValueError(\"tipo sconosciuto \" + str(kind))",
+          "    cases = []",
+          "    for c in sorted(fresh):",
+          "        p = paths.get(c, {})",
+          "        cases.append(dict({\"cutoff\": c}, **{k: p.get(k, False) for k in (\"truncated\", \"rewind\", \"repeat\", \"reopen\", \"tf_subset_M15\", \"tf_subset_M15_M5\")}))",
+          "    counts = {k: sum(1 for x in cases if x[k]) for k in (\"truncated\", \"rewind\", \"repeat\", \"reopen\", \"tf_subset_M15\", \"tf_subset_M15_M5\")}",
+          "    counts[\"jump_order\"] = sum(jumps)",
+          "    counts[\"interleaved_instances\"] = sum(inter)",
+          "    n = len(cases)",
+          "    all_pass = n > 0 and all(counts[k] == n for k in (\"truncated\", \"rewind\", \"repeat\", \"reopen\", \"tf_subset_M15\", \"tf_subset_M15_M5\")) \\",
+          "        and len(jumps) > 0 and all(jumps) and len(inter) > 0 and all(inter)",
+          "    checks = sum(counts.values())",
+          "    return {\"cases\": cases, \"summary\": {\"n_dates\": n, \"pass_counts\": counts, \"jump_snapshots\": len(jumps),",
+          "                                        \"interleaved_snapshots\": len(inter), \"checks\": len(cases) * 6 + len(jumps) + len(inter),",
+          "                                        \"passed_checks\": checks, \"all_pass\": all_pass}}"
+        ],
+        "examples": {}
+      },
+      "allowed_imports": [],
+      "acceptance_tests": "import unittest\nfrom replay_q import replay_matrix as f\ndef R(cut, kind, dig): return {\"cutoff\": cut, \"kind\": kind, \"digest\": dig}\ndef base():\n    out = []\n    for c in (\"2026-11-16 08:00:00\", \"2026-11-16 10:39:00\"):\n        out.append(R(c, \"fresh\", \"F\" + c))\n        for k in (\"truncated\", \"rewind\", \"repeat\", \"reopen\", \"tf_subset_M15\", \"tf_subset_M15_M5\"):\n            out.append(R(c, k, \"F\" + c))\n    out += [R(\"2026-11-16 10:39:00\", \"jump\", \"F2026-11-16 10:39:00\"), R(\"2026-11-16 08:00:00\", \"interleaved\", \"F2026-11-16 08:00:00\")]\n    return out\nclass T(unittest.TestCase):\n    def test_all_pass(self):\n        s = f(base())[\"summary\"]\n        self.assertTrue(s[\"all_pass\"]); self.assertEqual((s[\"n_dates\"], s[\"checks\"], s[\"passed_checks\"]), (2, 14, 14))\n    def test_rewind_divergence(self):\n        r = base(); r[2] = R(\"2026-11-16 08:00:00\", \"rewind\", \"DIVERSO\")\n        out = f(r)\n        self.assertFalse(out[\"summary\"][\"all_pass\"])\n        self.assertEqual(out[\"cases\"][0][\"rewind\"], False); self.assertEqual(out[\"summary\"][\"pass_counts\"][\"rewind\"], 1)\n    def test_missing_path_counts_as_fail(self):\n        r = [x for x in base() if not (x[\"kind\"] == \"reopen\" and x[\"cutoff\"] == \"2026-11-16 10:39:00\")]\n        self.assertFalse(f(r)[\"cases\"][1][\"reopen\"])\n    def test_errors(self):\n        with self.assertRaises(ValueError):\n            f([R(\"a\", \"rewind\", \"x\")])\n        with self.assertRaises(TypeError):\n            f(None)\n",
+      "baseline": "Causal Closure 04 (VEGETA_CAUSAL04_structmap2, manifest verificato)",
+      "forbidden": [
+        "I/O su file",
+        "rete",
+        "subprocess",
+        "import fuori elenco",
+        "accesso a dati di mercato o holdout",
+        "modifica del produttore o del codice MQL5",
+        "esecuzione fuori dal confinamento AppContainer"
+      ],
+      "budget": {
+        "implementation_attempts": 6,
+        "review_rounds": 3,
+        "test_timeout_s": 40,
+        "inference_timeout_s": 300,
+        "wall_budget_s": 2700
+      },
+      "escalation": "Quarantena con miglior candidato conservato; nessun premium.",
+      "rollback": "Nessuna integrazione nel dipartimento Trading: verificato solo in addestramento."
+    }
+  ]
+}
