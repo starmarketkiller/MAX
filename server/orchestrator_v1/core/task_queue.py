@@ -446,14 +446,20 @@ class TaskQueue:
         except (KeyError, TypeError, ValueError):
             return False
 
-    def transition(self, task_id, new_state, *, _claim_token=None, **updates):
+    def transition(self, task_id, new_state, *, _claim_token=None, _expected_claim_token=None, **updates):
         """`_claim_token`: when given, the claim is verified INSIDE the same write transaction as the state change, so a claim that is lost,
-        replaced or expired between a caller's earlier check and this write cannot be overtaken (no check-then-act window)."""
+        replaced or expired between a caller's earlier check and this write cannot be overtaken (no check-then-act window).
+        `_expected_claim_token`: compare-and-swap of the current claim token inside the same write, including an expired lease
+        that is being taken over. A reread before the write is not this check."""
         with self._write_transaction():
             data = self._load()
             record = data[task_id]
             if _claim_token is not None and not self._claim_is_valid(record, _claim_token):
                 raise AssertionError(f"invalid or expired dispatch claim for {task_id}")
+            if _expected_claim_token is not None:
+                current_token = (record.get("dispatch_claim") or {}).get("token")
+                if current_token != _expected_claim_token:
+                    raise AssertionError(f"CLAIM_TAKEOVER_LOST for {task_id}")
             deciding = new_state in {"PROPOSAL_ACCEPTED", "PROPOSAL_REJECTED"}
             self._protect_proposal_fields(record, updates, deciding=deciding)
             current = record["state"]

@@ -67,6 +67,21 @@ def _is_hex64(v):
     return isinstance(v, str) and len(v) == 64 and set(v) <= _HEX64
 
 
+QUAL_FIELDS = ("qualifier", "verdict", "oid", "artifact_sha256", "contract_sha256", "attempt",
+               "claim_token_sha256", "report_sha256", "controls_digest")
+
+
+def verify_qualification(rec):
+    """Local MAC check for a qualification record. A MAC is not an authenticated VEGETA transport."""
+    if not isinstance(rec, dict) or not _is_hex64(rec.get("mac")):
+        raise ReceiptRejected("QUAL_MAC_FORMAT")
+    body = {k: rec.get(k) for k in QUAL_FIELDS}
+    good = hmac.new(_key(), json.dumps(body, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8"), hashlib.sha256).hexdigest()
+    if not hmac.compare_digest(good, rec["mac"]):
+        raise ReceiptRejected("QUAL_MAC_MISMATCH")
+    return True
+
+
 def verify(receipt, *, expected):
     """expected: the CURRENT values recomputed by the caller (never taken from the receipt). Raises ReceiptRejected."""
     if not isinstance(receipt, dict) or set(receipt) != set(FIELDS) | {"mac"}:

@@ -64,15 +64,17 @@ def main():
     restored = loop.Checkpoint("TASK_OAC_PR02")
     interrupt_ok = restored.data["state"]["code"] == code and restored.data["state"]["attempt"] == 1
 
+    os.environ["OAC_PR02_OUT"] = str(out)
     recovery_rc = oac02_recovery.main()
-    recovery = json.loads((Path(os.environ.get("OAC_PR02_OUT") or out) / "recovery_report.json").read_text(encoding="utf-8")) if (out / "recovery_report.json").exists() else None
-    # recovery writes beside its own default unless OAC_PR02_OUT is set; keep both reports in this cycle dir
-    rec_path = Path(os.environ.get("OAC_PR02_RECOVERY") or (Path(tempfile.gettempdir()) / "oac_pr02_recovery" / "recovery_report.json"))
-    if rec_path.exists():
-        recovery = json.loads(rec_path.read_text(encoding="utf-8"))
+    rec_path = out / "recovery_report.json"
+    recovery = json.loads(rec_path.read_text(encoding="utf-8")) if rec_path.exists() else None
+    if recovery is not None:
+        recovery["run_id"] = out.name + "-" + str(int(t0))
+        recovery["report_path"] = str(rec_path)
+        recovery["report_sha256"] = hashlib.sha256(rec_path.read_bytes()).hexdigest()
 
     review = messages.post("OAC-PR02", "agent-b", "jarvis", "REVIEW", json.dumps({
-        "code_id": sha[:8], "verdict": "APPROVE" if recovery and recovery.get("outcome") == "VERIFIED_REUSE" else "REQUEST_CHANGES",
+        "code_id": sha[:8], "verdict": "APPROVE" if recovery and recovery.get("outcome") == "CHECKED_NOT_QUALIFIED" else "REQUEST_CHANGES",
         "contract": "OAC-002 bool/int"}), in_reply_to=[impl["msg_id"]], meta={"reviewed_content_sha256": sha})
 
     next_mission = {
@@ -96,6 +98,8 @@ def main():
             "direct_consult": True,
             "chain_ok": chain_ok,
         },
+        "run_id": out.name + "-" + str(int(t0)),
+        "report_path": str(out / "cycle_report.json"),
         "reuse": {"donor_sha256": sha, "expected": DONOR_SHA, "recovery": recovery},
         "interrupt_restore": {"ok": interrupt_ok, "attempt": restored.data["state"]["attempt"]},
         "independent_review": {"reviewer": "agent-b", "native_vegeta": loop.native_review_status()},

@@ -23,7 +23,7 @@ from orchestrator_v1.core.task_queue import TaskQueue
 
 from . import capabilities, candidates, delegation, policy, agents, common, confine, integrity, knowledge, messages, oracle, receipts
 
-LOOP_VERSION = "minimum-loop 6.1.0 (oac-pr02)"
+LOOP_VERSION = "minimum-loop 6.2.0 (oac-pr03)"
 CATALOG_DIR = common.PACKAGE_DIR / "missions"
 REPO_ROOT = pathlib.Path(os.environ.get("NEXUS_MIN_REPO") or str(common.CANDIDATE_ROOT))
 GENERATED_DIR = REPO_ROOT / "server" / "jarvis_v1" / "minimum" / "generated"
@@ -191,6 +191,8 @@ def _effect_guard():
     if common.stop_requested():
         raise common.Stopped("effect")
     _renew()
+    if _CTX.get("task_id") and _CTX.get("token"):
+        queue().assert_claim(_CTX["task_id"], _CTX["token"])
 
 
 def step(cp, name, fn):
@@ -699,14 +701,77 @@ def _dependency_verified(cp, mission, dep_id, recorded):
     receipt = cp.get(_child_step(mission, child, "11b_receipt"))
     if not receipt or receipt.get("mac") != recorded.get("receipt_mac"):
         return False
-    if receipt.get("code_sha256") != recorded.get("code_sha256"):
+    buckets = (cp.data.get("state") or {}).get("child_buckets") or {}
+    code = (buckets.get(dep_id) or {}).get("code") or ""
+    if not code or common.sha256_text(code) != recorded.get("code_sha256") or receipt.get("code_sha256") != recorded.get("code_sha256"):
         return False
+    vec = _oracle_for(mission, child)
+    bucket = buckets.get(dep_id) or {}
+    attempt = bucket.get("attempt")
+    if type(attempt) is not int or attempt < 1:
+        return False
+    expected = {"mission_id": mission["mission_id"], "microtask_id": dep_id,
+                "spec_sha256": _spec_sha(child), "tests_sha256": common.sha256_text(child.get("acceptance_tests") or ""),
+                "oracle_sha256": receipts.digest(vec) if vec else "0" * 64,
+                "code_sha256": common.sha256_text(code), "attempt": attempt}
+    recorded_claim = recorded.get("claim_token_sha256") or receipt.get("claim_token_sha256")
+    if recorded_claim:
+        expected["claim_token_sha256"] = recorded_claim
+    if _CTX.get("token"):
+        current_claim = receipts.digest(_CTX["token"].encode())
+        if recorded_claim and recorded_claim != current_claim and not _recovery_lineage_ok(mission["mission_id"], recorded_claim, current_claim):
+            return False
     try:
-        receipts.verify(receipt, expected={"mission_id": mission["mission_id"], "microtask_id": dep_id,
-                                           "code_sha256": recorded.get("code_sha256")})
+        receipts.verify(receipt, expected=expected)
     except receipts.ReceiptRejected:
         return False
+    if child.get("contract_sha256") and recorded.get("contract_sha256") not in (None, child.get("contract_sha256")):
+        return False
     return True
+
+
+def _recovery_lineage_ok(mission_id, previous_claim, current_claim):
+    """A later claim may consume an earlier receipt only after a recorded takeover of that exact previous claim."""
+    path = common.state_dir() / "recovery_lineage.jsonl"
+    if not path.is_file():
+        return False
+    for line in path.read_text(encoding="utf-8").splitlines():
+        try:
+            rec = json.loads(line)
+        except ValueError:
+            continue
+        if (rec.get("mission_id") == mission_id and rec.get("event") == "CLAIM_TAKEOVER"
+                and rec.get("previous_claim_sha256") == previous_claim
+                and rec.get("current_claim_sha256") == current_claim):
+            return True
+    return False
+
+
+def reconcile_after_interrupt(mission_id):
+    """Compare Git marker, queue state, ledger and integration journal after an interruption. Read-only."""
+    journal = common.state_dir() / "integration_journal.jsonl"
+    events = []
+    if journal.is_file():
+        for line in journal.read_text(encoding="utf-8").splitlines():
+            try:
+                events.append(json.loads(line))
+            except ValueError:
+                continue
+    mine = [e for e in events if e.get("mission_id") == mission_id]
+    intent = [e for e in mine if e.get("event") == "INTENT"]
+    committed = [e for e in mine if e.get("event") == "COMMITTED"]
+    qrec = None
+    try:
+        qrec = queue().get(task_id_for(mission_id))
+    except Exception:
+        qrec = None
+    marker = "[%s]" % mission_id
+    rc, log = _git("log", "--format=%H", "--grep", marker, "--fixed-strings")
+    git_hits = [x for x in log.split() if len(x) == 40] if rc == 0 else []
+    dangling = bool(intent) and not committed
+    return {"mission_id": mission_id, "journal_intent": len(intent), "journal_committed": len(committed),
+            "queue_state": (qrec or {}).get("state"), "git_commits": git_hits[:5],
+            "dangling_intent": dangling, "duplicate_commits": len(git_hits) > 1}
 
 
 def _dependency_order(microtasks):
@@ -794,7 +859,22 @@ def expected_receipt(cp, mission, mt, final, token, code):
 def native_review_status():
     """Native VEGETA review stays PENDING. A local string verdict is not an authenticated transport."""
     return {"status": "PENDING", "verdict": None, "reason": "NATIVE_REVIEW_UNAVAILABLE",
-            "gate": "CLOSED", "required": ["authenticated VEGETA identity", "OID pin", "scope", "attempt", "claim", "report digest"]}
+            "gate": "CLOSED", "transport": "UNAVAILABLE",
+            "required": ["authenticated VEGETA identity", "OID pin", "scope", "attempt", "claim", "report digest"],
+            "owner_intervention": "provide an authenticated VEGETA transport; do not invent credentials"}
+
+
+def knowledge_success_allowed(item, receipt):
+    """SUCCESS/VERIFIED_REUSE is recorded only with a receipt bound to the same attempt."""
+    if not (item and item.get("outcome") in ("INTEGRATE", "VERIFIED_TRAINING", "VERIFIED_REUSE")):
+        return False
+    if not isinstance(receipt, dict) or not receipts._is_hex64(receipt.get("mac")):
+        return False
+    try:
+        receipts.verify(receipt, expected={k: receipt[k] for k in receipts.FIELDS if k in receipt})
+    except receipts.ReceiptRejected:
+        return False
+    return True
 
 
 def _child_step(mission, mt, name):
@@ -886,6 +966,7 @@ def integrate(cp, mission, mt, final, token):
             msg = "%s %s %s\n\nLocal workforce mission. Author %s, reviewer %s, attempt %s. Verifier: AppContainer tests + independent oracle.\nimpl=%s review=%s receipt_mac=%s premium_calls=0" % (
                 mid, mission["title"], marker, receipt["author"], receipt["reviewer"], receipt["attempt"], receipt["impl_msg_id"], receipt["review_msg_id"], receipt["mac"])
             _effect_guard()
+            queue().assert_claim(cp.data["task_id"], token)
             rc, log = _git("commit", "-m", msg, timeout=300)
             if rc != 0:
                 _git("reset", "-q", "HEAD", "--", *rels)
@@ -936,8 +1017,20 @@ def _consume_admission(mission):
         if not set(mt.get("allowed_imports") or []) <= (SAFE_IMPORTS | {"unittest"}):
             return "IMPORT_NOT_ALLOWED:" + mt["microtask_id"]
     for mt in kids:
-        if oracle.load(mt.get("oracle_id") or mission.get("mission_id")) is None:
+        vec = oracle.load(mt.get("oracle_id") or mission.get("mission_id"))
+        if vec is None:
             return "ORACLE_MISSING:" + mt["microtask_id"]
+        if vec.get("function") != mt.get("function"):
+            return "ORACLE_FUNCTION_MISMATCH:" + mt["microtask_id"]
+        untrusted = ((mission.get("factory") or {}).get("admission") == "untrusted-confined")
+        if untrusted or vec.get("mac"):
+            from .mission_factory import _oracle_mac
+            if not vec.get("mac") or vec.get("mac") != _oracle_mac(vec):
+                return "ORACLE_NOT_AUTHENTICATED:" + mt["microtask_id"]
+            if vec.get("tests_sha256") and vec.get("tests_sha256") != common.sha256_text(mt.get("acceptance_tests") or ""):
+                return "ORACLE_TESTS_MISMATCH:" + mt["microtask_id"]
+        if mt.get("contract_sha256") and vec.get("contract_sha256") not in (None, mt.get("contract_sha256")):
+            return "ORACLE_CONTRACT_MISMATCH:" + mt["microtask_id"]
     return None
 
 
@@ -1051,7 +1144,10 @@ def run_mission():
             receipt = cp.get(_child_step(mission, mt, "11b_receipt"))
             deps[mt["microtask_id"]] = {"outcome": final["outcome"], "reason": final.get("reason"),
                                         "receipt_mac": (receipt or {}).get("mac"), "commit": commit,
-                                        "code_sha256": common.sha256_text(cp.data["state"].get("code") or "")}
+                                        "code_sha256": common.sha256_text(cp.data["state"].get("code") or ""),
+                                        "attempt": (receipt or {}).get("attempt") or cp.data["state"].get("attempt"),
+                                        "claim_token_sha256": (receipt or {}).get("claim_token_sha256"),
+                                        "contract_sha256": mt.get("contract_sha256")}
             child_results.append(dict(final, microtask_id=mt["microtask_id"]))
             cp.data["state"]["dependency_receipts"] = deps
             cp.save()
@@ -1067,7 +1163,11 @@ def run_mission():
             "quarantine": cp.get(_child_step(mission, mt, "12_quarantine")), "dependency_receipts": deps, "children": child_results,
             "messages": [{k: r[k] for k in ("seq", "msg_id", "from", "to", "kind", "content_sha256", "in_reply_to", "meta")} for r in messages.for_mission(mission["mission_id"])],
             "wall_s_this_run": round(time.time() - t0, 1), "resumes": cp.data.get("resumes", 0), "premium_calls": 0,
-            "native_review": native_review_status()})
+            "native_review": native_review_status(),
+            "run_id": "%s:%s" % (mission["mission_id"], st.get("attempt") or 1),
+            "attempt": st.get("attempt"), "contract_sha256": mt.get("contract_sha256"),
+            "report_path": str(common.state_dir() / "evidence" / (mission["mission_id"] + ".json"))})
+        evidence["report_sha256"] = receipts.digest({k: v for k, v in evidence.items() if k != "report_sha256"})
         common.atomic_write_json(common.state_dir() / "evidence" / (mission["mission_id"] + ".json"), evidence)
 
         def learn():
@@ -1085,11 +1185,14 @@ def run_mission():
                             code_sha256=common.sha256_text(code) if code else None, contract_sha256=child.get("contract_sha256"),
                             tests_sha256=d.get("tests_sha256"), oracle_sha256=d.get("oracle_sha256"),
                             spec_sha256=d.get("spec_sha256"), receipt_mac=recpt.get("mac"))
-                if item.get("outcome") in ("INTEGRATE", "VERIFIED_TRAINING"):
+                if knowledge_success_allowed(item, recpt):
                     policy.record_verified(d, code, mission["mission_id"], item["outcome"])
                     knowledge.add_knowledge(mission["mission_id"], "SUCCESS", "%s verificata (%s); autore %s, revisore %s." % (
                         child["function"], item["outcome"], item.get("author"), item.get("reviewer")), mission.get("tags", []),
                         next_eligible=None, **prov)
+                elif item.get("outcome") in ("INTEGRATE", "VERIFIED_TRAINING"):
+                    knowledge.add_knowledge(mission["mission_id"], "CANDIDATE", "%s verificata senza receipt: non qualificata." % child["function"],
+                                            mission.get("tags", []), **dict(prov, status="CHECKED_NOT_QUALIFIED"))
                 else:
                     knowledge.add_failure(mission["mission_id"], item.get("reason", "?"), "%s in quarantena: %s." % (child["function"], item.get("reason")), mission.get("tags", []),
                                           **prov)

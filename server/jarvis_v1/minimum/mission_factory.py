@@ -164,6 +164,26 @@ def _oracle_inbox_path(oracle_id):
     return loop.CATALOG_DIR / "oracle_inbox" / (oracle_id + ".json")
 
 
+ORACLE_SEAL_FIELDS = ("mission_id", "oracle_id", "function", "issuer", "tests_sha256", "cases")
+
+
+def _oracle_mac(rec):
+    from . import receipts
+    import hmac
+    import hashlib
+    body = {k: rec.get(k) for k in ORACLE_SEAL_FIELDS}
+    raw = json.dumps(body, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    return hmac.new(receipts._key(), raw, hashlib.sha256).hexdigest()
+
+
+def seal_oracle(rec):
+    """Seal an oracle with the existing receipt key. The issuer string alone is not provenance."""
+    sealed = dict(rec)
+    sealed["cases"] = list(rec.get("cases") or [])
+    sealed["mac"] = _oracle_mac(sealed)
+    return sealed
+
+
 def load_separated_oracle(child, mission_id, oracle_id):
     """Oracle cases must come from oracle_inbox, issued separately from the untrusted spec."""
     path = _oracle_inbox_path(oracle_id)
@@ -175,8 +195,13 @@ def load_separated_oracle(child, mission_id, oracle_id):
     issuer = str(rec.get("issuer") or "")
     if not issuer or issuer in ("implementer", "agent-a", "agent-b", "agent-c", "factory_inbox"):
         raise FactoryError("ORACLE_ISSUER_NOT_INDEPENDENT")
-    if rec.get("mission_id") not in (None, mission_id) or rec.get("function") not in (None, child["function"]):
+    if rec.get("mission_id") != mission_id or rec.get("function") != child["function"]:
         raise FactoryError("ORACLE_CONTRACT_MISMATCH")
+    if rec.get("mac") != _oracle_mac(dict(rec, oracle_id=rec.get("oracle_id") or oracle_id)):
+        raise FactoryError("ORACLE_NOT_AUTHENTICATED")
+    tests_sha = common.sha256_text(child["tests"])
+    if rec.get("tests_sha256") != tests_sha:
+        raise FactoryError("ORACLE_TESTS_MISMATCH")
     raw = rec.get("cases")
     if not isinstance(raw, list) or len(raw) < 3:
         raise FactoryError("ORACLE_NOT_INDEPENDENT")
@@ -186,9 +211,15 @@ def load_separated_oracle(child, mission_id, oracle_id):
             raise FactoryError("ORACLE_CASE_SHAPE")
         cases.append({k: item[k] for k in ("args", "kwargs", "expect", "raises", "may_mutate") if k in item})
     _oracle_cases_visible(child, cases)
-    return {"mission_id": mission_id, "oracle_id": oracle_id, "module": child["module"], "function": child["function"],
-            "cases": cases, "source": issuer, "issuer": issuer, "oracle_sha256": common.sha256_text(json.dumps(cases, sort_keys=True)),
-            "note": "Oracolo indipendente: file separato dall'inbox della specifica, issuer distinto."}
+    sealed = {
+        "mission_id": mission_id, "oracle_id": oracle_id, "module": child["module"], "function": child["function"],
+        "issuer": issuer, "tests_sha256": rec.get("tests_sha256"), "cases": cases,
+        "source": issuer, "oracle_sha256": common.sha256_text(json.dumps(cases, sort_keys=True)),
+        "note": "Oracolo indipendente: file separato dall'inbox della specifica, issuer distinto.",
+    }
+    # Re-seal the catalog copy so consumption can revalidate the same binding after the inbox file is gone.
+    sealed["mac"] = _oracle_mac(sealed)
+    return sealed
 
 
 def _microtask(spec, child, oracle_id):

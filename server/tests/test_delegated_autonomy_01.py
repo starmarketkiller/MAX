@@ -295,8 +295,12 @@ class _LoopFakes(_State):
             body.pop("oracle_source", None)
             (d / (s["mission_id"] + ".json")).write_text(json.dumps(body), encoding="utf-8")
             if cases:
-                (oracle_dir / (s["mission_id"] + ".json")).write_text(json.dumps(
-                    {"issuer": "owner-oracle-fixture", "mission_id": s["mission_id"], "function": s["function"], "cases": cases}), encoding="utf-8")
+                from jarvis_v1.minimum import mission_factory
+                sealed = mission_factory.seal_oracle({
+                    "issuer": "owner-oracle", "mission_id": s["mission_id"], "oracle_id": s["mission_id"],
+                    "function": s["function"], "tests_sha256": __import__("hashlib").sha256(s["tests"].encode()).hexdigest(),
+                    "cases": cases})
+                (oracle_dir / (s["mission_id"] + ".json")).write_text(json.dumps(sealed), encoding="utf-8")
 
     def activity(self, did):
         return [r["kind"] for r in self.D.common.read_jsonl(Path(self.tmp) / "delegations" / (did + ".activity.jsonl"))]
