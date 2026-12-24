@@ -25,9 +25,13 @@ SUB_TESTS = ADD_TESTS.replace("add1", "sub1").replace("add_one", "sub_one").repl
 
 
 def factory_spec(mid, module, fn, ref, tests):
+    delta = 1 if fn == "add_one" else -1
+    oracle = [{"args": [0], "expect": delta}, {"args": [-5], "expect": -5 + delta}, {"args": [10 ** 12], "expect": 10 ** 12 + delta},
+              {"args": [True], "raises": "TypeError"}, {"args": [1.5], "raises": "TypeError"}]
     return {"mission_id": mid, "title": "Funzione %s" % fn, "goal": "Utility affidabili per Jarvis Mobile: %s" % fn, "module": module,
             "function": fn, "signature": "%s(x: int) -> int" % fn, "rules": ["x non int -> TypeError"], "algorithm": ["controlla il tipo", "calcola"],
-            "allowed_imports": [], "tests": tests, "reference": ref, "cases": [[0], [-5], [10 ** 12], [True], [1.5]], "tags": ["mobile", "utility"]}
+            "allowed_imports": [], "tests": tests, "reference": ref, "cases": [[0], [-5], [10 ** 12], [True], [1.5]],
+            "oracle_cases": oracle, "oracle_source": "da01-independent-fixture", "tags": ["mobile", "utility"]}
 
 
 class _State(unittest.TestCase):

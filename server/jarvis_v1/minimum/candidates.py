@@ -54,6 +54,15 @@ def rank(rec):
             -int(rec.get("oracle_mismatches") or 0), -int(rec.get("tests_failures") or 0))
 
 
+def contract_key(mission_id, microtask_id=None, contract_sha256=None):
+    """Preservation key. Single-child missions keep the historical mission id; a changed contract digest is a new key."""
+    if contract_sha256 and microtask_id and not str(microtask_id).endswith("-T1"):
+        return ("%s.%s" % (mission_id, microtask_id))[:80]
+    if contract_sha256 and microtask_id and str(microtask_id).count("-") > 1:
+        return ("%s.%s" % (mission_id, contract_sha256[:12]))[:80]
+    return mission_id
+
+
 def best(namespace, key):
     """The preserved best verified candidate, or None. A record whose seal or code hash does not match is ignored."""
     rec = common.read_json(_path(namespace, key), None)

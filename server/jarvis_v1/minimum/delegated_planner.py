@@ -5,7 +5,10 @@ ranked by overlap with the delegation objectives and by Knowledge/Failure Memory
 the lessons injected anyway; repeatedly quarantined missions are not re-planned without a new authorization).
 Inside the perimeter -> queued under the delegation (approved_by = operator identity, verifiable). Outside -> proposal
 WAITING_APPROVAL for the owner, never blocking the admissible ones. Trading missions that need an independent
-qualification are left to the qualification gate (not planned here)."""
+qualification are left to the qualification gate (not planned here).
+
+OAC-01: inbox JSON is authenticated and admitted before any reference or test runs. Malformed files are isolated.
+A crash after catalog write and before rename reconciles without rebuilding."""
 import fnmatch
 import glob
 import json
@@ -27,19 +30,86 @@ def _score(rec, m):
     return len(obj & {w.lower() for w in _WORD.findall(text)})
 
 
+def _isolate(path, suffix):
+    dest = path + suffix
+    if os.path.exists(dest):
+        dest = path + suffix + "." + common.sha256_text(path)[:8]
+    os.replace(path, dest)
+    return dest
+
+
+def child_perimeter(rec, mission):
+    """Every child path must sit inside the delegation. The historical perimeter_check only sees the first microtask."""
+    why = D.perimeter_check(rec, mission)
+    if why:
+        return why
+    for mt in mission.get("microtasks") or []:
+        for f in mt.get("files_allowed") or []:
+            if f.startswith("(addestramento)"):
+                continue
+            if not any(fnmatch.fnmatchcase(f, g) for g in rec["file_globs"]):
+                return "FILE_NOT_DELEGATED:" + f
+        if not set(mt.get("allowed_imports") or []) <= {"bisect", "datetime", "json", "math", "re", "collections", "itertools", "functools", "hashlib", "string"}:
+            return "IMPORT_NOT_DELEGATED"
+    return None
+
+
 def _inbox(rec):
     from . import loop, mission_factory as F
     out = []
-    for p in sorted(glob.glob(str(loop.CATALOG_DIR / "factory_inbox" / "*.json"))):
-        spec = json.load(open(p, encoding="utf-8"))
+    inbox = loop.CATALOG_DIR / "factory_inbox"
+    for p in sorted(glob.glob(str(inbox / "*.json"))):
+        name = os.path.basename(p)
         try:
-            m, o, rep = F.build(spec)
-            F.write(m, o)
+            with open(p, encoding="utf-8") as fh:
+                spec = json.load(fh)
+        except (OSError, ValueError) as e:
+            D.activity(rec["delegation_id"], "FACTORY_REJECTED", {"spec": name, "reason": "MALFORMED_JSON:" + type(e).__name__})
+            _isolate(p, ".rejected")
+            continue
+        try:
+            admitted = F.admit_spec(spec)
+        except Exception as e:  # noqa: BLE001 - a bad spec never blocks planning and never executes
+            D.activity(rec["delegation_id"], "FACTORY_REJECTED", {"spec": name, "reason": str(e)[:200]})
+            _isolate(p, ".rejected")
+            continue
+        preview = {"mission_id": admitted["mission_id"], "title": admitted["title"], "goal": admitted["goal"],
+                   "tags": admitted.get("tags") or [], "microtasks": [
+                       {"files_allowed": ["server/jarvis_v1/minimum/generated/%s.py" % c["module"]],
+                        "allowed_imports": c.get("allowed_imports") or [], "budget": dict(F.BUDGET)}
+                       for c in admitted["children"]],
+                   "integration_authorized": bool(admitted.get("integration_authorized", False))}
+        why = child_perimeter(rec, preview)
+        if why:
+            # Admit the spec, but do not execute reference/tests. The owner still sees an out-of-perimeter proposal.
+            proposal = F._mission_from(admitted, [F._microtask(admitted, c, c["microtask_id"]) for c in admitted["children"]],
+                                       "0" * 64, "pre-admission-proposal")
+            proposal["integration_authorized"] = False
+            try:
+                F.write(proposal, [])
+                F.submit(proposal, source="jarvis-operator:%s (fuori delega: %s)" % (rec["delegation_id"], why))
+            except Exception:  # noqa: BLE001
+                pass
+            D.activity(rec["delegation_id"], "OUT_OF_PERIMETER", {"mission_id": admitted["mission_id"], "reason": why})
+            D.activity(rec["delegation_id"], "FACTORY_REJECTED", {"spec": name, "reason": "PRE_ADMISSION:" + why})
+            _isolate(p, ".rejected")
+            continue
+        catalog = loop.CATALOG_DIR / "factory" / (admitted["mission_id"] + ".json")
+        if catalog.exists():
+            D.activity(rec["delegation_id"], "FACTORY_RECONCILED", {"mission_id": admitted["mission_id"], "spec": name})
+            _isolate(p, ".processed")
+            out.append(admitted["mission_id"])
+            continue
+        try:
+            m, oracles, rep = F.build_untrusted(spec)
+            F.write(m, oracles)
             out.append(m["mission_id"])
-            D.activity(rec["delegation_id"], "FACTORY_BUILT", {"mission_id": m["mission_id"], "oracle_cases": rep["oracle_cases"]})
-        except Exception as e:  # noqa: BLE001 - a bad spec never blocks planning
-            D.activity(rec["delegation_id"], "FACTORY_REJECTED", {"spec": p.split("\\")[-1].split("/")[-1], "reason": str(e)[:200]})
-        os.replace(p, p + ".processed")
+            D.activity(rec["delegation_id"], "FACTORY_BUILT", {"mission_id": m["mission_id"], "oracle_cases": rep["oracle_cases"],
+                                                              "host_exec": False})
+            _isolate(p, ".processed")
+        except Exception as e:  # noqa: BLE001
+            D.activity(rec["delegation_id"], "FACTORY_REJECTED", {"spec": name, "reason": str(e)[:200]})
+            _isolate(p, ".rejected")
     return out
 
 
@@ -78,7 +148,7 @@ def plan(did):
         if m.get("requires_independent_qualification"):
             D.activity(did, "AWAITING_INDEPENDENT_QUALIFICATION", {"mission_id": mid})
             continue
-        why = D.perimeter_check(rec, m)
+        why = child_perimeter(rec, m)
         if why:
             proposals.append({"mission_id": mid, "reason": why})
             D.activity(did, "OUT_OF_PERIMETER", {"mission_id": mid, "reason": why})

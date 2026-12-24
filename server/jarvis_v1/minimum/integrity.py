@@ -15,7 +15,7 @@ from orchestrator_v1.core.identity_lock import IdentityLock, process_state, DEAD
 
 from . import common
 
-TASK_RE = re.compile(r"^TASK_(MA|LDC|GOAL|TR|DT)_[0-9A-Za-z_]{1,40}$")
+TASK_RE = re.compile(r"^TASK_(MA|LDC|GOAL|TR|DT|OAC)_[0-9A-Za-z_]{1,40}$")
 ALLOWED_ACTIONS = {"minimum_loop", "goal_intake"}
 LEASE_S = 900
 
@@ -72,6 +72,13 @@ def admit(record, *, token, mission, stop_requested):
             raise AdmissionRefused("APPROVED_DIGEST_MISMATCH")
         if str(mission.get("mission_id", "")).startswith("TR-"):      # MA3-F18: only TR missions; LDC training keeps its own path
             trading_admission(mission)
+        try:
+            from .mission_factory import validate_dag
+            kids = mission.get("microtasks") or []
+            if kids:
+                validate_dag([{"microtask_id": mt.get("microtask_id"), "depends_on": mt.get("depends_on") or []} for mt in kids])
+        except Exception as e:  # noqa: BLE001 - invalid DAG is refused before any effect
+            raise AdmissionRefused("DAG_" + str(e)[:80])
     if stop_requested:
         raise AdmissionRefused("STOP_PRESENT")
     return True

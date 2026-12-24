@@ -102,12 +102,23 @@ def record_verified(digests, code, mission_id, outcome):
 
 
 def reuse_verified(digests):
-    """Latest verified code for exactly the same spec/tests/oracle digests, or None."""
+    """Latest verified code for exactly the same spec/tests/oracle digests, or None.
+    OAC-01: reuse requires a successful outcome and, when present, the same complete contract digest."""
     hit = None
     for r in common.read_jsonl(_index_path()):
+        if r.get("outcome") not in ("INTEGRATE", "VERIFIED_TRAINING"):
+            continue
         if all(r.get(k) == v for k, v in digests.items()) and common.sha256_text(r.get("code", "")) == r.get("code_sha256"):
             hit = r
     return hit
+
+
+def counterexample_blocks(review, recheck):
+    """A reproducible counterexample blocks approval even when the original acceptance tests are green."""
+    cex = (review or {}).get("counterexample")
+    if not cex:
+        return False
+    return not (recheck or {}).get("passed")
 
 
 # ------------------------------------------------------------------ model per activity + agent switch

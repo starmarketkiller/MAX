@@ -18,12 +18,20 @@ def _fpath():
     return common.state_dir() / "failure_memory.jsonl"
 
 
-def add_knowledge(mission_id, kind, text, tags=()):
-    common.append_jsonl(_kpath(), {"at": common.now_iso(), "mission_id": mission_id, "kind": kind, "text": text, "tags": list(tags)})
+def add_knowledge(mission_id, kind, text, tags=(), **provenance):
+    rec = {"at": common.now_iso(), "mission_id": mission_id, "kind": kind, "text": text, "tags": list(tags)}
+    for k in ("source", "sha256", "status", "revision", "supersedes", "next_eligible"):
+        if provenance.get(k) is not None:
+            rec[k] = provenance[k]
+    common.append_jsonl(_kpath(), rec)
 
 
-def add_failure(mission_id, signature, lesson, tags=()):
-    common.append_jsonl(_fpath(), {"at": common.now_iso(), "mission_id": mission_id, "signature": signature, "lesson": lesson, "tags": list(tags)})
+def add_failure(mission_id, signature, lesson, tags=(), **provenance):
+    rec = {"at": common.now_iso(), "mission_id": mission_id, "signature": signature, "lesson": lesson, "tags": list(tags)}
+    for k in ("source", "sha256", "status", "revision", "supersedes"):
+        if provenance.get(k) is not None:
+            rec[k] = provenance[k]
+    common.append_jsonl(_fpath(), rec)
 
 
 def _score(query_words, text):
@@ -55,7 +63,8 @@ def retrieve(query, tags=(), limit=4):
 
 def search(query, limit=20):
     q = set(w.lower() for w in _WORD.findall(query or ""))
-    recs = [dict(r, source="knowledge") for r in common.read_jsonl(_kpath())] + [dict(r, source="failure_memory") for r in common.read_jsonl(_fpath())]
+    recs = [dict(r, store="knowledge", source=r.get("source") or "knowledge") for r in common.read_jsonl(_kpath())] + [
+        dict(r, store="failure_memory", source=r.get("source") or "failure_memory") for r in common.read_jsonl(_fpath())]
     if q:
         recs = [r for r in recs if _score(q, (r.get("text") or r.get("lesson") or "") + " " + " ".join(r.get("tags", [])))]
     return list(reversed(recs))[:limit]
