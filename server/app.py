@@ -2063,6 +2063,77 @@ def jarvis_task(task_id: str, user: str = Depends(require_user)):
     return owned_jarvis_task_or_404(task_id, user)
 
 
+def _review_principal(request: Request, authorization: Optional[str], nexus_session: Optional[str],
+                      delegation_secret: Optional[str]):
+    """Admit a distinct reviewer through existing principal_admission. Owner session is not a reviewer."""
+    from jarvis_v1.minimum import review_bridge
+    from jarvis_v1 import service_delegation as sd
+    if delegation_secret:
+        store = sd.DelegationStore.from_environment()
+        return review_bridge.admit_reviewer(delegation_secret=delegation_secret, store=store)
+    token = None
+    from_cookie = False
+    if authorization and authorization.lower().startswith("bearer "):
+        if HARDENED:
+            raise HTTPException(status_code=401, detail={"code": "AUTHENTICATION_REQUIRED",
+                                                         "message": "bearer token disabilitato in questo ambiente"})
+        token = authorization.split(" ", 1)[1].strip()
+    elif nexus_session:
+        token = nexus_session
+        from_cookie = True
+    if not token:
+        raise HTTPException(status_code=401, detail="not authenticated")
+    if from_cookie and request.method.upper() not in nexus_security.SAFE_METHODS:
+        origin = request.headers.get("origin") or ""
+        if not nexus_security.origin_allowed(origin, ALLOWED_ORIGINS):
+            raise HTTPException(status_code=403, detail={"code": "AUTHORIZATION_DENIED"})
+        data = _decode_session(token)
+        presented = request.headers.get(nexus_security.CSRF_HEADER)
+        if not nexus_security.csrf_token_valid(data.get("jti", ""), JWT_SECRET, presented):
+            raise HTTPException(status_code=403, detail={"code": "CSRF_TOKEN_INVALID"})
+    return review_bridge.admit_reviewer(session_token=token, decode=_decode_session)
+
+
+@app.post("/api/jarvis/minimum/independent-review")
+async def jarvis_independent_review(request: Request, authorization: Optional[str] = Header(None),
+                                    nexus_session: Optional[str] = Cookie(None),
+                                    x_nexus_delegation: Optional[str] = Header(None)):
+    """Authenticated review ingress. Server snapshot is authoritative. Does not admit OAC-011."""
+    from jarvis_v1.minimum import review_bridge
+    body = await read_json_body(request)
+    try:
+        principal = _review_principal(request, authorization, nexus_session, x_nexus_delegation)
+    except review_bridge.ReviewRefused as exc:
+        raise HTTPException(status_code=403, detail={"code": exc.reason, "gate": "CLOSED"})
+    result = review_bridge.submit_review(principal, body if isinstance(body, dict) else {})
+    if not result.get("accepted"):
+        raise HTTPException(status_code=403, detail=result)
+    return result
+
+
+@app.post("/api/jarvis/minimum/independent-review/consume")
+async def jarvis_independent_review_consume(request: Request, authorization: Optional[str] = Header(None),
+                                            nexus_session: Optional[str] = Cookie(None),
+                                            x_nexus_delegation: Optional[str] = Header(None)):
+    from jarvis_v1.minimum import review_bridge
+    body = await read_json_body(request)
+    try:
+        principal = _review_principal(request, authorization, nexus_session, x_nexus_delegation)
+    except review_bridge.ReviewRefused as exc:
+        raise HTTPException(status_code=403, detail={"code": exc.reason, "gate": "CLOSED"})
+    result = review_bridge.consume_review(principal, (body or {}).get("mission_id"), (body or {}).get("attempt"))
+    if not result.get("accepted"):
+        raise HTTPException(status_code=403, detail=result)
+    return result
+
+
+@app.get("/api/jarvis/minimum/independent-review/f2")
+def jarvis_independent_review_f2(mission_id: str, attempt: int, user: str = Depends(require_user)):
+    """F2 readback of the persisted decision and receipt for the same attempt. Owner read is not a review."""
+    from jarvis_v1.minimum import review_bridge
+    return review_bridge.f2_readback(mission_id, attempt)
+
+
 @app.get("/api/jarvis/floor-workflow")
 def jarvis_floor_workflow(task_id: str | None = None, user: str = Depends(require_user)):
     """Latest internal handoff trace. Steps only; no manifest or ledger dump."""
