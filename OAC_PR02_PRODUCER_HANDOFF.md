@@ -16,7 +16,8 @@ Verdict requested: independent qualification of the successor. This file is a pr
 - Worktree: `C:\Users\User\ClaudeWork\NEXUS_OAC02`
 - Branch: `cursor/oac-pr02-a146`
 - Parent of successor: `78925ab84525ee92b35fd5bceec35e8ea7217711`
-- Commit and tree: recorded after commit in the register delta.
+- Commit: `793f4b4a7031da1146627eb0b97b458e2de6f439`
+- Tree: `926878f6529f1559e515d35b0a8280f0cde96f94`
 
 ## VEGETA OAC-01 reference
 
