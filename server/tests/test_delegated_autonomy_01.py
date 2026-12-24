@@ -297,9 +297,9 @@ class _LoopFakes(_State):
             if cases:
                 from jarvis_v1.minimum import mission_factory
                 sealed = mission_factory.seal_oracle({
-                    "issuer": "owner-oracle", "mission_id": s["mission_id"], "oracle_id": s["mission_id"],
+                    "mission_id": s["mission_id"], "oracle_id": s["mission_id"], "module": s["module"],
                     "function": s["function"], "tests_sha256": __import__("hashlib").sha256(s["tests"].encode()).hexdigest(),
-                    "cases": cases})
+                    "cases": cases}, session_token=self.token)
                 (oracle_dir / (s["mission_id"] + ".json")).write_text(json.dumps(sealed), encoding="utf-8")
 
     def activity(self, did):

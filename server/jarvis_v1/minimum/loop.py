@@ -23,7 +23,7 @@ from orchestrator_v1.core.task_queue import TaskQueue
 
 from . import capabilities, candidates, delegation, policy, agents, common, confine, integrity, knowledge, messages, oracle, receipts
 
-LOOP_VERSION = "minimum-loop 6.2.0 (oac-pr03)"
+LOOP_VERSION = "minimum-loop 6.3.0 (oac-pr04)"
 CATALOG_DIR = common.PACKAGE_DIR / "missions"
 REPO_ROOT = pathlib.Path(os.environ.get("NEXUS_MIN_REPO") or str(common.CANDIDATE_ROOT))
 GENERATED_DIR = REPO_ROOT / "server" / "jarvis_v1" / "minimum" / "generated"
@@ -691,6 +691,40 @@ def run_microtask(cp, mission, mt):
     return final
 
 
+def _child_snapshot(cp, dep_id):
+    """Recover the prerequisite child from the live ACTIVE state or from its persisted bucket."""
+    st = cp.data.get("state") or {}
+    if st.get("active_child") == dep_id:
+        return st
+    return ((st.get("child_buckets") or {}).get(dep_id) or {})
+
+
+def _persisted_artifact_bytes(mission, child):
+    """Authoritative persisted artifact: verified training file, then integrated generated file."""
+    module = (child or {}).get("module")
+    if not module:
+        return None
+    verified = common.state_dir() / "verified" / mission["mission_id"] / (module + ".py")
+    if verified.is_file():
+        return verified.read_text(encoding="utf-8")
+    generated = GENERATED_DIR / (module + ".py")
+    if generated.is_file() and mission.get("integration_authorized"):
+        return generated.read_text(encoding="utf-8")
+    return None
+
+
+def current_receipt_expected(mission, child, code, attempt, claim_token=None):
+    """Expectations recomputed from current catalog, oracle, artifact and claim. Never copied from the receipt."""
+    vec = _oracle_for(mission, child)
+    expected = {"mission_id": mission["mission_id"], "microtask_id": child["microtask_id"],
+                "spec_sha256": _spec_sha(child), "tests_sha256": common.sha256_text(child.get("acceptance_tests") or ""),
+                "oracle_sha256": receipts.digest(vec) if vec else "0" * 64,
+                "code_sha256": common.sha256_text(code), "attempt": attempt}
+    if claim_token:
+        expected["claim_token_sha256"] = receipts.digest(claim_token.encode() if isinstance(claim_token, str) else claim_token)
+    return expected
+
+
 def _dependency_verified(cp, mission, dep_id, recorded):
     """A descendant unlocks only when the prerequisite receipt still verifies against current bytes and outcome."""
     if not recorded or recorded.get("outcome") not in ("INTEGRATE", "VERIFIED_TRAINING"):
@@ -701,31 +735,32 @@ def _dependency_verified(cp, mission, dep_id, recorded):
     receipt = cp.get(_child_step(mission, child, "11b_receipt"))
     if not receipt or receipt.get("mac") != recorded.get("receipt_mac"):
         return False
-    buckets = (cp.data.get("state") or {}).get("child_buckets") or {}
-    code = (buckets.get(dep_id) or {}).get("code") or ""
+    snap = _child_snapshot(cp, dep_id)
+    persisted = _persisted_artifact_bytes(mission, child)
+    code = persisted if persisted is not None else (snap.get("code") or "")
     if not code or common.sha256_text(code) != recorded.get("code_sha256") or receipt.get("code_sha256") != recorded.get("code_sha256"):
         return False
-    vec = _oracle_for(mission, child)
-    bucket = buckets.get(dep_id) or {}
-    attempt = bucket.get("attempt")
+    if persisted is not None and snap.get("code") and common.sha256_text(snap.get("code")) != common.sha256_text(persisted):
+        return False
+    attempt = snap.get("attempt")
     if type(attempt) is not int or attempt < 1:
         return False
-    expected = {"mission_id": mission["mission_id"], "microtask_id": dep_id,
-                "spec_sha256": _spec_sha(child), "tests_sha256": common.sha256_text(child.get("acceptance_tests") or ""),
-                "oracle_sha256": receipts.digest(vec) if vec else "0" * 64,
-                "code_sha256": common.sha256_text(code), "attempt": attempt}
-    recorded_claim = recorded.get("claim_token_sha256") or receipt.get("claim_token_sha256")
+    expected = current_receipt_expected(mission, child, code, attempt)
+    recorded_claim = recorded.get("claim_token_sha256")
     if recorded_claim:
         expected["claim_token_sha256"] = recorded_claim
     if _CTX.get("token"):
         current_claim = receipts.digest(_CTX["token"].encode())
+        expected["claim_token_sha256"] = current_claim if not recorded_claim or recorded_claim == current_claim else recorded_claim
         if recorded_claim and recorded_claim != current_claim and not _recovery_lineage_ok(mission["mission_id"], recorded_claim, current_claim):
             return False
+        if recorded_claim and recorded_claim != current_claim:
+            expected["claim_token_sha256"] = recorded_claim
     try:
         receipts.verify(receipt, expected=expected)
     except receipts.ReceiptRejected:
         return False
-    if child.get("contract_sha256") and recorded.get("contract_sha256") not in (None, child.get("contract_sha256")):
+    if child.get("contract_sha256") and recorded.get("contract_sha256") != child.get("contract_sha256"):
         return False
     return True
 
@@ -767,11 +802,15 @@ def reconcile_after_interrupt(mission_id):
         qrec = None
     marker = "[%s]" % mission_id
     rc, log = _git("log", "--format=%H", "--grep", marker, "--fixed-strings")
+    git_error = rc != 0
     git_hits = [x for x in log.split() if len(x) == 40] if rc == 0 else []
     dangling = bool(intent) and not committed
     return {"mission_id": mission_id, "journal_intent": len(intent), "journal_committed": len(committed),
-            "queue_state": (qrec or {}).get("state"), "git_commits": git_hits[:5],
-            "dangling_intent": dangling, "duplicate_commits": len(git_hits) > 1}
+            "queue_state": (qrec or {}).get("state"), "git_commits": git_hits[:5], "git_error": git_error,
+            "dangling_intent": dangling, "duplicate_commits": (not git_error) and len(git_hits) > 1,
+            "cross_store": "RECONCILIATION_ONLY",
+            "transactional": "QUEUE_CAS_ONLY",
+            "residual": "Git commit and queue transition are not one atomic store"}
 
 
 def _dependency_order(microtasks):
@@ -861,17 +900,37 @@ def native_review_status():
     return {"status": "PENDING", "verdict": None, "reason": "NATIVE_REVIEW_UNAVAILABLE",
             "gate": "CLOSED", "transport": "UNAVAILABLE",
             "required": ["authenticated VEGETA identity", "OID pin", "scope", "attempt", "claim", "report digest"],
-            "owner_intervention": "provide an authenticated VEGETA transport; do not invent credentials"}
+            "owner_intervention": "admit a distinct VEGETA reviewer through existing principal_admission; do not invent credentials"}
 
 
-def knowledge_success_allowed(item, receipt):
-    """SUCCESS/VERIFIED_REUSE is recorded only with a receipt bound to the same attempt."""
+def accept_native_review(principal, record):
+    """Minimum authenticated ingress. Reuses AdmittedPrincipal; a textual ACCEPT is never authority."""
+    from jarvis_v1.principal_admission import AdmittedPrincipal, AdmissionDenied
+    if not isinstance(principal, AdmittedPrincipal):
+        return {"accepted": False, "reason": "REVIEWER_NOT_ADMITTED", "gate": "CLOSED"}
+    try:
+        principal.check(full=True)
+    except AdmissionDenied as e:
+        return {"accepted": False, "reason": e.reason, "gate": "CLOSED"}
+    if principal.policy_class == "owner" or str(principal.subject).lower() in ("jarvis", "producer", "agent-a", "agent-b"):
+        return {"accepted": False, "reason": "REVIEWER_NOT_INDEPENDENT", "gate": "CLOSED"}
+    required = ("oid", "artifact_sha256", "contract_sha256", "attempt", "claim_token_sha256", "report_sha256", "scope")
+    if not isinstance(record, dict) or any(not record.get(k) for k in required):
+        return {"accepted": False, "reason": "REVIEW_BINDING_INCOMPLETE", "gate": "CLOSED"}
+    if str(record.get("verdict") or "").upper().startswith("ACCEPT") and not record.get("mac"):
+        return {"accepted": False, "reason": "TEXTUAL_ACCEPT_REFUSED", "gate": "CLOSED"}
+    return {"accepted": False, "reason": "NATIVE_TRANSPORT_PREREQUISITE_MISSING", "gate": "CLOSED",
+            "reviewer": principal.describe(), "owner_intervention": native_review_status()["owner_intervention"]}
+
+
+def knowledge_success_allowed(item, receipt, expected=None):
+    """SUCCESS/VERIFIED_REUSE requires a receipt verified against current expectations, not against itself."""
     if not (item and item.get("outcome") in ("INTEGRATE", "VERIFIED_TRAINING", "VERIFIED_REUSE")):
         return False
-    if not isinstance(receipt, dict) or not receipts._is_hex64(receipt.get("mac")):
+    if not isinstance(receipt, dict) or not receipts._is_hex64(receipt.get("mac")) or not isinstance(expected, dict) or not expected:
         return False
     try:
-        receipts.verify(receipt, expected={k: receipt[k] for k in receipts.FIELDS if k in receipt})
+        receipts.verify(receipt, expected=expected)
     except receipts.ReceiptRejected:
         return False
     return True
@@ -1029,7 +1088,13 @@ def _consume_admission(mission):
                 return "ORACLE_NOT_AUTHENTICATED:" + mt["microtask_id"]
             if vec.get("tests_sha256") and vec.get("tests_sha256") != common.sha256_text(mt.get("acceptance_tests") or ""):
                 return "ORACLE_TESTS_MISMATCH:" + mt["microtask_id"]
-        if mt.get("contract_sha256") and vec.get("contract_sha256") not in (None, mt.get("contract_sha256")):
+        if untrusted or vec.get("mac"):
+            from .mission_factory import oracle_issuer_admitted
+            if not oracle_issuer_admitted(vec):
+                return "ORACLE_ISSUER_NOT_ADMITTED:" + mt["microtask_id"]
+            if mt.get("contract_sha256") and vec.get("contract_sha256") != mt.get("contract_sha256"):
+                return "ORACLE_CONTRACT_MISMATCH:" + mt["microtask_id"]
+        elif mt.get("contract_sha256") and vec.get("contract_sha256") not in (None, mt.get("contract_sha256")):
             return "ORACLE_CONTRACT_MISMATCH:" + mt["microtask_id"]
     return None
 
@@ -1142,14 +1207,18 @@ def run_mission():
             else:
                 quarantine(cp, mission, final)
             receipt = cp.get(_child_step(mission, mt, "11b_receipt"))
+            persisted = _persisted_artifact_bytes(mission, mt)
+            code_now = persisted if persisted is not None else (cp.data["state"].get("code") or "")
             deps[mt["microtask_id"]] = {"outcome": final["outcome"], "reason": final.get("reason"),
                                         "receipt_mac": (receipt or {}).get("mac"), "commit": commit,
-                                        "code_sha256": common.sha256_text(cp.data["state"].get("code") or ""),
-                                        "attempt": (receipt or {}).get("attempt") or cp.data["state"].get("attempt"),
-                                        "claim_token_sha256": (receipt or {}).get("claim_token_sha256"),
+                                        "code_sha256": common.sha256_text(code_now),
+                                        "attempt": cp.data["state"].get("attempt"),
+                                        "claim_token_sha256": receipts.digest(token.encode()) if token else (receipt or {}).get("claim_token_sha256"),
                                         "contract_sha256": mt.get("contract_sha256")}
             child_results.append(dict(final, microtask_id=mt["microtask_id"]))
             cp.data["state"]["dependency_receipts"] = deps
+            buckets = cp.data["state"].setdefault("child_buckets", {})
+            buckets[mt["microtask_id"]] = {k: v for k, v in cp.data["state"].items() if k not in _CHILD_KEEP and k != "active_child"}
             cp.save()
             if final["outcome"] not in ("INTEGRATE", "VERIFIED_TRAINING"):
                 break
@@ -1180,12 +1249,15 @@ def run_mission():
                 code = bucket.get("code") or st.get("code") or ""
                 d = _digests(mission, child)
                 recpt = cp.get(_child_step(mission, child, "11b_receipt")) or {}
+                persisted = _persisted_artifact_bytes(mission, child)
+                current_code = persisted if persisted is not None else code
+                expected = current_receipt_expected(mission, child, current_code, bucket.get("attempt") or st.get("attempt"), _CTX.get("token"))
                 prov = dict(source="minimum-loop", sha256=digest, status=item.get("outcome"), revision=mission.get("spec_revision") or 1,
                             microtask_id=child["microtask_id"], function=child.get("function"),
-                            code_sha256=common.sha256_text(code) if code else None, contract_sha256=child.get("contract_sha256"),
+                            code_sha256=common.sha256_text(current_code) if current_code else None, contract_sha256=child.get("contract_sha256"),
                             tests_sha256=d.get("tests_sha256"), oracle_sha256=d.get("oracle_sha256"),
                             spec_sha256=d.get("spec_sha256"), receipt_mac=recpt.get("mac"))
-                if knowledge_success_allowed(item, recpt):
+                if knowledge_success_allowed(item, recpt, expected):
                     policy.record_verified(d, code, mission["mission_id"], item["outcome"])
                     knowledge.add_knowledge(mission["mission_id"], "SUCCESS", "%s verificata (%s); autore %s, revisore %s." % (
                         child["function"], item["outcome"], item.get("author"), item.get("reviewer")), mission.get("tags", []),

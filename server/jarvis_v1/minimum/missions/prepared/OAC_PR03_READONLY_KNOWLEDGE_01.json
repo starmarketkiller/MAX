@@ -1,26 +1,27 @@
 {
   "mission_id": "OAC-011",
   "title": "Prima missione autentica in sola lettura",
-  "goal": "Recuperare dalla Knowledge la soluzione add_one gia' verificata e confrontarla con una fixture sintetica, senza generare codice e senza commit.",
-  "mode": "READ_ONLY_KNOWLEDGE_FIXTURE",
+  "goal": "Recuperare dall'evidenza immutabile del donatore OAC-001-C1 l'identita' e il digest del codice add_one, senza generare codice e senza commit.",
+  "mode": "READ_ONLY_IMMUTABLE_SOURCE",
   "premium_allowed": false,
   "integration_authorized": false,
   "execution_authorized": false,
   "admission_status": "PREPARED_NOT_ADMITTED",
   "requires_independent_qualification": true,
-  "inputs": {
-    "knowledge_query": "add_one",
-    "fixture": "synthetic int/bool/fraction cases already used by OAC-002",
-    "donor_sha256": "54a52eb9d6b1000e960564a73728126a5cd3187f5311a1fe9b7a211d2a3a9967"
+  "source": {
+    "kind": "IMMUTABLE_DONOR_EVIDENCE",
+    "path": "C:/Users/User/ClaudeWork/NEXUS-RESEARCH/OAC01_EVIDENCE/state/candidates/minimum-loop/OAC-001.OAC-001-C1.json",
+    "code_sha256": "54a52eb9d6b1000e960564a73728126a5cd3187f5311a1fe9b7a211d2a3a9967"
   },
-  "perimeter": ["knowledge.jsonl", "verified_index.jsonl", "synthetic fixture in memory"],
-  "forbidden": ["generated code commit", "market data", "holdout", "MQL5", "premium"],
+  "perimeter": ["authorized donor evidence file", "read-only digest verification"],
+  "forbidden": ["pre-writing the result into Knowledge", "generated code commit", "market data", "holdout", "MQL5", "premium"],
   "acceptance": [
     "admission refuses until owner authorization and independent qualification",
-    "inputs identified by digest",
-    "result is a Knowledge read, not a new implementation",
-    "review remains PENDING without authenticated VEGETA transport",
-    "no SUCCESS row without receipt"
+    "source identified by digest before any Knowledge write",
+    "result is a read of the immutable donor, not a new implementation",
+    "receipt bound to the recovered code digest",
+    "F2 readback of the same attempt",
+    "review remains PENDING without authenticated VEGETA transport"
   ],
   "stop": ["STOP", "delegation revoked", "digest mismatch", "attempt to write generated code"]
 }

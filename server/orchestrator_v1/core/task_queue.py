@@ -446,7 +446,8 @@ class TaskQueue:
         except (KeyError, TypeError, ValueError):
             return False
 
-    def transition(self, task_id, new_state, *, _claim_token=None, _expected_claim_token=None, **updates):
+    def transition(self, task_id, new_state, *, _claim_token=None, _expected_claim_token=None,
+                   _expected_state=None, _require_takeover_eligible=False, **updates):
         """`_claim_token`: when given, the claim is verified INSIDE the same write transaction as the state change, so a claim that is lost,
         replaced or expired between a caller's earlier check and this write cannot be overtaken (no check-then-act window).
         `_expected_claim_token`: compare-and-swap of the current claim token inside the same write, including an expired lease
@@ -460,6 +461,24 @@ class TaskQueue:
                 current_token = (record.get("dispatch_claim") or {}).get("token")
                 if current_token != _expected_claim_token:
                     raise AssertionError(f"CLAIM_TAKEOVER_LOST for {task_id}")
+            if _expected_state is not None and record.get("state") != _expected_state:
+                raise AssertionError(f"CLAIM_STATE_MISMATCH for {task_id}")
+            if _require_takeover_eligible:
+                claim = record.get("dispatch_claim") or {}
+                expired = True
+                try:
+                    expired = datetime.fromisoformat(claim["lease_expires_at"]) <= datetime.now(timezone.utc)
+                except (KeyError, TypeError, ValueError):
+                    expired = True
+                holder_dead = False
+                try:
+                    from orchestrator_v1.core.identity_lock import process_state, DEAD
+                    holder_pid = int(str(claim.get("owner_id", "")).rsplit(":", 1)[1])
+                    holder_dead = process_state(holder_pid) == DEAD
+                except (IndexError, ValueError, TypeError):
+                    holder_dead = False
+                if not expired and not holder_dead:
+                    raise AssertionError(f"CLAIM_TAKEOVER_NOT_ELIGIBLE for {task_id}")
             deciding = new_state in {"PROPOSAL_ACCEPTED", "PROPOSAL_REJECTED"}
             self._protect_proposal_fields(record, updates, deciding=deciding)
             current = record["state"]

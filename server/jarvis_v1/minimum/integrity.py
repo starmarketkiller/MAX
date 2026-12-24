@@ -186,7 +186,8 @@ def acquire(q, actions=ALLOWED_ACTIONS):
         new_claim = {"owner_id": owner_id(), "token": token, "claimed_at": now.isoformat(),
                      "lease_expires_at": (now + timedelta(seconds=LEASE_S)).isoformat(), "takeover_of": claim.get("token")}
         try:
-            taken = q.transition(rec["task_id"], "RUNNING", _expected_claim_token=claim.get("token"), dispatch_claim=new_claim)
+            taken = q.transition(rec["task_id"], "RUNNING", _expected_claim_token=claim.get("token"),
+                                 _expected_state="RUNNING", _require_takeover_eligible=True, dispatch_claim=new_claim)
         except AssertionError:
             reason = "CLAIM_TAKEOVER_LOST"
             continue

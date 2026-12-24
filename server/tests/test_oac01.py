@@ -134,7 +134,7 @@ class TestAdmissionAndDag(_State):
         inbox = self.cat / "factory_inbox"
         inbox.mkdir()
         (inbox / "MA-901.json").write_text(json.dumps({"mission_id": "MA-901", "title": "add", "goal": "add", "module": "add1",
-                                                       "function": "add_one", "signature": "add_one(x: int) -> int", "rules": ["x non int"],
+                                                       "function": "add_one", "signature": "add_one(x: int) -> int", "rules": ["x"],
                                                        "tests": ADD_TESTS, "reference": ADD_REF,
                                                        "allowed_imports": []}), encoding="utf-8")
         token = auth.new_session("127.0.0.1", "oac")

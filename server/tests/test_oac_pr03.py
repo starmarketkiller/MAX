@@ -48,19 +48,21 @@ class TestOracleProvenance(_State):
         }), encoding="utf-8")
         with self.assertRaises(self.F.FactoryError) as ctx:
             self.F.load_separated_oracle(self.child(), "OAC-011", "OAC-011")
-        self.assertIn("ORACLE_NOT_AUTHENTICATED", str(ctx.exception))
+        self.assertTrue(any(x in str(ctx.exception) for x in ("ORACLE_NOT_AUTHENTICATED", "ORACLE_ISSUER_NOT_ADMITTED")))
 
     def test_sealed_oracle_binds_mission_function_and_tests(self):
+        from jarvis_v1.minimum import auth
+        token = auth.new_session("127.0.0.1", "pr03-oracle")
         rec = self.F.seal_oracle({
-            "issuer": "owner-oracle", "mission_id": "OAC-011", "oracle_id": "OAC-011",
+            "mission_id": "OAC-011", "oracle_id": "OAC-011", "module": "add1",
             "function": "add_one", "tests_sha256": __import__("hashlib").sha256(ADD_TESTS.encode()).hexdigest(),
-            "cases": ADD_ORACLE})
+            "cases": ADD_ORACLE}, session_token=token)
         inbox = self.cat / "oracle_inbox"
         inbox.mkdir()
         (inbox / "OAC-011.json").write_text(json.dumps(rec), encoding="utf-8")
         loaded = self.F.load_separated_oracle(self.child(), "OAC-011", "OAC-011")
         self.assertEqual(loaded["function"], "add_one")
-        self.assertEqual(loaded["issuer"], "owner-oracle")
+        self.assertTrue(str(loaded["issuer"]).startswith("owner-session:"))
         bad = dict(self.child(), tests=ADD_TESTS + "\n")
         with self.assertRaises(self.F.FactoryError):
             self.F.load_separated_oracle(bad, "OAC-011", "OAC-011")
@@ -157,7 +159,10 @@ class TestEvidenceAndReuse(_State):
             oracle_sha256="c" * 64, attempt=1, author="agent-a", impl_msg_id="m1", code_sha256="d" * 64,
             test_result_sha256="e" * 64, oracle_result_sha256="f" * 64, reviewer="agent-b", review_msg_id="m2",
             review_verdict="APPROVE", claim_token_sha256="1" * 64)
-        self.assertTrue(self.loop.knowledge_success_allowed({"outcome": "INTEGRATE"}, issued))
+        expected = {k: issued[k] for k in ("mission_id", "microtask_id", "spec_sha256", "tests_sha256",
+                                           "oracle_sha256", "attempt", "code_sha256", "claim_token_sha256")}
+        self.assertFalse(self.loop.knowledge_success_allowed({"outcome": "INTEGRATE"}, issued))
+        self.assertTrue(self.loop.knowledge_success_allowed({"outcome": "INTEGRATE"}, issued, expected))
         knowledge.add_knowledge("OAC-002", "CANDIDATE", "donor checked", ["reuse"], source="minimum-loop",
                                 status="CHECKED_NOT_QUALIFIED")
         rec = knowledge.search("donor")[0]
@@ -176,7 +181,7 @@ class TestPreparedMissions(_State):
         self.assertEqual(rec["admission_status"], "PREPARED_NOT_ADMITTED")
         self.assertFalse(rec["execution_authorized"])
         self.assertFalse(rec["integration_authorized"])
-        self.assertEqual(rec["mode"], "READ_ONLY_KNOWLEDGE_FIXTURE")
+        self.assertEqual(rec["mode"], "READ_ONLY_IMMUTABLE_SOURCE")
 
     def test_chart_segment_is_pinned_and_unadmitted(self):
         path = self.loop.CATALOG_DIR / "prepared" / "CT_SEGMENT_BARSTORE_STRUCT_01.json"

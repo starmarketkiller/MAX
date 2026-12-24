@@ -56,11 +56,13 @@ def main():
             oid = ch.get("microtask_id") or body["mission_id"]
             if cases:
                 from jarvis_v1.minimum import mission_factory
+                from jarvis_v1.minimum import auth
+                token = auth.new_session("127.0.0.1", "oac01-demo")
                 sealed = mission_factory.seal_oracle({
-                    "issuer": "owner-oracle", "mission_id": body["mission_id"], "oracle_id": oid,
+                    "mission_id": body["mission_id"], "oracle_id": oid, "module": ch["module"],
                     "function": ch["function"],
                     "tests_sha256": __import__("hashlib").sha256(ch["tests"].encode()).hexdigest(),
-                    "cases": cases})
+                    "cases": cases}, session_token=token)
                 (oracle_inbox / (oid + ".json")).write_text(json.dumps(sealed), encoding="utf-8")
         if not body.get("children"):
             body.pop("oracle_cases", None)
