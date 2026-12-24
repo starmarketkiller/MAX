@@ -92,6 +92,27 @@ def validate_dag(children):
     return True
 
 
+def prevalidate_dag(spec):
+    """Validate every child, path, import, dependency and static policy before any confinement or catalog write."""
+    admitted = admit_spec(spec)
+    from . import confine
+    for child in admitted["children"]:
+        if "reference" not in child or "tests" not in child:
+            raise FactoryError("missing reference/tests")
+        if child.get("oracle_cases") or child.get("oracle"):
+            raise FactoryError("ORACLE_NOT_SEPARATED")
+        ref_bad = confine.static_policy(child["reference"], child.get("allowed_imports") or [])
+        test_bad = confine.static_policy(child["tests"], set(child.get("allowed_imports") or []) | {"unittest", child["module"]})
+        if ref_bad:
+            raise FactoryError("REFERENCE_STATIC_POLICY:" + ",".join(ref_bad[:4]))
+        if test_bad:
+            raise FactoryError("TEST_STATIC_POLICY:" + ",".join(test_bad[:4]))
+        path = "server/jarvis_v1/minimum/generated/%s.py" % child["module"]
+        if not FILE_RE.fullmatch(path):
+            raise FactoryError("FILE_NOT_ALLOWED")
+    return admitted
+
+
 def admit_spec(spec):
     """Validate identity, DAG, paths, imports and digests. Does not execute reference or tests."""
     if not isinstance(spec, dict):
@@ -138,8 +159,25 @@ def _oracle_cases_visible(child, cases):
                 raise FactoryError("oracle input visible in the acceptance tests: %s" % lit[:60])
 
 
-def _independent_oracle(child, mission_id, oracle_id):
-    raw = child.get("oracle") or child.get("oracle_cases")
+def _oracle_inbox_path(oracle_id):
+    from . import loop
+    return loop.CATALOG_DIR / "oracle_inbox" / (oracle_id + ".json")
+
+
+def load_separated_oracle(child, mission_id, oracle_id):
+    """Oracle cases must come from oracle_inbox, issued separately from the untrusted spec."""
+    path = _oracle_inbox_path(oracle_id)
+    if not path.is_file() and oracle_id != mission_id:
+        path = _oracle_inbox_path(mission_id)
+    rec = common.read_json(path, None) if path.is_file() else None
+    if not isinstance(rec, dict):
+        raise FactoryError("ORACLE_NOT_INDEPENDENT")
+    issuer = str(rec.get("issuer") or "")
+    if not issuer or issuer in ("implementer", "agent-a", "agent-b", "agent-c", "factory_inbox"):
+        raise FactoryError("ORACLE_ISSUER_NOT_INDEPENDENT")
+    if rec.get("mission_id") not in (None, mission_id) or rec.get("function") not in (None, child["function"]):
+        raise FactoryError("ORACLE_CONTRACT_MISMATCH")
+    raw = rec.get("cases")
     if not isinstance(raw, list) or len(raw) < 3:
         raise FactoryError("ORACLE_NOT_INDEPENDENT")
     cases = []
@@ -149,8 +187,8 @@ def _independent_oracle(child, mission_id, oracle_id):
         cases.append({k: item[k] for k in ("args", "kwargs", "expect", "raises", "may_mutate") if k in item})
     _oracle_cases_visible(child, cases)
     return {"mission_id": mission_id, "oracle_id": oracle_id, "module": child["module"], "function": child["function"],
-            "cases": cases, "source": child.get("oracle_source") or "independent-fixture",
-            "note": "Oracolo indipendente: valori attesi forniti fuori dal riferimento dell'implementatore."}
+            "cases": cases, "source": issuer, "issuer": issuer, "oracle_sha256": common.sha256_text(json.dumps(cases, sort_keys=True)),
+            "note": "Oracolo indipendente: file separato dall'inbox della specifica, issuer distinto."}
 
 
 def _microtask(spec, child, oracle_id):
@@ -243,15 +281,15 @@ def build(spec):
 
 def build_untrusted(spec):
     """Inbox admission: spec validated before any execution; reference/tests only inside confinement; independent oracle."""
-    admitted = admit_spec(spec)
+    admitted = prevalidate_dag(spec)
     children = admitted["children"]
     multi = bool(spec.get("children"))
-    microtasks, oracles, refs = [], [], []
+    pending = []
     for child in children:
-        if "reference" not in child or "tests" not in child:
-            raise FactoryError("missing reference/tests")
         oracle_id = child["microtask_id"] if multi else admitted["mission_id"]
-        oracle = _independent_oracle(child, admitted["mission_id"], oracle_id)
+        pending.append((child, oracle_id, load_separated_oracle(child, admitted["mission_id"], oracle_id)))
+    microtasks, oracles, refs = [], [], []
+    for child, oracle_id, oracle in pending:
         _confine_reference(child)
         microtasks.append(_microtask(admitted, child, oracle_id))
         oracles.append(oracle)

@@ -79,6 +79,13 @@ class TestAdmissionAndDag(_State):
         self.assertEqual(rec["sha256"], "a" * 64)
         self.assertEqual(rec["status"], "INTEGRATE")
         self.assertEqual(rec["revision"], 1)
+        knowledge.add_knowledge("OAC-001", "SUCCESS", "sub_one verificata", ["utility"], source="minimum-loop",
+                                sha256="b" * 64, status="INTEGRATE", revision=1, microtask_id="OAC-001-C2",
+                                function="sub_one", code_sha256="c" * 64, contract_sha256="d" * 64)
+        hits = {r.get("function"): r for r in knowledge.search("verificata")}
+        self.assertIn("sub_one", hits)
+        self.assertEqual(hits["sub_one"]["microtask_id"], "OAC-001-C2")
+        self.assertEqual(hits["sub_one"]["code_sha256"], "c" * 64)
 
     def test_malformed_inbox_isolated_without_build(self):
         from jarvis_v1.minimum import auth, delegation, delegated_planner
@@ -128,7 +135,7 @@ class TestAdmissionAndDag(_State):
         inbox.mkdir()
         (inbox / "MA-901.json").write_text(json.dumps({"mission_id": "MA-901", "title": "add", "goal": "add", "module": "add1",
                                                        "function": "add_one", "signature": "add_one(x: int) -> int", "rules": ["x non int"],
-                                                       "tests": ADD_TESTS, "reference": ADD_REF, "oracle_cases": ADD_ORACLE,
+                                                       "tests": ADD_TESTS, "reference": ADD_REF,
                                                        "allowed_imports": []}), encoding="utf-8")
         token = auth.new_session("127.0.0.1", "oac")
         rec = delegation.issue(token, {"objectives": ["utility"], "departments": ["engineering"],
@@ -148,15 +155,36 @@ class TestAdmissionAndDag(_State):
         spec = {"mission_id": "MA-903", "title": "add", "goal": "add", "module": "add1", "function": "add_one",
                 "signature": "add_one(x: int) -> int", "rules": ["x non int -> TypeError"], "tests": ADD_TESTS,
                 "reference": "open(r'%s','w').write('pwn')\n" % marker.as_posix() + ADD_REF,
-                "allowed_imports": [], "oracle_cases": ADD_ORACLE}
+                "allowed_imports": []}
         with self.assertRaises(self.F.FactoryError):
             self.F.build_untrusted(spec)
         self.assertFalse(marker.exists())
         missing = dict(spec, reference=ADD_REF)
-        missing.pop("oracle_cases")
         with self.assertRaises(self.F.FactoryError) as ctx:
             self.F.build_untrusted(missing)
         self.assertIn("ORACLE_NOT_INDEPENDENT", str(ctx.exception))
+        embedded = dict(missing, oracle_cases=ADD_ORACLE)
+        with self.assertRaises(self.F.FactoryError) as ctx2:
+            self.F.build_untrusted(embedded)
+        self.assertIn("ORACLE_NOT_SEPARATED", str(ctx2.exception))
+        later = dag_spec()
+        for ch in later["children"]:
+            ch.pop("oracle_cases", None)
+            ch.pop("oracle_source", None)
+        later["children"][1]["reference"] = "import sys\n" + SUB_REF
+        called = {"n": 0}
+        orig = self.F._confine_reference
+        def boom(child):
+            called["n"] += 1
+            return orig(child)
+        self.F._confine_reference = boom
+        try:
+            with self.assertRaises(self.F.FactoryError) as ctx3:
+                self.F.build_untrusted(later)
+            self.assertIn("REFERENCE_STATIC_POLICY", str(ctx3.exception))
+            self.assertEqual(called["n"], 0)
+        finally:
+            self.F._confine_reference = orig
 
 
 class TestPolicyReviewRecovery(_State):
@@ -168,6 +196,16 @@ class TestPolicyReviewRecovery(_State):
         policy.record_verified(d, "def f():\n    return 1\n", "OAC-001", "INTEGRATE")
         self.assertEqual(policy.reuse_verified(d)["code"], "def f():\n    return 1\n")
         self.assertIsNone(policy.reuse_verified(dict(d, contract_sha256="e" * 64)))
+        from jarvis_v1.minimum import candidates
+        self.assertEqual(candidates.contract_key("OAC-001", "OAC-001-C1", "d" * 64), "OAC-001." + "d" * 16)
+        self.assertNotEqual(candidates.contract_key("OAC-001", "OAC-001-C1", "d" * 64),
+                            candidates.contract_key("OAC-001", "OAC-001-C1", "e" * 64))
+        policy.record_verified(dict(d, function="add_one"), "def add_one(x):\n    if not isinstance(x, int) or isinstance(x, bool):\n        raise TypeError('x')\n    return x + 1\n",
+                               "OAC-001", "INTEGRATE")
+        donor = policy.donor_verified("add_one", ["bool non e' int"])
+        self.assertIsNotNone(donor)
+        self.assertIn("bool", donor["code"])
+        self.assertIsNone(policy.donor_verified("sub_one", ["bool non e' int"]))
 
     def test_t11_self_approval_rejected(self):
         from jarvis_v1.minimum import receipts
@@ -181,6 +219,10 @@ class TestPolicyReviewRecovery(_State):
         from jarvis_v1.minimum import policy
         out = policy.review_against_spec({"verdict": "REQUEST_CHANGES", "issues": [{"problem": "x"}]}, True, True)
         self.assertTrue(out["incompatible"])
+        self.assertTrue(policy.review_against_spec({"verdict": "APPROVE", "issues": [{"problem": "rimuovere guard bool"}]}, True, True)["incompatible"])
+        self.assertFalse(policy.review_against_spec({"verdict": "APPROVE"}, True, True)["incompatible"])
+        self.assertFalse(policy.review_against_spec({"verdict": "REQUEST_CHANGES", "counterexample": "f(True) accepted"}, True, True)["incompatible"])
+        self.assertTrue(policy.counterexample_blocks({"counterexample": "f(True) accepted"}, {"passed": False}))
 
     def test_t13_counterexample_blocks_green_tests(self):
         from jarvis_v1.minimum import policy
@@ -194,6 +236,12 @@ class TestPolicyReviewRecovery(_State):
         deps = {"C1": {"outcome": "QUARANTINE"}}
         blocked = [d for d in order[1]["depends_on"] if (deps.get(d) or {}).get("outcome") not in ("INTEGRATE", "VERIFIED_TRAINING")]
         self.assertEqual(blocked, ["C1"])
+        cp = self.loop.Checkpoint("TASK_OAC_001")
+        mission = {"mission_id": "OAC-001", "microtasks": [
+            {"microtask_id": "OAC-001-C1", "depends_on": []},
+            {"microtask_id": "OAC-001-C2", "depends_on": ["OAC-001-C1"]}]}
+        forged = {"outcome": "INTEGRATE", "receipt_mac": "forged", "code_sha256": "a" * 64}
+        self.assertFalse(self.loop._dependency_verified(cp, mission, "OAC-001-C1", forged))
 
     def test_t04_restart_keeps_child_identity(self):
         cp = self.loop.Checkpoint("TASK_OAC_001")
@@ -216,8 +264,11 @@ class TestPolicyReviewRecovery(_State):
         self.assertIsNone(status["verdict"])
         from jarvis_v1.minimum import common
         common.atomic_write_json(Path(self.tmp) / "independent_controls_qualification.json",
-                                 {"qualifier": "cursor", "verdict": "ACCEPT", "scope": ["essential_controls"]})
-        self.assertEqual(self.loop.native_review_status()["status"], "PENDING")
+                                 {"qualifier": "VEGETA", "verdict": "ACCEPT", "scope": ["essential_controls"]})
+        status = self.loop.native_review_status()
+        self.assertEqual(status["status"], "PENDING")
+        self.assertEqual(status["gate"], "CLOSED")
+        self.assertIsNone(status["verdict"])
 
     def test_t03_unauthorized_child_file_is_outside_perimeter(self):
         from jarvis_v1.minimum import auth, delegation, delegated_planner
@@ -234,6 +285,12 @@ class TestPolicyReviewRecovery(_State):
                                   {"files_allowed": ["server/jarvis_v1/minimum/generated/sub1.py"], "allowed_imports": [],
                                    "budget": {"implementation_attempts": 1, "review_rounds": 1}}]}
         self.assertEqual(delegated_planner.child_perimeter(rec, mission), "FILE_NOT_DELEGATED:server/jarvis_v1/minimum/generated/sub1.py")
+        incomplete = {"mission_id": "OAC-001", "microtasks": [
+            {"microtask_id": "OAC-001-C1", "function": "add_one", "files_allowed": ["server/jarvis_v1/minimum/generated/add1.py"],
+             "acceptance_tests": ADD_TESTS, "allowed_imports": [], "depends_on": []},
+            {"microtask_id": "OAC-001-C2", "function": "sub_one", "files_allowed": ["../secret.py"],
+             "acceptance_tests": SUB_TESTS, "allowed_imports": [], "depends_on": ["OAC-001-C1"]}]}
+        self.assertTrue(str(self.loop._consume_admission(incomplete)).startswith("FILE_NOT_ALLOWED"))
 
     def test_t16_unrelated_staged_file_refused(self):
         import subprocess
@@ -255,11 +312,20 @@ class TestPolicyReviewRecovery(_State):
             rc, staged = loop._git("diff", "--cached", "--name-only")
             self.assertEqual(rc, 0)
             self.assertIn("UNRELATED.txt", staged)
+            allowed = {"server/jarvis_v1/minimum/generated/add1.py"}
+            unrelated = [p.replace("\\", "/") for p in staged.splitlines() if p.strip() and p.replace("\\", "/") not in allowed]
+            self.assertEqual(unrelated, ["UNRELATED.txt"])
         finally:
             os.environ.pop("NEXUS_MIN_REPO", None)
             import importlib
             from jarvis_v1.minimum import loop
             importlib.reload(loop)
+
+    def test_t22_stale_claim_does_not_unlock_dependency(self):
+        cp = self.loop.Checkpoint("TASK_OAC_001")
+        mission = {"mission_id": "OAC-001", "microtasks": [{"microtask_id": "OAC-001-C1", "depends_on": []}]}
+        self.assertFalse(self.loop._dependency_verified(cp, mission, "OAC-001-C1",
+                                                        {"outcome": "INTEGRATE", "receipt_mac": None, "code_sha256": "a" * 64}))
 
     def test_t18_stop_blocks_admission(self):
         from jarvis_v1.minimum import common, integrity
@@ -272,6 +338,8 @@ class TestPolicyReviewRecovery(_State):
                              "manifest": man, "action_params": {"approved_by": "owner", "approved_digest": integrity.approval_digest(man, mission)}},
                             token="t", mission=mission, stop_requested=common.stop_requested())
         self.assertEqual(ctx.exception.reason, "STOP_PRESENT")
+        with self.assertRaises(common.Stopped):
+            self.loop._effect_guard()
 
 
 @unittest.skipUnless(os.environ.get("OAC_REAL_INFERENCE") == "1", "real local inference demonstration")

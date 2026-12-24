@@ -20,7 +20,9 @@ def _fpath():
 
 def add_knowledge(mission_id, kind, text, tags=(), **provenance):
     rec = {"at": common.now_iso(), "mission_id": mission_id, "kind": kind, "text": text, "tags": list(tags)}
-    for k in ("source", "sha256", "status", "revision", "supersedes", "next_eligible"):
+    for k in ("source", "sha256", "status", "revision", "supersedes", "next_eligible",
+              "microtask_id", "function", "code_sha256", "contract_sha256", "tests_sha256",
+              "oracle_sha256", "receipt_mac", "spec_sha256"):
         if provenance.get(k) is not None:
             rec[k] = provenance[k]
     common.append_jsonl(_kpath(), rec)

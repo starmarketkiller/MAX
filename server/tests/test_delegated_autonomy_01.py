@@ -287,8 +287,16 @@ class _LoopFakes(_State):
     def inbox(self, *specs):
         d = self.cat / "factory_inbox"
         d.mkdir(exist_ok=True)
+        oracle_dir = self.cat / "oracle_inbox"
+        oracle_dir.mkdir(exist_ok=True)
         for s in specs:
-            (d / (s["mission_id"] + ".json")).write_text(json.dumps(s), encoding="utf-8")
+            body = dict(s)
+            cases = body.pop("oracle_cases", None)
+            body.pop("oracle_source", None)
+            (d / (s["mission_id"] + ".json")).write_text(json.dumps(body), encoding="utf-8")
+            if cases:
+                (oracle_dir / (s["mission_id"] + ".json")).write_text(json.dumps(
+                    {"issuer": "owner-oracle-fixture", "mission_id": s["mission_id"], "function": s["function"], "cases": cases}), encoding="utf-8")
 
     def activity(self, did):
         return [r["kind"] for r in self.D.common.read_jsonl(Path(self.tmp) / "delegations" / (did + ".activity.jsonl"))]

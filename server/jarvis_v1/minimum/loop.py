@@ -23,7 +23,7 @@ from orchestrator_v1.core.task_queue import TaskQueue
 
 from . import capabilities, candidates, delegation, policy, agents, common, confine, integrity, knowledge, messages, oracle, receipts
 
-LOOP_VERSION = "minimum-loop 6.0.0 (oac-01)"
+LOOP_VERSION = "minimum-loop 6.1.0 (oac-pr02)"
 CATALOG_DIR = common.PACKAGE_DIR / "missions"
 REPO_ROOT = pathlib.Path(os.environ.get("NEXUS_MIN_REPO") or str(common.CANDIDATE_ROOT))
 GENERATED_DIR = REPO_ROOT / "server" / "jarvis_v1" / "minimum" / "generated"
@@ -180,8 +180,17 @@ def _delegation_guard():
 
 def _renew():
     _delegation_guard()
+    if common.stop_requested():
+        raise common.Stopped("effect")
     if _CTX["task_id"] and _CTX["token"]:
         integrity.renew(queue(), _CTX["task_id"], _CTX["token"])
+
+
+def _effect_guard():
+    """STOP, delegation, lease and claim are rechecked at the side-effect boundary, not only before a long step."""
+    if common.stop_requested():
+        raise common.Stopped("effect")
+    _renew()
 
 
 def step(cp, name, fn):
@@ -237,7 +246,7 @@ def _cand_key(mission, mt):
 def _digests(mission, mt):
     vec = _oracle_for(mission, mt)
     d = {"spec_sha256": _spec_sha(mt), "tests_sha256": common.sha256_text(mt["acceptance_tests"]),
-         "oracle_sha256": receipts.digest(vec) if vec else "0" * 64}
+         "oracle_sha256": receipts.digest(vec) if vec else "0" * 64, "function": mt.get("function")}
     if mt.get("contract_sha256"):
         d["contract_sha256"] = mt["contract_sha256"]
     return d
@@ -332,9 +341,13 @@ def run_microtask(cp, mission, mt):
         rev = agents.IDENTITIES["agent-b"]
         cx = policy.complexity(mission, mt)
         hit = policy.reuse_verified(_digests(mission, mt))
+        donor = None if hit else policy.donor_verified(mt.get("function"), (mt.get("contract") or {}).get("rules") or [])
+        if donor:
+            hit = donor
         ladder = [list(r) for r in policy.rank_models()]
         return {"deterministic_generator": "verified_reuse" if hit else None,
-                "reuse": {"code_sha256": hit["code_sha256"], "from_mission": hit["mission_id"], "at": hit["at"]} if hit else None,
+                "reuse": {"code_sha256": hit["code_sha256"], "from_mission": hit["mission_id"], "at": hit["at"],
+                          "donor": bool(donor)} if hit else None,
                 "reason": "codice gia' verificato per gli stessi digest di specifica/test/oracolo" if hit else
                           "nessuna capacita' deterministica per questa funzione: serve un modello locale",
                 "ladder": ladder, "complexity": cx, "stages": policy.decompose(mt) if cx["decompose"] else [None],
@@ -377,7 +390,7 @@ def run_microtask(cp, mission, mt):
             if sel.get("reuse") and not st.get("reuse_tried"):
                 # deterministic capability: zero inference, same verification and review as any other code
                 st["reuse_tried"] = True
-                hit = policy.reuse_verified(_digests(mission, mt))
+                hit = policy.reuse_verified(_digests(mission, mt)) or policy.donor_verified(mt.get("function"), (mt.get("contract") or {}).get("rules") or [])
                 if hit and hit["code_sha256"] == sel["reuse"]["code_sha256"]:
                     st["attempt"] += 1
                     m = _post(mid, "jarvis", "jarvis", "IMPLEMENTATION", hit["code"], meta={"deterministic": "verified_reuse", "attempt": st["attempt"],
@@ -418,6 +431,17 @@ def run_microtask(cp, mission, mt):
                 cp.save()
                 continue
             code = agents.extract_code(res["response_text"])
+            code_sha = common.sha256_text(code)
+            if any(h.get("code_sha256") == code_sha and h.get("stage") == st.get("stage") for h in st["history"]):
+                st["history"].append({"attempt": st["attempt"], "author": agent, "code_sha256": code_sha,
+                                      "failure_signature": "IDENTICAL_ATTEMPT", "implementer_attempt": True,
+                                      "rung": rung, "stage": st.get("stage"), "skipped_reverify": True})
+                knowledge.add_failure(mid, "IDENTICAL_ATTEMPT", "%s: stesso codice gia' verificato in questa missione; cambiare strategia." % spec["function"],
+                                      mission.get("tags", []))
+                _event(event="IDENTICAL_ATTEMPT", task=_CTX.get("task_id"), code_sha256=code_sha)
+                st["phase"] = "IMPLEMENT"
+                cp.save()
+                continue
             parent = [st["last_review_msg_id"]] if st.get("last_review_msg_id") else []
             m = _post(mid, agent, "jarvis", "IMPLEMENTATION", code, in_reply_to=parent + ([impl_msg_id] if impl_msg_id else []),
                               meta={"model": model, "attempt": st["attempt"], "prompt_sha256": res["prompt_sha256"], "rung": rung, "why": why, "stage": st["stage"],
@@ -477,7 +501,7 @@ def run_microtask(cp, mission, mt):
                                                  "nascosti ha trovato %s casi sbagliati: rileggi TUTTE le regole della specifica (tipi, casi limite, "
                                                  "nessun caso speciale per i valori dei test)." % orc.get("mismatches", "?")}
                     previous = st["previous"] = _from_best(st, mid, previous, "oracolo nascosto: %s casi sbagliati" % orc.get("mismatches", "?"))
-                    knowledge.add_failure(mid, "ORACLE_MISMATCH", "%s: test verdi ma oracolo indipendente fallito (%s casi)." % (spec["function"], orc.get("mismatches")), mission.get("tags", []))
+                    knowledge.add_failure(mid, "ORACLE_MISMATCH", "%s: test verdi ma oracolo indipendente fallito; la regola di tipo deve accettare solo int e rifiutare bool e non-int, senza rivelare i casi nascosti." % spec["function"], mission.get("tags", []))
                     st["history"][-1]["failure_signature"] = "ORACLE_MISMATCH:%s" % orc.get("mismatches")
                     _outcome(st, mid, False)
                     # MA3-F17: alternate authors on the oracle path too - agent-b never patches its own patch
@@ -605,9 +629,11 @@ def run_microtask(cp, mission, mt):
                 if native.get("status") != "QUALIFIED":
                     final = {"outcome": "QUARANTINE", "reason": "NATIVE_REVIEW_PENDING", "native": native}
                     break
-            if review and review["verdict"] == "APPROVE" and causal:
+            if review and review["verdict"] == "APPROVE" and causal and not st["history"][-1]["spec_check"].get("incompatible"):
                 final = {"outcome": "INTEGRATE", "impl_msg_id": impl_msg_id, "review_msg_id": rm["msg_id"], "author": impl["from"], "reviewer": reviewer}
                 break
+            if review and review["verdict"] == "APPROVE" and st["history"][-1]["spec_check"].get("incompatible"):
+                _event(event="APPROVE_WITH_CONTRADICTORY_ISSUES", task=_CTX.get("task_id"), review_msg_id=rm["msg_id"])
             if review and review["verdict"] == "APPROVE" and not causal:
                 # MA-REVIEW-BIND-01: an APPROVE that does not cite the exact code_id is not a decision about THIS code.
                 st["history"][-1]["unbound_approve"] = True
@@ -661,6 +687,26 @@ def run_microtask(cp, mission, mt):
     st["final"] = final
     cp.save()
     return final
+
+
+def _dependency_verified(cp, mission, dep_id, recorded):
+    """A descendant unlocks only when the prerequisite receipt still verifies against current bytes and outcome."""
+    if not recorded or recorded.get("outcome") not in ("INTEGRATE", "VERIFIED_TRAINING"):
+        return False
+    child = next((m for m in mission["microtasks"] if m["microtask_id"] == dep_id), None)
+    if child is None:
+        return False
+    receipt = cp.get(_child_step(mission, child, "11b_receipt"))
+    if not receipt or receipt.get("mac") != recorded.get("receipt_mac"):
+        return False
+    if receipt.get("code_sha256") != recorded.get("code_sha256"):
+        return False
+    try:
+        receipts.verify(receipt, expected={"mission_id": mission["mission_id"], "microtask_id": dep_id,
+                                           "code_sha256": recorded.get("code_sha256")})
+    except receipts.ReceiptRejected:
+        return False
+    return True
 
 
 def _dependency_order(microtasks):
@@ -746,14 +792,9 @@ def expected_receipt(cp, mission, mt, final, token, code):
 
 
 def native_review_status():
-    """Native VEGETA review is pending unless an independent qualification file exists. Never fabricated here."""
-    rec = common.read_json(common.state_dir() / "independent_controls_qualification.json", {}) or {}
-    who = str(rec.get("qualifier", "")).strip().lower()
-    if not who or who.startswith(("claude", "producer", "jarvis", "agent-a", "agent-b", "agent-c", "cursor")):
-        return {"status": "PENDING", "verdict": None, "reason": "NATIVE_REVIEW_UNAVAILABLE"}
-    if not str(rec.get("verdict", "")).upper().startswith("ACCEPT"):
-        return {"status": "PENDING", "verdict": None, "reason": "NATIVE_REVIEW_NOT_ACCEPTED"}
-    return {"status": "QUALIFIED", "verdict": rec.get("verdict"), "qualifier": rec.get("qualifier")}
+    """Native VEGETA review stays PENDING. A local string verdict is not an authenticated transport."""
+    return {"status": "PENDING", "verdict": None, "reason": "NATIVE_REVIEW_UNAVAILABLE",
+            "gate": "CLOSED", "required": ["authenticated VEGETA identity", "OID pin", "scope", "attempt", "claim", "report digest"]}
 
 
 def _child_step(mission, mt, name):
@@ -801,13 +842,16 @@ def integrate(cp, mission, mt, final, token):
                             return {"commit": sha, "idempotent_skip": True, "verified_receipt_mac": True, "verified_bytes": True}
                         return {"refused": "MARKER_BYTES_MISMATCH", "commit": sha}
                 return {"refused": "MARKER_OTHER_RECEIPT", "commits": shas[:5]}
+            _effect_guard()
             rc_idx, staged = _git("diff", "--cached", "--name-only")
+            if rc_idx != 0:
+                return {"refused": "INDEX_UNREADABLE", "log": staged[-200:]}
             allowed = set(mt.get("files_allowed") or []) | {
                 "server/jarvis_v1/minimum/generated/tests/test_%s.py" % mt["module"],
                 "server/jarvis_v1/minimum/generated/__init__.py",
                 "server/jarvis_v1/minimum/generated/tests/__init__.py"}
             unrelated = [p.replace("\\", "/") for p in staged.splitlines() if p.strip() and p.replace("\\", "/") not in allowed]
-            if rc_idx == 0 and unrelated:
+            if unrelated:
                 return {"refused": "UNRELATED_STAGED_FILES", "files": unrelated[:8]}
             journal = common.state_dir() / "integration_journal.jsonl"
             common.append_jsonl(journal, {"at": common.now_iso(), "event": "INTENT", "mission_id": mid,
@@ -841,6 +885,7 @@ def integrate(cp, mission, mt, final, token):
                 return {"refused": "GIT_ADD", "log": log[-400:]}
             msg = "%s %s %s\n\nLocal workforce mission. Author %s, reviewer %s, attempt %s. Verifier: AppContainer tests + independent oracle.\nimpl=%s review=%s receipt_mac=%s premium_calls=0" % (
                 mid, mission["title"], marker, receipt["author"], receipt["reviewer"], receipt["attempt"], receipt["impl_msg_id"], receipt["review_msg_id"], receipt["mac"])
+            _effect_guard()
             rc, log = _git("commit", "-m", msg, timeout=300)
             if rc != 0:
                 _git("reset", "-q", "HEAD", "--", *rels)
@@ -869,6 +914,31 @@ def quarantine(cp, mission, final):
         return {"quarantine_dir": str(qdir)}
     mt = (mission.get("microtasks") or [{}])[0]
     return step(cp, _child_step(mission, mt, "12_quarantine"), do)
+
+
+def _consume_admission(mission):
+    """Re-validate every child, oracle, path and import at consumption, before any microtask effect."""
+    from .mission_factory import SAFE_IMPORTS, validate_dag
+    kids = mission.get("microtasks") or []
+    if not kids:
+        return "NO_MICROTASKS"
+    try:
+        validate_dag([{"microtask_id": mt.get("microtask_id"), "depends_on": mt.get("depends_on") or []} for mt in kids])
+    except Exception as e:  # noqa: BLE001
+        return "DAG_" + str(e)[:80]
+    for mt in kids:
+        if not mt.get("microtask_id") or not mt.get("files_allowed") or not mt.get("acceptance_tests") or not mt.get("function"):
+            return "CHILD_INCOMPLETE:" + str(mt.get("microtask_id"))
+        for path in mt.get("files_allowed") or []:
+            norm = str(path).replace("\\", "/")
+            if ".." in norm or norm.startswith("/") or ":" in norm or norm.startswith("MQL5/") or "/.env" in norm:
+                return "FILE_NOT_ALLOWED:" + norm
+        if not set(mt.get("allowed_imports") or []) <= (SAFE_IMPORTS | {"unittest"}):
+            return "IMPORT_NOT_ALLOWED:" + mt["microtask_id"]
+    for mt in kids:
+        if oracle.load(mt.get("oracle_id") or mission.get("mission_id")) is None:
+            return "ORACLE_MISSING:" + mt["microtask_id"]
+    return None
 
 
 def run_mission():
@@ -945,13 +1015,18 @@ def run_mission():
             res = step(cp, "goal_plan", lambda: _goal_plan(params))
             q.transition(task_id, "COMPLETED", _claim_token=token, minimum_result={"outcome": "PLAN_PROPOSAL_ONLY", **res})
             return {"task_id": task_id, "outcome": "PLAN_PROPOSAL_ONLY"}
+        consume = _consume_admission(mission)
+        if consume:
+            _event(event="ADMISSION_REFUSED", task=task_id, reason=consume)
+            q.transition(task_id, "BLOCKED", _claim_token=token, minimum_result={"outcome": "ADMISSION_REFUSED", "reason": consume})
+            return {"task_id": task_id, "outcome": "ADMISSION_REFUSED", "reason": consume}
         step(cp, "03_decompose", lambda: [mt["microtask_id"] for mt in mission["microtasks"]])
         order = _dependency_order(mission["microtasks"])
         deps = cp.data["state"].setdefault("dependency_receipts", {})
         final, mt, commit = None, order[0], None
         child_results = []
         for mt in order:
-            blocked = [d for d in (mt.get("depends_on") or []) if (deps.get(d) or {}).get("outcome") not in ("INTEGRATE", "VERIFIED_TRAINING")]
+            blocked = [d for d in (mt.get("depends_on") or []) if not _dependency_verified(cp, mission, d, deps.get(d))]
             if blocked:
                 final = {"outcome": "QUARANTINE", "reason": "DEPENDENCY_FAILED:" + ",".join(blocked), "microtask_id": mt["microtask_id"]}
                 child_results.append(final)
@@ -1002,14 +1077,22 @@ def run_mission():
             for item in recorded:
                 child = next((m for m in mission["microtasks"] if m["microtask_id"] == item.get("microtask_id")), mt)
                 bucket = buckets.get(child["microtask_id"]) or st
+                code = bucket.get("code") or st.get("code") or ""
+                d = _digests(mission, child)
+                recpt = cp.get(_child_step(mission, child, "11b_receipt")) or {}
+                prov = dict(source="minimum-loop", sha256=digest, status=item.get("outcome"), revision=mission.get("spec_revision") or 1,
+                            microtask_id=child["microtask_id"], function=child.get("function"),
+                            code_sha256=common.sha256_text(code) if code else None, contract_sha256=child.get("contract_sha256"),
+                            tests_sha256=d.get("tests_sha256"), oracle_sha256=d.get("oracle_sha256"),
+                            spec_sha256=d.get("spec_sha256"), receipt_mac=recpt.get("mac"))
                 if item.get("outcome") in ("INTEGRATE", "VERIFIED_TRAINING"):
-                    policy.record_verified(_digests(mission, child), bucket.get("code") or st.get("code") or "", mission["mission_id"], item["outcome"])
+                    policy.record_verified(d, code, mission["mission_id"], item["outcome"])
                     knowledge.add_knowledge(mission["mission_id"], "SUCCESS", "%s verificata (%s); autore %s, revisore %s." % (
                         child["function"], item["outcome"], item.get("author"), item.get("reviewer")), mission.get("tags", []),
-                        source="minimum-loop", sha256=digest, status=item["outcome"], revision=mission.get("spec_revision") or 1)
+                        next_eligible=None, **prov)
                 else:
                     knowledge.add_failure(mission["mission_id"], item.get("reason", "?"), "%s in quarantena: %s." % (child["function"], item.get("reason")), mission.get("tags", []),
-                                          source="minimum-loop", sha256=digest, status="QUARANTINE", revision=mission.get("spec_revision") or 1)
+                                          **prov)
             return True
         step(cp, "13_learn", learn)
         commit = commit or (cp.get(_child_step(mission, mt, "12_integrate")) or {}).get("commit")
