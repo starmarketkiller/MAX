@@ -606,11 +606,11 @@ class TestIndependentQualificationGate(TestTradingAdmission):
         good = {"qualifier": "VEGETA", "verdict": "ACCEPT_ISOLATED", "scope": ["essential_controls"], "controls_digest": self.i.essential_controls_digest()}
         for who in ("Claude", "producer", "jarvis", "agent-b"):
             self.c.atomic_write_json(q, dict(good, qualifier=who)); self.rej(m, "TR_INDEPENDENT_QUALIFICATION_MISSING")
-        self.c.atomic_write_json(q, dict(good, verdict="CHANGES_REQUIRED")); self.rej(m, "TR_INDEPENDENT_QUALIFICATION_NOT_ACCEPTED")
-        self.c.atomic_write_json(q, dict(good, scope=["mobile"])); self.rej(m, "TR_INDEPENDENT_QUALIFICATION_NOT_ACCEPTED")
-        self.c.atomic_write_json(q, dict(good, controls_digest="0" * 64)); self.rej(m, "TR_INDEPENDENT_QUALIFICATION_STALE")
+        self.c.atomic_write_json(q, dict(good, verdict="CHANGES_REQUIRED")); self.rej(m, "TR_INDEPENDENT_QUALIFICATION_NOT_AUTHENTICATED")
+        self.c.atomic_write_json(q, dict(good, scope=["mobile"])); self.rej(m, "TR_INDEPENDENT_QUALIFICATION_NOT_AUTHENTICATED")
+        self.c.atomic_write_json(q, dict(good, controls_digest="0" * 64)); self.rej(m, "TR_INDEPENDENT_QUALIFICATION_NOT_AUTHENTICATED")
         self.c.atomic_write_json(q, good)
-        self.assertTrue(self.i.trading_admission(m))
+        self.rej(m, "TR_INDEPENDENT_QUALIFICATION_NOT_AUTHENTICATED")
         # earlier waves (no flag) are unaffected
         self.admit_file({"TR-003": "x"}); m3 = self.loop.load_catalog()["TR-003"]
         self.admit_file({"TR-003": self.spec_digest(m3)})

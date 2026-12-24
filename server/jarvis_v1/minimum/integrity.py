@@ -145,17 +145,18 @@ def essential_controls_digest():
 
 
 def independent_qualification_ok():
-    """ATC01 §7: new autonomous Trading executions need an INDEPENDENT qualification of the essential controls
-    (not by the producer), recorded with its verdict and bound to the current control code digest. Fail-closed."""
+    """ATC01 §7: a textual qualifier/verdict is not authority. The record must be MAC-bound to OID, artifact,
+    contract, attempt, claim and report digest, and independently readable. Native VEGETA transport is absent,
+    so this gate stays closed."""
     rec = common.read_json(common.state_dir() / "independent_controls_qualification.json", {}) or {}
     who = str(rec.get("qualifier", "")).strip().lower()
     if not who or any(who.startswith(x) for x in PRODUCERS):
         raise AdmissionRefused("TR_INDEPENDENT_QUALIFICATION_MISSING")
-    if not str(rec.get("verdict", "")).upper().startswith("ACCEPT") or "essential_controls" not in (rec.get("scope") or []):
-        raise AdmissionRefused("TR_INDEPENDENT_QUALIFICATION_NOT_ACCEPTED")
-    if rec.get("controls_digest") != essential_controls_digest():
-        raise AdmissionRefused("TR_INDEPENDENT_QUALIFICATION_STALE")
-    return True
+    required = ("oid", "artifact_sha256", "contract_sha256", "attempt", "claim_token_sha256", "report_sha256", "mac")
+    if any(not rec.get(k) for k in required):
+        raise AdmissionRefused("TR_INDEPENDENT_QUALIFICATION_NOT_AUTHENTICATED")
+    # A local MAC or a documentary ACCEPT is not an authenticated independent transport.
+    raise AdmissionRefused("TR_INDEPENDENT_QUALIFICATION_NOT_AUTHENTICATED")
 
 
 def acquire(q, actions=ALLOWED_ACTIONS):
@@ -184,14 +185,20 @@ def acquire(q, actions=ALLOWED_ACTIONS):
         token = uuid.uuid4().hex
         new_claim = {"owner_id": owner_id(), "token": token, "claimed_at": now.isoformat(),
                      "lease_expires_at": (now + timedelta(seconds=LEASE_S)).isoformat(), "takeover_of": claim.get("token")}
-        current = q.get(rec["task_id"])
-        if (current.get("dispatch_claim") or {}).get("token") != claim.get("token"):
+        try:
+            taken = q.transition(rec["task_id"], "RUNNING", _expected_claim_token=claim.get("token"), dispatch_claim=new_claim)
+        except AssertionError:
             reason = "CLAIM_TAKEOVER_LOST"
             continue
-        taken = q.transition(rec["task_id"], "RUNNING", dispatch_claim=new_claim)
         if (taken.get("dispatch_claim") or {}).get("token") != token:
             reason = "CLAIM_TAKEOVER_LOST"
             continue
+        common.append_jsonl(common.state_dir() / "recovery_lineage.jsonl", {
+            "event": "CLAIM_TAKEOVER", "task_id": rec["task_id"],
+            "mission_id": ((rec.get("action_params") or {}).get("mission_id")),
+            "previous_claim_sha256": hashlib.sha256(str(claim.get("token") or "").encode()).hexdigest(),
+            "current_claim_sha256": hashlib.sha256(token.encode()).hexdigest(),
+            "at": now.isoformat()})
         return taken, token
     got = q.claim_next(owner_id(), lease_seconds=LEASE_S)
     if not got:

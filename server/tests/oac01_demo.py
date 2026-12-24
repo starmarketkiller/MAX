@@ -55,9 +55,13 @@ def main():
             ch.pop("oracle_source", None)
             oid = ch.get("microtask_id") or body["mission_id"]
             if cases:
-                (oracle_inbox / (oid + ".json")).write_text(json.dumps(
-                    {"issuer": "owner-oracle-fixture", "mission_id": body["mission_id"],
-                     "function": ch["function"], "cases": cases}), encoding="utf-8")
+                from jarvis_v1.minimum import mission_factory
+                sealed = mission_factory.seal_oracle({
+                    "issuer": "owner-oracle", "mission_id": body["mission_id"], "oracle_id": oid,
+                    "function": ch["function"],
+                    "tests_sha256": __import__("hashlib").sha256(ch["tests"].encode()).hexdigest(),
+                    "cases": cases})
+                (oracle_inbox / (oid + ".json")).write_text(json.dumps(sealed), encoding="utf-8")
         if not body.get("children"):
             body.pop("oracle_cases", None)
             body.pop("oracle_source", None)

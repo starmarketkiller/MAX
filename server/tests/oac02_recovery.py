@@ -80,11 +80,11 @@ def main():
         "independent_of_author": True,
         "native_vegeta": {"status": "PENDING", "gate": "CLOSED"},
     }
-    outcome = "VERIFIED_REUSE" if review["verdict"] == "APPROVE" else "RECOVERY_FAILED"
-    if outcome == "VERIFIED_REUSE":
+    outcome = "CHECKED_NOT_QUALIFIED" if review["verdict"] == "APPROVE" else "RECOVERY_FAILED"
+    if outcome == "CHECKED_NOT_QUALIFIED":
         knowledge.add_knowledge(
-            "OAC-002", "SUCCESS",
-            "add_one recuperata dal donatore OAC-001-C1; contratto bool/int esplicito; nessuna nuova inferenza.",
+            "OAC-002", "CANDIDATE",
+            "add_one donatore OAC-001-C1 ricontrollato sul contratto bool/int; nessuna qualificazione senza receipt.",
             ["utility", "reuse"], source="minimum-loop", sha256=donor["code_sha256"], status=outcome,
             revision=2, function="add_one", code_sha256=donor["code_sha256"],
             contract_sha256=common.sha256_text(json.dumps(contract, sort_keys=True)))
@@ -105,7 +105,7 @@ def main():
     }
     (out / "recovery_report.json").write_text(json.dumps(report, ensure_ascii=False, indent=1), encoding="utf-8")
     print(json.dumps(report, ensure_ascii=False, indent=1))
-    return 0 if outcome == "VERIFIED_REUSE" else 1
+    return 0 if outcome == "CHECKED_NOT_QUALIFIED" else 1
 
 
 if __name__ == "__main__":

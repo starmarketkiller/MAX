@@ -54,6 +54,24 @@ def child_perimeter(rec, mission):
     return None
 
 
+def catalog_matches(spec, mission):
+    """Reconcile only when the existing catalog mission still matches the admitted contract, not merely the id."""
+    if not mission or spec.get("mission_id") != mission.get("mission_id"):
+        return False
+    if spec.get("goal") and spec.get("goal") != mission.get("goal"):
+        return False
+    kids = mission.get("microtasks") or []
+    if spec.get("children"):
+        if len(spec["children"]) != len(kids):
+            return False
+        for child, mt in zip(spec["children"], kids):
+            if child.get("function") != mt.get("function") or child.get("tests") != mt.get("acceptance_tests"):
+                return False
+        return True
+    mt = kids[0] if kids else {}
+    return spec.get("function") == mt.get("function") and spec.get("tests") == mt.get("acceptance_tests")
+
+
 def _inbox(rec):
     from . import loop, mission_factory as F
     out = []
@@ -75,6 +93,11 @@ def _inbox(rec):
             continue
         catalog_existing = loop.CATALOG_DIR / "factory" / (admitted["mission_id"] + ".json")
         if catalog_existing.exists():
+            existing = common.read_json(catalog_existing, {})
+            if not catalog_matches(admitted, existing):
+                D.activity(rec["delegation_id"], "FACTORY_REJECTED", {"spec": name, "reason": "CATALOG_SPEC_MISMATCH"})
+                _isolate(p, ".rejected")
+                continue
             D.activity(rec["delegation_id"], "FACTORY_RECONCILED", {"mission_id": admitted["mission_id"], "spec": name})
             _isolate(p, ".processed")
             out.append(admitted["mission_id"])

@@ -1,0 +1,89 @@
+{
+  "mission_id": "OAC-012",
+  "prepared_id": "CT-SEGMENT-BARSTORE-STRUCT-01",
+  "title": "Primo segmento Chart-Trading: BarStore sintetico verso Structural Intelligence in sola lettura",
+  "goal": "Esporre barre sintetiche chiuse e una mappa strutturale causale, senza dataset storico e senza commit di codice generato.",
+  "tags": ["engineering", "chart", "trading-research"],
+  "premium_allowed": false,
+  "integration_authorized": false,
+  "execution_authorized": false,
+  "admission_status": "PREPARED_NOT_ADMITTED",
+  "requires_independent_qualification": true,
+  "preserves": "CT_SYNTHETIC_VERTICAL_01.json",
+  "pins": {
+    "cc04_structmap2_sha256": "0963c256afd1b2e6bbad636d3a8dd592262174c5fc068be9857ffed9adff6147",
+    "cc04_report_sha256": "1c1d7cd1f29ca42cf8ad22512ab2a6f898fbbaf7fb1419d4f10b79464359bc49",
+    "h1a_bar_store_sha256": "e89832f1cc9f9f8ae24c85dbf758aecb1b9005dc9a3c41d535531ffaabcfe3cf",
+    "h1a_contract_sha256": "d9a41e5b62bfc389918c8ba1d36640ce311c42e19115837265a1ed16a35a8b74",
+    "full_dag_sha256": "4decb3c5e332ec07e8d09d27d9edf09e455bbf7d5ad441b9d4be6d37e40f6f6e"
+  },
+  "sources": {
+    "bar_store_contract": "staging/nexus_trading_v1_vertical_slice_01/data_layer/bar_store.py",
+    "h1a_contract": "staging/nexus_trading_v1_vertical_slice_01/STRATEGY_CONTRACT_H1_A.md",
+    "structmap2": "C:/Users/User/ClaudeWork/NEXUS_TRADING_DEPARTMENT_CONVERGENCE_01/qualification/VEGETA_CAUSAL04_structmap2/structmap2.py",
+    "cc04_report": "C:/Users/User/ClaudeWork/NEXUS_TRADING_DEPARTMENT_CONVERGENCE_01/qualification/VEGETA_CAUSAL04_structmap2/CAUSAL_CLOSURE_04_REPORT.md"
+  },
+  "fixture": {
+    "kind": "synthetic-closed-bars",
+    "bars": 8,
+    "real_dataset": false,
+    "historical_loader": false
+  },
+  "factory_spec": {
+    "mission_id": "OAC-012",
+    "title": "Primo segmento Chart-Trading sintetico",
+    "goal": "BarStore sintetico e adattatore causale in sola lettura",
+    "children": [
+      {
+        "microtask_id": "OAC-012-C1",
+        "module": "ct_mdhub",
+        "function": "synthetic_closed_bars",
+        "signature": "synthetic_closed_bars(fixture: list, as_of: int) -> list",
+        "rules": ["solo barre chiuse", "available_at obbligatorio", "provenance sintetica", "loader storico vietato"],
+        "tests": "synthetic fixture only; no xauusd_h4_bars.csv",
+        "depends_on": [],
+        "allowed_imports": []
+      },
+      {
+        "microtask_id": "OAC-012-C2",
+        "module": "ct_struct",
+        "function": "causal_structure_map",
+        "signature": "causal_structure_map(bars: list, cutoff: int) -> dict",
+        "rules": ["mappa piena uguale alla mappa troncata allo stesso cutoff", "pin CC04 structmap2", "sola lettura"],
+        "tests": "cutoff invariance on the synthetic fixture",
+        "depends_on": ["OAC-012-C1"],
+        "allowed_imports": []
+      }
+    ]
+  },
+  "microtasks": [
+    {
+      "microtask_id": "OAC-012-C1",
+      "objective": "BarStore sintetico con available_at",
+      "depends_on": [],
+      "module": "ct_mdhub",
+      "function": "synthetic_closed_bars",
+      "files_allowed": [],
+      "acceptance_tests": "synthetic fixture only; no xauusd_h4_bars.csv",
+      "contract": "nessuna barra non chiusa; provenance sintetica; loader storico vietato"
+    },
+    {
+      "microtask_id": "OAC-012-C2",
+      "objective": "Adattatore causale Structural Intelligence in sola lettura",
+      "depends_on": ["OAC-012-C1"],
+      "module": "ct_struct",
+      "function": "causal_structure_map",
+      "files_allowed": [],
+      "acceptance_tests": "cutoff invariance on the synthetic fixture",
+      "contract": "mappa piena uguale alla mappa troncata allo stesso istante; pin CC04 structmap2"
+    }
+  ],
+  "expected_results": {
+    "OAC-012-C1": "8 synthetic bars, none with available_at after as_of",
+    "OAC-012-C2": "structure map at cutoff T equals truncated map at T"
+  },
+  "oracle": "expected available_at and cutoff invariance on the synthetic fixture",
+  "file_perimeter": [],
+  "stop": ["historical loader", "MQL5", "admission without qualification", "pin mismatch"],
+  "later": ["Risk Shield Python", "Decision Engine", "TradePlan", "causal simulation", "Research Intelligence"]
+}
