@@ -15,6 +15,8 @@ Verdict requested: independent qualification of the successor. This file is a pr
 - Worktree: `C:\Users\User\ClaudeWork\NEXUS_OAC06`
 - Branch: `cursor/oac-pr06-a146`
 - Parent: `4be12332d3624600653cf2ac04dfb43b2bc493be`
+- Implementation commit: `785668f5fed02f8656290287de667afbe55bae32`
+- Implementation tree: `478b6a7ec0ad8b7eb357fd44b9c058ac39c2d7cb`
 
 ## VEGETA PR05 IQ01 reference
 
