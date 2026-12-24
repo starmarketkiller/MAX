@@ -48,6 +48,20 @@ def digest(obj):
     return hashlib.sha256(raw).hexdigest()
 
 
+def local_mac(obj):
+    """HMAC of a canonical JSON object with the state-dir receipt key. Local integrity, not an external signature."""
+    raw = json.dumps(obj, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    return hmac.new(_key(), raw, hashlib.sha256).hexdigest()
+
+
+def verify_local_mac(obj, mac):
+    if not _is_hex64(mac):
+        raise ReceiptRejected("MAC_FORMAT")
+    if not hmac.compare_digest(local_mac(obj), mac):
+        raise ReceiptRejected("MAC_MISMATCH")
+    return True
+
+
 def _canon(body):
     return json.dumps({k: body[k] for k in FIELDS}, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")
 
