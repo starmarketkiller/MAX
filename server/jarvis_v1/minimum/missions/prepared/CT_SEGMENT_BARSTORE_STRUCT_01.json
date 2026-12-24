@@ -24,7 +24,12 @@
     "cc04_report": "C:/Users/User/ClaudeWork/NEXUS_TRADING_DEPARTMENT_CONVERGENCE_01/qualification/VEGETA_CAUSAL04_structmap2/CAUSAL_CLOSURE_04_REPORT.md"
   },
   "fixture": {
-    "kind": "synthetic-closed-bars",
+    "kind": "SYNTHETIC",
+    "source": "CT27_SYNTHETIC_BAR_FIXTURE_V1.json",
+    "file_sha256": "a7e7551a00340d93f739147cefab54f6de11b5e0c831c2ec518ccb8796cfeac6",
+    "fixture_sha256": "7f761fcdcb80d8b819dc6e6f88df43b3a460d8017cfad7221ecbd1bbb5c3efbe",
+    "clock": "UTC_EPOCH_SYNTHETIC_OFFSET_0",
+    "tf_seconds": 900,
     "bars": 8,
     "real_dataset": false,
     "historical_loader": false

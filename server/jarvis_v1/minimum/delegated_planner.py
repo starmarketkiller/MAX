@@ -65,11 +65,28 @@ def catalog_matches(spec, mission):
         if len(spec["children"]) != len(kids):
             return False
         for child, mt in zip(spec["children"], kids):
-            if child.get("function") != mt.get("function") or child.get("tests") != mt.get("acceptance_tests"):
+            if not _child_contract_matches(child, mt):
                 return False
         return True
     mt = kids[0] if kids else {}
-    return spec.get("function") == mt.get("function") and spec.get("tests") == mt.get("acceptance_tests")
+    return _child_contract_matches(spec, mt)
+
+
+def _child_contract_matches(spec, mt):
+    contract = mt.get("contract") or {}
+    if spec.get("function") != mt.get("function") or spec.get("tests") != mt.get("acceptance_tests"):
+        return False
+    if spec.get("module") and spec.get("module") != mt.get("module"):
+        return False
+    if spec.get("signature") and spec.get("signature") != (contract.get("signature") or mt.get("inputs_outputs")):
+        return False
+    if spec.get("rules") and spec.get("rules") != contract.get("rules"):
+        return False
+    if spec.get("allowed_imports") is not None and sorted(spec.get("allowed_imports") or []) != sorted(mt.get("allowed_imports") or []):
+        return False
+    if mt.get("contract_sha256") and spec.get("contract_sha256") not in (None, mt.get("contract_sha256")):
+        return False
+    return True
 
 
 def _inbox(rec):

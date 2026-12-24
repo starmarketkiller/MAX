@@ -1,0 +1,107 @@
+{
+  "kind": "SYNTHETIC",
+  "symbol": "SYNTH_GOLD",
+  "clock": "UTC_EPOCH_SYNTHETIC_OFFSET_0",
+  "tf_seconds": 900,
+  "bars": [
+    {
+      "t_open": 1893974400,
+      "t_close": 1893975300,
+      "available_at": 1893975300,
+      "open": 100,
+      "high": 102,
+      "low": 99,
+      "close": 101
+    },
+    {
+      "t_open": 1893975300,
+      "t_close": 1893976200,
+      "available_at": 1893976200,
+      "open": 101,
+      "high": 103,
+      "low": 100,
+      "close": 102
+    },
+    {
+      "t_open": 1893976200,
+      "t_close": 1893977100,
+      "available_at": 1893977100,
+      "open": 102,
+      "high": 104,
+      "low": 101,
+      "close": 103
+    },
+    {
+      "t_open": 1893977100,
+      "t_close": 1893978000,
+      "available_at": 1893978030,
+      "open": 103,
+      "high": 105,
+      "low": 102,
+      "close": 104
+    },
+    {
+      "t_open": 1893978000,
+      "t_close": 1893978900,
+      "available_at": 1893978900,
+      "open": 104,
+      "high": 106,
+      "low": 103,
+      "close": 105
+    },
+    {
+      "t_open": 1893978900,
+      "t_close": 1893979800,
+      "available_at": 1893979800,
+      "open": 105,
+      "high": 107,
+      "low": 104,
+      "close": 106
+    },
+    {
+      "t_open": 1893979800,
+      "t_close": 1893980700,
+      "available_at": 1893980700,
+      "open": 106,
+      "high": 108,
+      "low": 105,
+      "close": 107
+    },
+    {
+      "t_open": 1893980700,
+      "t_close": 1893981600,
+      "available_at": 1893981600,
+      "open": 107,
+      "high": 109,
+      "low": 106,
+      "close": 108
+    }
+  ],
+  "fixture_sha256": "7f761fcdcb80d8b819dc6e6f88df43b3a460d8017cfad7221ecbd1bbb5c3efbe",
+  "expected_counts": [
+    {
+      "cutoff": 1893974400,
+      "count": 0
+    },
+    {
+      "cutoff": 1893975299,
+      "count": 0
+    },
+    {
+      "cutoff": 1893975300,
+      "count": 1
+    },
+    {
+      "cutoff": 1893978000,
+      "count": 3
+    },
+    {
+      "cutoff": 1893978030,
+      "count": 4
+    },
+    {
+      "cutoff": 1893981600,
+      "count": 8
+    }
+  ]
+}

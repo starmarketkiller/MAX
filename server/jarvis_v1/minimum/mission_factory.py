@@ -164,7 +164,8 @@ def _oracle_inbox_path(oracle_id):
     return loop.CATALOG_DIR / "oracle_inbox" / (oracle_id + ".json")
 
 
-ORACLE_SEAL_FIELDS = ("mission_id", "oracle_id", "function", "issuer", "tests_sha256", "cases")
+ORACLE_SEAL_FIELDS = ("mission_id", "oracle_id", "function", "module", "issuer", "issuer_session_id",
+                      "tests_sha256", "contract_sha256", "cases")
 
 
 def _oracle_mac(rec):
@@ -176,10 +177,33 @@ def _oracle_mac(rec):
     return hmac.new(receipts._key(), raw, hashlib.sha256).hexdigest()
 
 
-def seal_oracle(rec):
-    """Seal an oracle with the existing receipt key. The issuer string alone is not provenance."""
+def _live_owner_session(session_token):
+    from . import auth
+    sess = auth.session_for(session_token) if session_token else None
+    if not sess or not sess.get("id"):
+        return None
+    return sess
+
+
+def oracle_issuer_admitted(rec):
+    """Issuer authority is a live owner session already issued by minimum.auth, not a descriptive label."""
+    from . import auth
+    sid = (rec or {}).get("issuer_session_id")
+    if not sid:
+        return False
+    return any(s.get("id") == sid for s in auth.list_sessions())
+
+
+def seal_oracle(rec, session_token=None):
+    """Seal an oracle with the existing receipt key after admitting the issuer's live owner session."""
+    sess = _live_owner_session(session_token or rec.get("session_token"))
+    if not sess:
+        raise FactoryError("ORACLE_ISSUER_NOT_ADMITTED")
     sealed = dict(rec)
+    sealed.pop("session_token", None)
     sealed["cases"] = list(rec.get("cases") or [])
+    sealed["issuer"] = "owner-session:" + sess["id"]
+    sealed["issuer_session_id"] = sess["id"]
     sealed["mac"] = _oracle_mac(sealed)
     return sealed
 
@@ -195,7 +219,11 @@ def load_separated_oracle(child, mission_id, oracle_id):
     issuer = str(rec.get("issuer") or "")
     if not issuer or issuer in ("implementer", "agent-a", "agent-b", "agent-c", "factory_inbox"):
         raise FactoryError("ORACLE_ISSUER_NOT_INDEPENDENT")
+    if not oracle_issuer_admitted(rec):
+        raise FactoryError("ORACLE_ISSUER_NOT_ADMITTED")
     if rec.get("mission_id") != mission_id or rec.get("function") != child["function"]:
+        raise FactoryError("ORACLE_CONTRACT_MISMATCH")
+    if rec.get("module") not in (None, child.get("module")):
         raise FactoryError("ORACLE_CONTRACT_MISMATCH")
     if rec.get("mac") != _oracle_mac(dict(rec, oracle_id=rec.get("oracle_id") or oracle_id)):
         raise FactoryError("ORACLE_NOT_AUTHENTICATED")
@@ -211,9 +239,14 @@ def load_separated_oracle(child, mission_id, oracle_id):
             raise FactoryError("ORACLE_CASE_SHAPE")
         cases.append({k: item[k] for k in ("args", "kwargs", "expect", "raises", "may_mutate") if k in item})
     _oracle_cases_visible(child, cases)
+    contract_sha = rec.get("contract_sha256") or common.sha256_text(json.dumps({
+        "mission_id": mission_id, "child": child.get("microtask_id") or (mission_id + "-T1"),
+        "module": child["module"], "function": child["function"], "tests": child["tests"],
+        "rules": child.get("rules") or [], "depends_on": child.get("depends_on") or []}, sort_keys=True))
     sealed = {
         "mission_id": mission_id, "oracle_id": oracle_id, "module": child["module"], "function": child["function"],
-        "issuer": issuer, "tests_sha256": rec.get("tests_sha256"), "cases": cases,
+        "issuer": issuer, "issuer_session_id": rec.get("issuer_session_id"),
+        "tests_sha256": rec.get("tests_sha256"), "contract_sha256": contract_sha, "cases": cases,
         "source": issuer, "oracle_sha256": common.sha256_text(json.dumps(cases, sort_keys=True)),
         "note": "Oracolo indipendente: file separato dall'inbox della specifica, issuer distinto.",
     }
