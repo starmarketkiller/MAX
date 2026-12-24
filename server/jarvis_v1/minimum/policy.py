@@ -98,7 +98,7 @@ def _index_path():
 
 def record_verified(digests, code, mission_id, outcome):
     common.append_jsonl(_index_path(), dict(digests, code=code, code_sha256=common.sha256_text(code), mission_id=mission_id,
-                                            outcome=outcome, at=common.now_iso()))
+                                            outcome=outcome, at=common.now_iso(), function=digests.get("function")))
 
 
 def reuse_verified(digests):
@@ -110,6 +110,23 @@ def reuse_verified(digests):
             continue
         if all(r.get(k) == v for k, v in digests.items()) and common.sha256_text(r.get("code", "")) == r.get("code_sha256"):
             hit = r
+    return hit
+
+
+def donor_verified(function, contract_rules=()):
+    """A previously verified solution for the same function, used only as a donor after a fresh verification."""
+    hit = None
+    rules = " ".join(str(r) for r in contract_rules).lower()
+    for r in common.read_jsonl(_index_path()):
+        if r.get("outcome") not in ("INTEGRATE", "VERIFIED_TRAINING"):
+            continue
+        if r.get("function") != function:
+            continue
+        if common.sha256_text(r.get("code", "")) != r.get("code_sha256"):
+            continue
+        if "bool" in rules and "bool" not in (r.get("code") or ""):
+            continue
+        hit = r
     return hit
 
 
@@ -178,7 +195,15 @@ def record_attempt(agent, model, mission_id, verified):
 def review_against_spec(review, tests_passed, oracle_passed):
     """A REQUEST_CHANGES on code that already passes the acceptance tests and the hidden oracle contradicts the
     specification as encoded by both; it is never silently accepted nor silently ignored (adjudication decides)."""
-    if not review or review.get("verdict") == "APPROVE":
+    if not review:
+        return {"incompatible": False}
+    if review.get("counterexample"):
+        # A new reproducible counterexample is evidence, not a contradiction of the encoded specification.
+        return {"incompatible": False, "counterexample": True}
+    if review.get("verdict") == "APPROVE" and (review.get("issues") or []) and tests_passed and oracle_passed:
+        return {"incompatible": True, "why": "APPROVE con obiezioni su codice che soddisfa test e oracolo",
+                "issues": len(review.get("issues") or [])}
+    if review.get("verdict") == "APPROVE":
         return {"incompatible": False}
     if tests_passed and oracle_passed:
         return {"incompatible": True, "why": "richiesta di modifiche su codice che soddisfa test di accettazione e oracolo nascosto",

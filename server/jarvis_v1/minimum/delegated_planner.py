@@ -68,10 +68,16 @@ def _inbox(rec):
             _isolate(p, ".rejected")
             continue
         try:
-            admitted = F.admit_spec(spec)
+            admitted = F.prevalidate_dag(spec)
         except Exception as e:  # noqa: BLE001 - a bad spec never blocks planning and never executes
             D.activity(rec["delegation_id"], "FACTORY_REJECTED", {"spec": name, "reason": str(e)[:200]})
             _isolate(p, ".rejected")
+            continue
+        catalog_existing = loop.CATALOG_DIR / "factory" / (admitted["mission_id"] + ".json")
+        if catalog_existing.exists():
+            D.activity(rec["delegation_id"], "FACTORY_RECONCILED", {"mission_id": admitted["mission_id"], "spec": name})
+            _isolate(p, ".processed")
+            out.append(admitted["mission_id"])
             continue
         preview = {"mission_id": admitted["mission_id"], "title": admitted["title"], "goal": admitted["goal"],
                    "tags": admitted.get("tags") or [], "microtasks": [
@@ -93,12 +99,6 @@ def _inbox(rec):
             D.activity(rec["delegation_id"], "OUT_OF_PERIMETER", {"mission_id": admitted["mission_id"], "reason": why})
             D.activity(rec["delegation_id"], "FACTORY_REJECTED", {"spec": name, "reason": "PRE_ADMISSION:" + why})
             _isolate(p, ".rejected")
-            continue
-        catalog = loop.CATALOG_DIR / "factory" / (admitted["mission_id"] + ".json")
-        if catalog.exists():
-            D.activity(rec["delegation_id"], "FACTORY_RECONCILED", {"mission_id": admitted["mission_id"], "spec": name})
-            _isolate(p, ".processed")
-            out.append(admitted["mission_id"])
             continue
         try:
             m, oracles, rep = F.build_untrusted(spec)

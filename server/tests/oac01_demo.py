@@ -44,15 +44,35 @@ def main():
     oracle.ORACLE_DIR = cat / "oracles"
     inbox = cat / "factory_inbox"
     inbox.mkdir(exist_ok=True)
+    oracle_inbox = cat / "oracle_inbox"
+    oracle_inbox.mkdir(exist_ok=True)
+
+    def _split_oracle(spec):
+        body = json.loads(json.dumps(spec))
+        kids = body.get("children") or [body]
+        for ch in kids:
+            cases = ch.pop("oracle_cases", None)
+            ch.pop("oracle_source", None)
+            oid = ch.get("microtask_id") or body["mission_id"]
+            if cases:
+                (oracle_inbox / (oid + ".json")).write_text(json.dumps(
+                    {"issuer": "owner-oracle-fixture", "mission_id": body["mission_id"],
+                     "function": ch["function"], "cases": cases}), encoding="utf-8")
+        if not body.get("children"):
+            body.pop("oracle_cases", None)
+            body.pop("oracle_source", None)
+        return body
+
     first = dag_spec()
     first["integration_authorized"] = True
     second = {"mission_id": "OAC-002", "title": "Funzione add_one", "goal": "Utility add_one", "module": "add1b",
-              "function": "add_one", "signature": "add_one(x: int) -> int", "rules": ["x non int -> TypeError"],
+              "function": "add_one", "signature": "add_one(x: int) -> int",
+              "rules": ["x non int -> TypeError", "bool non e' int: type(x) is int"],
               "algorithm": ["controlla il tipo"], "allowed_imports": [], "tests": ADD_TESTS.replace("add1", "add1b"),
               "reference": ADD_REF, "oracle_cases": ADD_ORACLE, "oracle_source": "oac01-independent-fixture",
               "integration_authorized": True, "tags": ["engineering"]}
-    (inbox / "OAC-001.json").write_text(json.dumps(first), encoding="utf-8")
-    (inbox / "OAC-002.json").write_text(json.dumps(second), encoding="utf-8")
+    (inbox / "OAC-001.json").write_text(json.dumps(_split_oracle(first)), encoding="utf-8")
+    (inbox / "OAC-002.json").write_text(json.dumps(_split_oracle(second)), encoding="utf-8")
     token = auth.new_session("127.0.0.1", "oac-demo")
     rec = delegation.issue(token, {
         "objectives": ["utility affidabili", "add_one", "sub_one"], "departments": ["engineering"],

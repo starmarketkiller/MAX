@@ -16,7 +16,8 @@ import re
 from . import common
 
 FIELDS = ("namespace", "key", "code_sha256", "attempt", "author", "impl_msg_id", "spec_sha256", "tests_sha256", "oracle_sha256",
-          "tests_passed", "oracle_passed", "oracle_mismatches", "tests_failures", "test_result_sha256", "oracle_result_sha256")
+          "tests_passed", "oracle_passed", "oracle_mismatches", "tests_failures", "test_result_sha256", "oracle_result_sha256",
+          "contract_sha256")
 
 
 def _dir(namespace):
@@ -56,10 +57,8 @@ def rank(rec):
 
 def contract_key(mission_id, microtask_id=None, contract_sha256=None):
     """Preservation key. Single-child missions keep the historical mission id; a changed contract digest is a new key."""
-    if contract_sha256 and microtask_id and not str(microtask_id).endswith("-T1"):
-        return ("%s.%s" % (mission_id, microtask_id))[:80]
-    if contract_sha256 and microtask_id and str(microtask_id).count("-") > 1:
-        return ("%s.%s" % (mission_id, contract_sha256[:12]))[:80]
+    if contract_sha256:
+        return ("%s.%s" % (mission_id, contract_sha256[:16]))[:80]
     return mission_id
 
 

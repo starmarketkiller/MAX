@@ -74,9 +74,19 @@ def admit(record, *, token, mission, stop_requested):
             trading_admission(mission)
         try:
             from .mission_factory import validate_dag
+            from . import oracle as _oracle
             kids = mission.get("microtasks") or []
             if kids:
                 validate_dag([{"microtask_id": mt.get("microtask_id"), "depends_on": mt.get("depends_on") or []} for mt in kids])
+                for mt in kids:
+                    if not mt.get("microtask_id") or not mt.get("files_allowed") or not mt.get("acceptance_tests"):
+                        raise AdmissionRefused("CHILD_INCOMPLETE")
+                    for path in mt.get("files_allowed") or []:
+                        norm = str(path).replace("\\", "/")
+                        if ".." in norm or norm.startswith("MQL5/") or norm.endswith(".env"):
+                            raise AdmissionRefused("FILE_NOT_ALLOWED")
+                    if _oracle.load(mt.get("oracle_id") or mission.get("mission_id")) is None:
+                        raise AdmissionRefused("ORACLE_MISSING")
         except Exception as e:  # noqa: BLE001 - invalid DAG is refused before any effect
             raise AdmissionRefused("DAG_" + str(e)[:80])
     if stop_requested:
@@ -174,7 +184,15 @@ def acquire(q, actions=ALLOWED_ACTIONS):
         token = uuid.uuid4().hex
         new_claim = {"owner_id": owner_id(), "token": token, "claimed_at": now.isoformat(),
                      "lease_expires_at": (now + timedelta(seconds=LEASE_S)).isoformat(), "takeover_of": claim.get("token")}
-        return q.transition(rec["task_id"], "RUNNING", dispatch_claim=new_claim), token
+        current = q.get(rec["task_id"])
+        if (current.get("dispatch_claim") or {}).get("token") != claim.get("token"):
+            reason = "CLAIM_TAKEOVER_LOST"
+            continue
+        taken = q.transition(rec["task_id"], "RUNNING", dispatch_claim=new_claim)
+        if (taken.get("dispatch_claim") or {}).get("token") != token:
+            reason = "CLAIM_TAKEOVER_LOST"
+            continue
+        return taken, token
     got = q.claim_next(owner_id(), lease_seconds=LEASE_S)
     if not got:
         return None, reason
