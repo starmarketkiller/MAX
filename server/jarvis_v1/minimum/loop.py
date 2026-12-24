@@ -23,7 +23,7 @@ from orchestrator_v1.core.task_queue import TaskQueue
 
 from . import capabilities, candidates, delegation, policy, agents, common, confine, integrity, knowledge, messages, oracle, receipts
 
-LOOP_VERSION = "minimum-loop 6.4.0 (oac-pr05)"
+LOOP_VERSION = "minimum-loop 6.5.0 (oac-pr06)"
 CATALOG_DIR = common.PACKAGE_DIR / "missions"
 REPO_ROOT = pathlib.Path(os.environ.get("NEXUS_MIN_REPO") or str(common.CANDIDATE_ROOT))
 GENERATED_DIR = REPO_ROOT / "server" / "jarvis_v1" / "minimum" / "generated"
@@ -628,14 +628,9 @@ def run_microtask(cp, mission, mt):
                     continue
             if review and str(review.get("reviewer_kind") or "").upper() == "VEGETA":
                 native = native_review_status()
-                artifact = common.sha256_text(st.get("code") or "")
-                current = {"oid": mission.get("oid") or artifact, "mission_id": mid, "task_id": _CTX.get("task_id"),
-                           "attempt": st.get("attempt"), "artifact_sha256": artifact,
-                           "contract_sha256": mt.get("contract_sha256"),
-                           "claim_token_sha256": receipts.digest((_CTX.get("token") or "").encode()) if _CTX.get("token") else None,
-                           "report_sha256": (st.get("last_oracle") or {}).get("code_sha256") or artifact}
-                persisted = readback_independent_review(mid, st.get("attempt"))
-                if not independent_decision_ok(persisted, current):
+                from . import review_bridge
+                f2 = review_bridge.f2_readback(mid, st.get("attempt"))
+                if not f2.get("accepted"):
                     final = {"outcome": "QUARANTINE", "reason": "NATIVE_REVIEW_PENDING", "native": native}
                     break
             if review and review["verdict"] == "APPROVE" and causal and not st["history"][-1]["spec_check"].get("incompatible"):
@@ -969,50 +964,9 @@ def independent_decision_ok(rec, current):
 
 
 def accept_native_review(principal, record, current=None):
-    """Authenticated independent review. Reuses AdmittedPrincipal. A textual ACCEPT is never authority."""
-    from jarvis_v1.principal_admission import AdmittedPrincipal, AdmissionDenied, PROOF_SESSION, PROOF_TASK_CLAIM
-    if not isinstance(principal, AdmittedPrincipal):
-        return {"accepted": False, "reason": "REVIEWER_NOT_ADMITTED", "gate": "CLOSED"}
-    try:
-        principal.check(full=True)
-    except AdmissionDenied as e:
-        return {"accepted": False, "reason": e.reason, "gate": "CLOSED"}
-    subject = str(principal.subject or "").lower()
-    service_id = str(principal.service_id or "").lower()
-    if principal.proof_kind == PROOF_TASK_CLAIM or principal.policy_class == "owner" or subject in (
-            "jarvis", "producer", "agent-a", "agent-b", "owner"):
-        return {"accepted": False, "reason": "REVIEWER_NOT_INDEPENDENT", "gate": "CLOSED"}
-    if principal.proof_kind == "SERVICE_DELEGATION":
-        if service_id not in REVIEW_SERVICE_IDS:
-            return {"accepted": False, "reason": "REVIEWER_ROLE_NOT_AUTHORIZED", "gate": "CLOSED"}
-    elif principal.proof_kind != PROOF_SESSION or principal.policy_class == "owner":
-        return {"accepted": False, "reason": "REVIEWER_ROLE_NOT_AUTHORIZED", "gate": "CLOSED"}
-    if REVIEW_SCOPE not in (principal.requested_kinds or ()):
-        return {"accepted": False, "reason": "REVIEW_SCOPE_NOT_GRANTED", "gate": "CLOSED"}
-    required = REVIEW_BINDING + ("scope", "implementer")
-    if not isinstance(record, dict) or any(record.get(k) in (None, "") for k in required):
-        return {"accepted": False, "reason": "REVIEW_BINDING_INCOMPLETE", "gate": "CLOSED"}
-    if record.get("scope") != REVIEW_SCOPE:
-        return {"accepted": False, "reason": "REVIEW_SCOPE_MISMATCH", "gate": "CLOSED"}
-    if str(record.get("implementer") or "").lower() in (subject, service_id, "service:" + service_id):
-        return {"accepted": False, "reason": "REVIEWER_IS_IMPLEMENTER", "gate": "CLOSED"}
-    if principal.task_id and principal.task_id != record.get("task_id"):
-        return {"accepted": False, "reason": "REVIEW_TASK_MISMATCH", "gate": "CLOSED"}
-    current = current or {}
-    if any(current.get(k) in (None, "") for k in REVIEW_BINDING):
-        return {"accepted": False, "reason": "CURRENT_PROVENANCE_REQUIRED", "gate": "CLOSED"}
-    for key in REVIEW_BINDING:
-        if current.get(key) != record.get(key):
-            return {"accepted": False, "reason": "REVIEW_PROVENANCE_MISMATCH:" + key, "gate": "CLOSED"}
-    decision = {k: record[k] for k in REVIEW_BINDING}
-    decision.update({"scope": record["scope"], "verdict": record.get("verdict"), "reviewer": principal.describe(),
-                     "implementer": record["implementer"], "accepted": True, "at": common.now_iso()})
-    decision["decision_mac"] = receipts.local_mac({k: decision[k] for k in DECISION_FIELDS})
-    common.append_jsonl(_review_store(), decision)
-    readback = readback_independent_review(record["mission_id"], record["attempt"])
-    if not independent_decision_ok(readback, current) or readback.get("decision_mac") != decision["decision_mac"]:
-        return {"accepted": False, "reason": "F2_READBACK_FAILED", "gate": "CLOSED"}
-    return {"accepted": True, "reason": None, "gate": "OPEN_FOR_THIS_ATTEMPT", "decision": decision, "f2": readback}
+    """Authenticated independent review. Caller current is ignored; the server snapshot is authoritative."""
+    from . import review_bridge
+    return review_bridge.submit_review(principal, record)
 
 
 def knowledge_success_allowed(item, receipt, expected=None):

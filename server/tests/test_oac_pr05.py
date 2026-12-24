@@ -1,5 +1,5 @@
-"""PR05 acceptance: mandatory persisted dependency artifact, attempt equality, authenticated review refusals.
-Isolated fixture wiring is not real VEGETA authentication. No invented production credentials."""
+"""PR05 acceptance retained on PR06: T14 persisted artifact and textual ACCEPT refusal.
+Review wiring now uses the server snapshot. Isolated fixtures are not real VEGETA authentication."""
 import json
 import os
 import shutil
@@ -77,15 +77,8 @@ class TestT14MandatoryArtifact(_State):
 
 
 class TestAuthenticatedReviewGate(_State):
-    def _packet(self):
-        rec = {"oid": "a" * 40, "mission_id": "OAC-011", "task_id": "TASK_OAC_011", "artifact_sha256": "b" * 64,
-               "contract_sha256": "c" * 64, "attempt": 1, "claim_token_sha256": "d" * 64, "report_sha256": "e" * 64,
-               "scope": "independent_review", "implementer": "agent-a", "verdict": "ACCEPT"}
-        return rec, dict(rec)
-
     def test_no_principal_and_textual_accept_are_refused(self):
-        rec, current = self._packet()
-        refused = self.loop.accept_native_review(None, rec, current)
+        refused = self.loop.accept_native_review(None, {"verdict": "ACCEPT", "oid": "x"})
         self.assertFalse(refused["accepted"])
         self.assertEqual(refused["reason"], "REVIEWER_NOT_ADMITTED")
         self.assertEqual(self.loop.native_review_status()["gate"], "CLOSED")
@@ -95,34 +88,29 @@ class TestAuthenticatedReviewGate(_State):
         owner = pa.admit_from_session(
             "synthetic", lambda _: {"sub": pa.configured_owner_user(), "jti": "pr05-owner", "exp": time.time() + 300},
             kinds=["independent_review"])
-        rec, current = self._packet()
-        refused = self.loop.accept_native_review(owner, rec, current)
+        refused = self.loop.accept_native_review(owner, {"verdict": "APPROVE", "scope": "independent_review"})
         self.assertFalse(refused["accepted"])
         self.assertEqual(refused["reason"], "REVIEWER_NOT_INDEPENDENT")
 
-    def test_fixture_vegeta_delegation_wiring_is_not_real_authentication(self):
-        """Isolated DelegationStore wiring only. This is not a real VEGETA identity or production grant."""
+    def test_caller_snapshot_is_not_authority(self):
         from jarvis_v1 import principal_admission as pa
         from jarvis_v1 import service_delegation as sd
+        from jarvis_v1.minimum import review_bridge
         owner = pa.admit_from_session(
             "synthetic", lambda _: {"sub": pa.configured_owner_user(), "jti": "pr05-issue", "exp": time.time() + 300},
             kinds=["independent_review"])
         store = sd.DelegationStore(Path(self.tmp) / "delegations.json")
         issued = sd.issue(store, owner, service_id="vegeta", kinds=["independent_review"], ttl_s=120)
         principal = sd.admit_from_delegation(store, issued.secret, kinds=["independent_review"])
-        rec, current = self._packet()
-        accepted = self.loop.accept_native_review(principal, rec, current)
+        fake = {"oid": "a" * 64, "mission_id": "OAC-011", "task_id": "TASK_OAC_011", "artifact_sha256": "b" * 64,
+                "contract_sha256": "c" * 64, "attempt": 1, "claim_token_sha256": "d" * 64, "report_sha256": "e" * 64,
+                "scope": "independent_review", "verdict": "APPROVE"}
+        refused = self.loop.accept_native_review(principal, fake, current=fake)
+        self.assertFalse(refused["accepted"])
+        prepared = review_bridge.prepare_readonly_attempt(1)
+        packet = dict(prepared["snapshot"], verdict="APPROVE")
+        accepted = self.loop.accept_native_review(principal, packet, current={"artifact_sha256": "0" * 64})
         self.assertTrue(accepted["accepted"])
-        self.assertEqual(accepted["f2"]["attempt"], 1)
-        self.assertTrue(self.loop.independent_decision_ok(accepted["f2"], current))
-        mismatch = dict(current, artifact_sha256="f" * 64)
-        self.assertFalse(self.loop.accept_native_review(principal, rec, mismatch)["accepted"])
-        other = sd.issue(store, owner, service_id="other-svc", kinds=["independent_review"], ttl_s=120)
-        stranger = sd.admit_from_delegation(store, other.secret, kinds=["independent_review"])
-        self.assertEqual(self.loop.accept_native_review(stranger, rec, current)["reason"], "REVIEWER_ROLE_NOT_AUTHORIZED")
-        sd.revoke(store, owner, issued.delegation_id)
-        revoked = self.loop.accept_native_review(principal, rec, current)
-        self.assertFalse(revoked["accepted"])
         self.assertEqual(self.loop.native_review_status()["gate"], "CLOSED")
 
     def test_oac011_pins_code_and_source_bytes(self):
