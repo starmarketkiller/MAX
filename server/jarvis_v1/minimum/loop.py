@@ -23,7 +23,7 @@ from orchestrator_v1.core.task_queue import TaskQueue
 
 from . import capabilities, candidates, delegation, policy, agents, common, confine, integrity, knowledge, messages, oracle, receipts
 
-LOOP_VERSION = "minimum-loop 6.3.0 (oac-pr04)"
+LOOP_VERSION = "minimum-loop 6.4.0 (oac-pr05)"
 CATALOG_DIR = common.PACKAGE_DIR / "missions"
 REPO_ROOT = pathlib.Path(os.environ.get("NEXUS_MIN_REPO") or str(common.CANDIDATE_ROOT))
 GENERATED_DIR = REPO_ROOT / "server" / "jarvis_v1" / "minimum" / "generated"
@@ -628,7 +628,14 @@ def run_microtask(cp, mission, mt):
                     continue
             if review and str(review.get("reviewer_kind") or "").upper() == "VEGETA":
                 native = native_review_status()
-                if native.get("status") != "QUALIFIED":
+                artifact = common.sha256_text(st.get("code") or "")
+                current = {"oid": mission.get("oid") or artifact, "mission_id": mid, "task_id": _CTX.get("task_id"),
+                           "attempt": st.get("attempt"), "artifact_sha256": artifact,
+                           "contract_sha256": mt.get("contract_sha256"),
+                           "claim_token_sha256": receipts.digest((_CTX.get("token") or "").encode()) if _CTX.get("token") else None,
+                           "report_sha256": (st.get("last_oracle") or {}).get("code_sha256") or artifact}
+                persisted = readback_independent_review(mid, st.get("attempt"))
+                if not independent_decision_ok(persisted, current):
                     final = {"outcome": "QUARANTINE", "reason": "NATIVE_REVIEW_PENDING", "native": native}
                     break
             if review and review["verdict"] == "APPROVE" and causal and not st["history"][-1]["spec_check"].get("incompatible"):
@@ -713,6 +720,11 @@ def _persisted_artifact_bytes(mission, child):
     return None
 
 
+def _persisted_child_receipt(mission, child):
+    path = common.state_dir() / "verified" / mission["mission_id"] / ("receipt_" + child["microtask_id"] + ".json")
+    return common.read_json(path, None) if path.is_file() else None
+
+
 def current_receipt_expected(mission, child, code, attempt, claim_token=None):
     """Expectations recomputed from current catalog, oracle, artifact and claim. Never copied from the receipt."""
     vec = _oracle_for(mission, child)
@@ -737,13 +749,22 @@ def _dependency_verified(cp, mission, dep_id, recorded):
         return False
     snap = _child_snapshot(cp, dep_id)
     persisted = _persisted_artifact_bytes(mission, child)
-    code = persisted if persisted is not None else (snap.get("code") or "")
+    if persisted is None:
+        return False
+    code = persisted
     if not code or common.sha256_text(code) != recorded.get("code_sha256") or receipt.get("code_sha256") != recorded.get("code_sha256"):
         return False
-    if persisted is not None and snap.get("code") and common.sha256_text(snap.get("code")) != common.sha256_text(persisted):
+    if snap.get("code") and common.sha256_text(snap.get("code")) != common.sha256_text(persisted):
         return False
     attempt = snap.get("attempt")
     if type(attempt) is not int or attempt < 1:
+        return False
+    if recorded.get("attempt") != attempt or receipt.get("attempt") != attempt:
+        return False
+    stored = _persisted_child_receipt(mission, child)
+    if not stored or stored.get("mac") != receipt.get("mac") or stored.get("attempt") != attempt:
+        return False
+    if stored.get("code_sha256") != recorded.get("code_sha256"):
         return False
     expected = current_receipt_expected(mission, child, code, attempt)
     recorded_claim = recorded.get("claim_token_sha256")
@@ -903,24 +924,95 @@ def native_review_status():
             "owner_intervention": "admit a distinct VEGETA reviewer through existing principal_admission; do not invent credentials"}
 
 
-def accept_native_review(principal, record):
-    """Minimum authenticated ingress. Reuses AdmittedPrincipal; a textual ACCEPT is never authority."""
-    from jarvis_v1.principal_admission import AdmittedPrincipal, AdmissionDenied
+REVIEW_SERVICE_IDS = frozenset({"vegeta"})
+REVIEW_SCOPE = "independent_review"
+REVIEW_BINDING = ("oid", "mission_id", "task_id", "artifact_sha256", "contract_sha256", "attempt",
+                  "claim_token_sha256", "report_sha256")
+DECISION_FIELDS = REVIEW_BINDING + ("scope", "verdict", "reviewer", "implementer", "accepted", "at")
+
+
+def _review_store():
+    return common.state_dir() / "independent_reviews.jsonl"
+
+
+def readback_independent_review(mission_id, attempt):
+    """F2 readback of the persisted independent decision for the same attempt."""
+    path = _review_store()
+    if not path.is_file():
+        return None
+    found = None
+    for line in path.read_text(encoding="utf-8").splitlines():
+        try:
+            rec = json.loads(line)
+        except ValueError:
+            continue
+        if rec.get("mission_id") == mission_id and rec.get("attempt") == attempt:
+            found = rec
+    return found
+
+
+def independent_decision_ok(rec, current):
+    """A persisted independent decision is usable only when its MAC and current binding still match."""
+    if not isinstance(rec, dict) or not rec.get("accepted") or not isinstance(current, dict):
+        return False
+    body = {k: rec.get(k) for k in DECISION_FIELDS}
+    try:
+        receipts.verify_local_mac(body, rec.get("decision_mac"))
+    except receipts.ReceiptRejected:
+        return False
+    if any(rec.get(k) in (None, "") for k in REVIEW_BINDING):
+        return False
+    for key in REVIEW_BINDING:
+        if current.get(key) is not None and rec.get(key) != current.get(key):
+            return False
+    return rec.get("scope") == REVIEW_SCOPE
+
+
+def accept_native_review(principal, record, current=None):
+    """Authenticated independent review. Reuses AdmittedPrincipal. A textual ACCEPT is never authority."""
+    from jarvis_v1.principal_admission import AdmittedPrincipal, AdmissionDenied, PROOF_SESSION, PROOF_TASK_CLAIM
     if not isinstance(principal, AdmittedPrincipal):
         return {"accepted": False, "reason": "REVIEWER_NOT_ADMITTED", "gate": "CLOSED"}
     try:
         principal.check(full=True)
     except AdmissionDenied as e:
         return {"accepted": False, "reason": e.reason, "gate": "CLOSED"}
-    if principal.policy_class == "owner" or str(principal.subject).lower() in ("jarvis", "producer", "agent-a", "agent-b"):
+    subject = str(principal.subject or "").lower()
+    service_id = str(principal.service_id or "").lower()
+    if principal.proof_kind == PROOF_TASK_CLAIM or principal.policy_class == "owner" or subject in (
+            "jarvis", "producer", "agent-a", "agent-b", "owner"):
         return {"accepted": False, "reason": "REVIEWER_NOT_INDEPENDENT", "gate": "CLOSED"}
-    required = ("oid", "artifact_sha256", "contract_sha256", "attempt", "claim_token_sha256", "report_sha256", "scope")
-    if not isinstance(record, dict) or any(not record.get(k) for k in required):
+    if principal.proof_kind == "SERVICE_DELEGATION":
+        if service_id not in REVIEW_SERVICE_IDS:
+            return {"accepted": False, "reason": "REVIEWER_ROLE_NOT_AUTHORIZED", "gate": "CLOSED"}
+    elif principal.proof_kind != PROOF_SESSION or principal.policy_class == "owner":
+        return {"accepted": False, "reason": "REVIEWER_ROLE_NOT_AUTHORIZED", "gate": "CLOSED"}
+    if REVIEW_SCOPE not in (principal.requested_kinds or ()):
+        return {"accepted": False, "reason": "REVIEW_SCOPE_NOT_GRANTED", "gate": "CLOSED"}
+    required = REVIEW_BINDING + ("scope", "implementer")
+    if not isinstance(record, dict) or any(record.get(k) in (None, "") for k in required):
         return {"accepted": False, "reason": "REVIEW_BINDING_INCOMPLETE", "gate": "CLOSED"}
-    if str(record.get("verdict") or "").upper().startswith("ACCEPT") and not record.get("mac"):
-        return {"accepted": False, "reason": "TEXTUAL_ACCEPT_REFUSED", "gate": "CLOSED"}
-    return {"accepted": False, "reason": "NATIVE_TRANSPORT_PREREQUISITE_MISSING", "gate": "CLOSED",
-            "reviewer": principal.describe(), "owner_intervention": native_review_status()["owner_intervention"]}
+    if record.get("scope") != REVIEW_SCOPE:
+        return {"accepted": False, "reason": "REVIEW_SCOPE_MISMATCH", "gate": "CLOSED"}
+    if str(record.get("implementer") or "").lower() in (subject, service_id, "service:" + service_id):
+        return {"accepted": False, "reason": "REVIEWER_IS_IMPLEMENTER", "gate": "CLOSED"}
+    if principal.task_id and principal.task_id != record.get("task_id"):
+        return {"accepted": False, "reason": "REVIEW_TASK_MISMATCH", "gate": "CLOSED"}
+    current = current or {}
+    if any(current.get(k) in (None, "") for k in REVIEW_BINDING):
+        return {"accepted": False, "reason": "CURRENT_PROVENANCE_REQUIRED", "gate": "CLOSED"}
+    for key in REVIEW_BINDING:
+        if current.get(key) != record.get(key):
+            return {"accepted": False, "reason": "REVIEW_PROVENANCE_MISMATCH:" + key, "gate": "CLOSED"}
+    decision = {k: record[k] for k in REVIEW_BINDING}
+    decision.update({"scope": record["scope"], "verdict": record.get("verdict"), "reviewer": principal.describe(),
+                     "implementer": record["implementer"], "accepted": True, "at": common.now_iso()})
+    decision["decision_mac"] = receipts.local_mac({k: decision[k] for k in DECISION_FIELDS})
+    common.append_jsonl(_review_store(), decision)
+    readback = readback_independent_review(record["mission_id"], record["attempt"])
+    if not independent_decision_ok(readback, current) or readback.get("decision_mac") != decision["decision_mac"]:
+        return {"accepted": False, "reason": "F2_READBACK_FAILED", "gate": "CLOSED"}
+    return {"accepted": True, "reason": None, "gate": "OPEN_FOR_THIS_ATTEMPT", "decision": decision, "f2": readback}
 
 
 def knowledge_success_allowed(item, receipt, expected=None):
@@ -1000,6 +1092,7 @@ def integrate(cp, mission, mt, final, token):
                 vdir = common.state_dir() / "verified" / mid
                 vdir.mkdir(parents=True, exist_ok=True)
                 (vdir / (mt["module"] + ".py")).write_text(code, encoding="utf-8")
+                common.atomic_write_json(vdir / ("receipt_" + mt["microtask_id"] + ".json"), receipt)
                 common.atomic_write_json(vdir / "receipt.json", receipt)
                 return {"training_verified": str(vdir), "commit": None}
             recheck = confine.run_tests(mt["module"], code, mt["acceptance_tests"])

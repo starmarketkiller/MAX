@@ -57,12 +57,13 @@ class _State(unittest.TestCase):
             vdir = Path(self.tmp) / "verified" / mission["mission_id"]
             vdir.mkdir(parents=True)
             (vdir / "f1.py").write_text(code, encoding="utf-8")
+            self.common.atomic_write_json(vdir / "receipt_IQ-C1.json", rec)
         return mission, cp, row, vec, code
 
 
 class TestT14ActiveChild(_State):
     def test_nominal_prior_child_active_then_bucketed(self):
-        mission, cp, row, vec, _ = self._nominal()
+        mission, cp, row, vec, _ = self._nominal(persist=True)
         with patch.object(self.loop, "_oracle_for", return_value=vec):
             self.assertTrue(self.loop._dependency_verified(cp, mission, "IQ-C1", row))
             self.loop._activate_child_state(cp, "IQ-C2")
@@ -160,3 +161,4 @@ class TestFenceAndChart(_State):
         self.assertEqual(rec["admission_status"], "PREPARED_NOT_ADMITTED")
         self.assertFalse(rec["execution_authorized"])
         self.assertEqual(rec["source"]["kind"], "IMMUTABLE_DONOR_EVIDENCE")
+        self.assertTrue(rec["source"]["source_file_sha256"])

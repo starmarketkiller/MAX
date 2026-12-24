@@ -1,7 +1,7 @@
 {
   "mission_id": "OAC-011",
-  "title": "Prima missione autentica in sola lettura",
-  "goal": "Recuperare dall'evidenza immutabile del donatore OAC-001-C1 l'identita' e il digest del codice add_one, senza generare codice e senza commit.",
+  "title": "Prima missione produttiva in sola lettura",
+  "goal": "Recuperare dall'evidenza immutabile del donatore OAC-001-C1 l'identita' del codice e i byte originali della sorgente, senza generare codice e senza commit.",
   "mode": "READ_ONLY_IMMUTABLE_SOURCE",
   "premium_allowed": false,
   "integration_authorized": false,
@@ -11,17 +11,18 @@
   "source": {
     "kind": "IMMUTABLE_DONOR_EVIDENCE",
     "path": "C:/Users/User/ClaudeWork/NEXUS-RESEARCH/OAC01_EVIDENCE/state/candidates/minimum-loop/OAC-001.OAC-001-C1.json",
-    "code_sha256": "54a52eb9d6b1000e960564a73728126a5cd3187f5311a1fe9b7a211d2a3a9967"
+    "code_sha256": "54a52eb9d6b1000e960564a73728126a5cd3187f5311a1fe9b7a211d2a3a9967",
+    "source_file_sha256": "bdc42342eb59ed720cab4483c26b5e34550848dd12725e38dbbdff9d8e49f4ef"
   },
+  "path": ["Jarvis", "source read", "artifact", "independent review", "receipt", "F2 readback"],
   "perimeter": ["authorized donor evidence file", "read-only digest verification"],
-  "forbidden": ["pre-writing the result into Knowledge", "generated code commit", "market data", "holdout", "MQL5", "premium"],
+  "forbidden": ["Git write", "Knowledge promotion", "generated code execution", "market data", "holdout", "MQL5", "premium"],
   "acceptance": [
-    "admission refuses until owner authorization and independent qualification",
-    "source identified by digest before any Knowledge write",
-    "result is a read of the immutable donor, not a new implementation",
-    "receipt bound to the recovered code digest",
-    "F2 readback of the same attempt",
-    "review remains PENDING without authenticated VEGETA transport"
+    "admission refuses until independent qualification and explicit owner authorization",
+    "code digest and original source-byte digest both match",
+    "independent review requires an admitted distinct VEGETA principal",
+    "receipt and F2 readback bind the same attempt",
+    "no textual ACCEPT confers authority"
   ],
-  "stop": ["STOP", "delegation revoked", "digest mismatch", "attempt to write generated code"]
+  "stop": ["STOP", "delegation revoked", "digest mismatch", "reviewer not admitted"]
 }

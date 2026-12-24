@@ -182,6 +182,7 @@ class TestPreparedMissions(_State):
         self.assertFalse(rec["execution_authorized"])
         self.assertFalse(rec["integration_authorized"])
         self.assertEqual(rec["mode"], "READ_ONLY_IMMUTABLE_SOURCE")
+        self.assertEqual(rec["source"]["source_file_sha256"], "bdc42342eb59ed720cab4483c26b5e34550848dd12725e38dbbdff9d8e49f4ef")
 
     def test_chart_segment_is_pinned_and_unadmitted(self):
         path = self.loop.CATALOG_DIR / "prepared" / "CT_SEGMENT_BARSTORE_STRUCT_01.json"
