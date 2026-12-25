@@ -70,13 +70,21 @@ class ReviewHandler(BaseHTTPRequestHandler):
     def do_POST(self):
         from jarvis_v1.minimum import review_bridge
         try:
-            principal = self._principal()
             body = self._body()
             if self.path == "/api/jarvis/minimum/independent-review":
+                principal = self._principal()
                 result = review_bridge.submit_review(principal, body if isinstance(body, dict) else {})
             elif self.path == "/api/jarvis/minimum/independent-review/consume":
                 if not isinstance(body, dict):
                     return self._json(422, {"code": "REVIEW_TARGET_INVALID", "gate": "CLOSED"})
+                try:
+                    principal = self._principal()
+                except review_bridge.ReviewRefused as exc:
+                    delegation = self.headers.get("X-Nexus-Delegation")
+                    if exc.reason != "TASK_NOT_ACTIVE" or not delegation:
+                        raise
+                    principal = review_bridge.admit_reviewer(
+                        delegation_secret=delegation, store=self.store, historical_completed=True)
                 result = review_bridge.consume_review(principal, body.get("mission_id"), body.get("attempt"))
             else:
                 return self._json(404, {"code": "NOT_FOUND"})
@@ -99,6 +107,20 @@ class ReviewHandler(BaseHTTPRequestHandler):
             attempt = int((qs.get("attempt") or ["0"])[0])
         except ValueError:
             return self._json(422, {"code": "REVIEW_TARGET_INVALID", "gate": "CLOSED"})
+        try:
+            delegation = self.headers.get("X-Nexus-Delegation")
+            auth = self.headers.get("Authorization") or ""
+            if delegation:
+                principal = review_bridge.admit_f2_reader(delegation_secret=delegation, store=self.store)
+            elif auth.lower().startswith("bearer "):
+                token = auth.split(" ", 1)[1].strip()
+                principal = review_bridge.admit_f2_reader(
+                    session_token=token, decode=lambda t: fixture_decode(self.secret, t))
+            else:
+                raise review_bridge.ReviewRefused("F2_READER_NOT_ADMITTED")
+            review_bridge.authorize_f2_reader(principal, mission_id, attempt)
+        except review_bridge.ReviewRefused as exc:
+            return self._json(403, {"code": exc.reason, "gate": "CLOSED", "execution_authorized": False})
         result = review_bridge.f2_readback(mission_id, attempt)
         result["execution_authorized"] = False
         result["gate"] = "CLOSED"

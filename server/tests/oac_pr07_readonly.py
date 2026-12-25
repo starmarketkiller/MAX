@@ -28,13 +28,14 @@ def main():
     from oac_pr07_fixture import owner_session, task_bound_vegeta
     from oac_pr07_isolated_server import serve
 
+    owner = owner_session(pa, "pr07-cycle-owner")
+    review_bridge.admit_owner_readonly(owner)
     queued = loop.submit_readonly_oac011()
     claimed = loop.run_mission()
     task = loop.queue().get(loop.task_id_for("OAC-011"))
     token = (task.get("dispatch_claim") or {}).get("token")
     attempt = int(task.get("dispatch_attempts") or 0)
     snapshot = review_bridge.server_snapshot("OAC-011", attempt, require_live_claim=True)
-    owner = owner_session(pa, "pr07-cycle-owner")
     store = sd.DelegationStore(state / "delegations.json")
     issued, principal = task_bound_vegeta(sd, store, owner, loop, loop.task_id_for("OAC-011"), token)
     httpd = serve(store)
@@ -55,9 +56,10 @@ def main():
             headers={"Content-Type": "application/json", "X-Nexus-Delegation": issued.secret}, method="POST")
         with urllib.request.urlopen(creq, timeout=10) as resp:
             consumed = json.loads(resp.read().decode("utf-8"))
-        with urllib.request.urlopen(
-                "http://127.0.0.1:%d/api/jarvis/minimum/independent-review/f2?mission_id=OAC-011&attempt=%d" % (port, attempt),
-                timeout=10) as resp:
+        f2req = urllib.request.Request(
+            "http://127.0.0.1:%d/api/jarvis/minimum/independent-review/f2?mission_id=OAC-011&attempt=%d" % (port, attempt),
+            headers={"X-Nexus-Delegation": issued.secret})
+        with urllib.request.urlopen(f2req, timeout=10) as resp:
             f2 = json.loads(resp.read().decode("utf-8"))
         completed = review_bridge.complete_readonly(principal, token)
     finally:
@@ -75,7 +77,7 @@ def main():
         "queue_state": loop.queue().get(loop.task_id_for("OAC-011")).get("state"),
         "admission_status": prepared["admission_status"], "execution_authorized": False,
         "git_write": False, "knowledge_promotion": False, "generated_code_execution": False,
-        "owner_admission_executed": False, "real_vegeta_authentication": False, "premium_calls": 0,
+        "owner_admission_executed": False, "fixture_owner_admission": True, "real_vegeta_authentication": False, "premium_calls": 0,
         "kind": "ISOLATED_FIXTURE_CYCLE_NOT_REAL_VEGETA",
         "wall_s": round(time.monotonic() - t0, 3),
     }

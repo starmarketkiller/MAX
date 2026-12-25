@@ -4,6 +4,8 @@ from pathlib import Path
 
 
 def queue_live_claim(loop, pa, *, lease_seconds=300):
+    from jarvis_v1.minimum import review_bridge
+    review_bridge.admit_owner_readonly(owner_session(pa, "fixture-owner-admission"))
     q = loop.queue()
     loop.submit_readonly_oac011()
     task = q.claim_next("fixture-dispatch", lease_seconds=lease_seconds)

@@ -2122,7 +2122,13 @@ async def jarvis_independent_review_consume(request: Request, authorization: Opt
     try:
         principal = _review_principal(request, authorization, nexus_session, x_nexus_delegation)
     except review_bridge.ReviewRefused as exc:
-        raise HTTPException(status_code=403, detail={"code": exc.reason, "gate": "CLOSED"})
+        if exc.reason == "TASK_NOT_ACTIVE" and x_nexus_delegation:
+            try:
+                principal = review_bridge.admit_reviewer(delegation_secret=x_nexus_delegation, historical_completed=True)
+            except review_bridge.ReviewRefused as replay_exc:
+                raise HTTPException(status_code=403, detail={"code": replay_exc.reason, "gate": "CLOSED"})
+        else:
+            raise HTTPException(status_code=403, detail={"code": exc.reason, "gate": "CLOSED"})
     if not isinstance(body, dict) or body.get("mission_id") != "OAC-011" or type(body.get("attempt")) is not int:
         raise HTTPException(status_code=422, detail={"code": "REVIEW_TARGET_INVALID", "gate": "CLOSED"})
     result = review_bridge.consume_review(principal, body.get("mission_id"), body.get("attempt"))
@@ -2132,11 +2138,31 @@ async def jarvis_independent_review_consume(request: Request, authorization: Opt
 
 
 @app.get("/api/jarvis/minimum/independent-review/f2")
-def jarvis_independent_review_f2(mission_id: str, attempt: int, user: str = Depends(require_user)):
-    """Diagnostic F2 readback for OAC-011. Historical integrity is not effect authorization."""
+def jarvis_independent_review_f2(mission_id: str, attempt: int, request: Request,
+                                 authorization: Optional[str] = Header(None),
+                                 nexus_session: Optional[str] = Cookie(None),
+                                 x_nexus_delegation: Optional[str] = Header(None)):
+    """Diagnostic F2 readback for an authenticated reader scoped to mission, tenant and attempt."""
     from jarvis_v1.minimum import review_bridge
     if mission_id != "OAC-011" or type(attempt) is not int or attempt < 1:
         raise HTTPException(status_code=422, detail={"code": "REVIEW_TARGET_INVALID", "gate": "CLOSED"})
+    try:
+        if x_nexus_delegation:
+            principal = review_bridge.admit_f2_reader(delegation_secret=x_nexus_delegation)
+        else:
+            token = None
+            if authorization and authorization.lower().startswith("bearer "):
+                if HARDENED:
+                    raise HTTPException(status_code=401, detail={"code": "AUTHENTICATION_REQUIRED"})
+                token = authorization.split(" ", 1)[1].strip()
+            elif nexus_session:
+                token = nexus_session
+            if not token:
+                raise review_bridge.ReviewRefused("F2_READER_NOT_ADMITTED")
+            principal = review_bridge.admit_f2_reader(session_token=token, decode=_decode_session)
+        review_bridge.authorize_f2_reader(principal, mission_id, attempt)
+    except review_bridge.ReviewRefused as exc:
+        raise HTTPException(status_code=403, detail={"code": exc.reason, "gate": "CLOSED", "execution_authorized": False})
     result = review_bridge.f2_readback(mission_id, attempt)
     result["execution_authorized"] = False
     result["gate"] = "CLOSED"
