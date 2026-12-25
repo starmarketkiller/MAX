@@ -447,11 +447,13 @@ class TaskQueue:
             return False
 
     def transition(self, task_id, new_state, *, _claim_token=None, _expected_claim_token=None,
-                   _expected_state=None, _require_takeover_eligible=False, **updates):
+                   _expected_state=None, _require_takeover_eligible=False, _expected_owner_id=None,
+                   _expected_generation=None, _expected_executor_fence=None, **updates):
         """`_claim_token`: when given, the claim is verified INSIDE the same write transaction as the state change, so a claim that is lost,
         replaced or expired between a caller's earlier check and this write cannot be overtaken (no check-then-act window).
         `_expected_claim_token`: compare-and-swap of the current claim token inside the same write, including an expired lease
-        that is being taken over. A reread before the write is not this check."""
+        that is being taken over. A reread before the write is not this check.
+        `_expected_owner_id`, `_expected_generation` and `_expected_executor_fence` are the same in-write compare for recovery."""
         with self._write_transaction():
             data = self._load()
             record = data[task_id]
@@ -461,6 +463,22 @@ class TaskQueue:
                 current_token = (record.get("dispatch_claim") or {}).get("token")
                 if current_token != _expected_claim_token:
                     raise AssertionError(f"CLAIM_TAKEOVER_LOST for {task_id}")
+            if _expected_owner_id is not None:
+                current_owner = (record.get("dispatch_claim") or {}).get("owner_id")
+                if current_owner != _expected_owner_id:
+                    raise AssertionError(f"CLAIM_TAKEOVER_LOST for {task_id}")
+            if _expected_generation is not None:
+                try:
+                    current_generation = int((record.get("dispatch_claim") or {}).get("generation") or 0)
+                except (TypeError, ValueError):
+                    raise AssertionError(f"CLAIM_TAKEOVER_LOST for {task_id}")
+                if current_generation != int(_expected_generation):
+                    raise AssertionError(f"CLAIM_TAKEOVER_LOST for {task_id}")
+            if _expected_executor_fence is not None:
+                claim = record.get("dispatch_claim") or {}
+                current_fence = claim.get("executor_fence") or claim.get("token")
+                if current_fence != _expected_executor_fence:
+                    raise AssertionError(f"CLAIM_FENCE_MISMATCH for {task_id}")
             if _expected_state is not None and record.get("state") != _expected_state:
                 raise AssertionError(f"CLAIM_STATE_MISMATCH for {task_id}")
             if _require_takeover_eligible:
@@ -744,7 +762,8 @@ class TaskQueue:
             record = candidates[0]
             token = uuid.uuid4().hex
             record["dispatch_claim"] = {
-                "owner_id": owner_id, "token": token, "claimed_at": now.isoformat(),
+                "owner_id": owner_id, "token": token, "executor_fence": token, "generation": 1,
+                "claimed_at": now.isoformat(),
                 "lease_expires_at": (now + timedelta(seconds=lease_seconds)).isoformat(),
             }
             record["dispatch_attempts"] = int(record.get("dispatch_attempts") or 0) + 1
