@@ -6,6 +6,7 @@ not reviewer authenticity. F2 historical readback is diagnostic and does not aut
 """
 import hashlib
 import json
+import os
 import subprocess
 import time
 from pathlib import Path
@@ -81,6 +82,107 @@ def prepared_oac011():
     return rec
 
 
+def _admission_path():
+    return common.state_dir() / "oac011_owner_admission.json"
+
+
+def _intent_path(attempt):
+    return common.state_dir() / "readonly_completions" / OAC011 / ("%s.intent.json" % attempt)
+
+
+def _contract_sha(prepared):
+    return hashlib.sha256(json.dumps(prepared, sort_keys=True, separators=(",", ":")).encode("utf-8")).hexdigest()
+
+
+def catalog_pins():
+    """Catalog and candidate pins only. Does not open the donor file."""
+    prepared = prepared_oac011()
+    source = prepared.get("source") or {}
+    donor = Path(source.get("path") or "")
+    try:
+        resolved = donor.resolve()
+    except OSError:
+        raise ReviewRefused("AUTHORIZED_SOURCE_MISSING")
+    if resolved != DONOR_ALLOWED.resolve():
+        raise ReviewRefused("SOURCE_OUT_OF_SCOPE")
+    if not source.get("source_file_sha256") or not source.get("code_sha256"):
+        raise ReviewRefused("SOURCE_PIN_MISSING")
+    return prepared, {
+        "contract_sha256": _contract_sha(prepared),
+        "source_file_sha256": source.get("source_file_sha256"),
+        "code_sha256": source.get("code_sha256"),
+        "donor_path": str(DONOR_ALLOWED),
+        "git_oid": candidate_git_oid(),
+    }
+
+
+def _admission_authentic(rec):
+    if not isinstance(rec, dict) or rec.get("kind") != "OWNER_READONLY_ADMISSION":
+        return False
+    body = {k: rec.get(k) for k in rec if k != "mac"}
+    try:
+        receipts.verify_local_mac(body, rec.get("mac"))
+    except receipts.ReceiptRejected:
+        return False
+    return True
+
+
+def admit_owner_readonly(principal):
+    """Explicit owner admission bound to mission, contract, donor pins and candidate OID. Does not change catalog status."""
+    from jarvis_v1.principal_admission import AdmittedPrincipal, AdmissionDenied, OWNER, PROOF_SESSION
+    if common.stop_requested():
+        raise ReviewRefused("STOP_PRESENT")
+    if not isinstance(principal, AdmittedPrincipal):
+        raise ReviewRefused("OWNER_NOT_ADMITTED")
+    try:
+        principal.check(full=True)
+    except AdmissionDenied as e:
+        raise ReviewRefused(e.reason)
+    if principal.proof_kind != PROOF_SESSION or principal.policy_class != OWNER:
+        raise ReviewRefused("OWNER_SESSION_REQUIRED")
+    prepared, pins = catalog_pins()
+    if prepared.get("admission_status") != "PREPARED_NOT_ADMITTED" or prepared.get("execution_authorized"):
+        raise ReviewRefused("OAC011_ADMISSION_STATE_INVALID")
+    rec = {
+        "kind": "OWNER_READONLY_ADMISSION", "mission_id": OAC011, "task_id": loop.task_id_for(OAC011),
+        "tenant_id": principal.tenant_id, "owner_subject": principal.subject, "owner_proof_id": principal.proof_id,
+        "admitted_at": common.now_iso(), "claim_token_sha256": None, "attempt": None, **pins,
+    }
+    rec["mac"] = receipts.local_mac({k: rec[k] for k in rec if k != "mac"})
+    common.atomic_write_json(_admission_path(), rec)
+    return rec
+
+
+def require_owner_admission(*, claim_token=None, attempt=None, bind_claim=False):
+    rec = common.read_json(_admission_path(), None)
+    if not _admission_authentic(rec):
+        raise ReviewRefused("OWNER_ADMISSION_REQUIRED")
+    prepared, pins = catalog_pins()
+    if prepared.get("admission_status") != "PREPARED_NOT_ADMITTED" or prepared.get("execution_authorized"):
+        raise ReviewRefused("OAC011_ADMISSION_STATE_INVALID")
+    if rec.get("mission_id") != OAC011 or rec.get("task_id") != loop.task_id_for(OAC011) or rec.get("tenant_id") != _tenant_id():
+        raise ReviewRefused("OWNER_ADMISSION_SCOPE_MISMATCH")
+    if rec.get("contract_sha256") != pins.get("contract_sha256"):
+        raise ReviewRefused("CURRENT_CONTRACT_MISMATCH")
+    for key in ("source_file_sha256", "code_sha256", "git_oid", "donor_path"):
+        if rec.get(key) != pins.get(key):
+            raise ReviewRefused("OWNER_ADMISSION_PIN_MISMATCH")
+    if claim_token is not None:
+        if type(attempt) is not int or isinstance(attempt, bool) or attempt < 1:
+            raise ReviewRefused("REVIEW_TARGET_INVALID")
+        _, _, digest = _require_live_claim(loop.task_id_for(OAC011), attempt, claimed_token=claim_token)
+        bound_claim, bound_attempt = rec.get("claim_token_sha256"), rec.get("attempt")
+        if bind_claim and bound_claim in (None, "") and bound_attempt in (None, ""):
+            rec = dict(rec)
+            rec["claim_token_sha256"] = digest
+            rec["attempt"] = attempt
+            rec["mac"] = receipts.local_mac({k: rec[k] for k in rec if k != "mac"})
+            common.atomic_write_json(_admission_path(), rec)
+        elif bound_claim != digest or bound_attempt != attempt:
+            raise ReviewRefused("OWNER_ADMISSION_CLAIM_MISMATCH")
+    return rec
+
+
 def candidate_git_oid():
     rc = subprocess.run(["git", "-C", str(loop.REPO_ROOT), "rev-parse", "HEAD"], capture_output=True, text=True)
     oid = (rc.stdout or "").strip()
@@ -150,12 +252,15 @@ def prepare_readonly_attempt(attempt=1, *, claim_token=None):
     _validate_target(OAC011, attempt)
     if common.stop_requested():
         raise ReviewRefused("STOP_PRESENT")
+    admission = require_owner_admission(claim_token=claim_token, attempt=attempt, bind_claim=claim_token is not None)
     prepared = prepared_oac011()
     if prepared.get("execution_authorized") or prepared.get("admission_status") != "PREPARED_NOT_ADMITTED":
         raise ReviewRefused("OAC011_ADMISSION_STATE_INVALID")
     source_sha, code_sha = _read_donor(prepared)
-    git_oid = candidate_git_oid()
-    contract_sha = hashlib.sha256(json.dumps(prepared, sort_keys=True, separators=(",", ":")).encode("utf-8")).hexdigest()
+    if source_sha != admission.get("source_file_sha256") or code_sha != admission.get("code_sha256"):
+        raise ReviewRefused("OWNER_ADMISSION_PIN_MISMATCH")
+    git_oid = admission.get("git_oid")
+    contract_sha = admission.get("contract_sha256")
     task_id = loop.task_id_for(OAC011)
     tenant_id = _tenant_id()
     if claim_token is not None:
@@ -209,6 +314,10 @@ def server_snapshot(mission_id, attempt, *, require_live_claim=False):
         if stored.get("binding_kind") != "LIVE_QUEUE":
             raise ReviewRefused("PREPARATION_NOT_LIVE_CLAIM")
         _require_live_claim(stored["task_id"], attempt, expected_digest=stored.get("claim_token_sha256"))
+        require_owner_admission(claim_token=None, attempt=attempt)
+        admission = common.read_json(_admission_path(), None)
+        if not _admission_authentic(admission) or admission.get("claim_token_sha256") != stored.get("claim_token_sha256"):
+            raise ReviewRefused("OWNER_ADMISSION_CLAIM_MISMATCH")
     prepared = prepared_oac011()
     contract_sha = hashlib.sha256(json.dumps(prepared, sort_keys=True, separators=(",", ":")).encode("utf-8")).hexdigest()
     if stored.get("contract_sha256") != contract_sha:
@@ -243,7 +352,8 @@ def server_snapshot(mission_id, attempt, *, require_live_claim=False):
     return stored
 
 
-def admit_reviewer(*, session_token=None, decode=None, delegation_secret=None, store=None, kinds=None):
+def admit_reviewer(*, session_token=None, decode=None, delegation_secret=None, store=None, kinds=None,
+                  historical_completed=False):
     from jarvis_v1.principal_admission import admit_from_session, AdmissionDenied
     from jarvis_v1 import service_delegation as sd
     kinds = tuple(kinds or (REVIEW_SCOPE,))
@@ -254,7 +364,8 @@ def admit_reviewer(*, session_token=None, decode=None, delegation_secret=None, s
             return admit_from_session(session_token, decode, kinds=kinds)
         if delegation_secret:
             store = store or sd.DelegationStore.from_environment()
-            principal = sd.admit_from_delegation(store, delegation_secret, queue=loop.queue(), kinds=kinds)
+            principal = sd.admit_from_delegation(store, delegation_secret, queue=loop.queue(), kinds=kinds,
+                                                 historical_completed=historical_completed)
             if not principal.task_id:
                 raise ReviewRefused("DELEGATION_NOT_TASK_BOUND")
             return principal
@@ -376,6 +487,67 @@ def decision_authentic(rec, snapshot):
     return rec.get("scope") == REVIEW_SCOPE and rec.get("implementer") == snapshot.get("implementer")
 
 
+def _delegation_store(store=None):
+    from jarvis_v1 import service_delegation as sd
+    if store is not None:
+        return store
+    env = os.environ.get(sd.STORE_ENV)
+    return sd.DelegationStore(env or (common.state_dir() / "delegations.json"))
+
+
+def admit_f2_reader(*, session_token=None, decode=None, delegation_secret=None, store=None):
+    """Admit an F2 reader: owner session or a scoped reviewer. Generic users are refused."""
+    from jarvis_v1.principal_admission import admit_from_session, AdmissionDenied, OWNER, PROOF_SESSION
+    if delegation_secret or (session_token and decode):
+        try:
+            if session_token:
+                principal = admit_from_session(session_token, decode, kinds=(REVIEW_SCOPE,))
+                if principal.proof_kind == PROOF_SESSION and principal.policy_class == OWNER:
+                    return principal
+            try:
+                return admit_reviewer(session_token=session_token, decode=decode, delegation_secret=delegation_secret,
+                                      store=store)
+            except ReviewRefused as exc:
+                if exc.reason != "TASK_NOT_ACTIVE" or not delegation_secret:
+                    raise
+                return admit_reviewer(delegation_secret=delegation_secret, store=store, historical_completed=True)
+        except AdmissionDenied as e:
+            raise ReviewRefused(e.reason)
+    raise ReviewRefused("F2_READER_NOT_ADMITTED")
+
+
+def authorize_f2_reader(principal, mission_id, attempt):
+    _validate_target(mission_id, attempt)
+    from jarvis_v1.principal_admission import AdmittedPrincipal, AdmissionDenied, OWNER, PROOF_SESSION
+    if not isinstance(principal, AdmittedPrincipal):
+        raise ReviewRefused("F2_READER_NOT_ADMITTED")
+    try:
+        principal.check(full=True)
+    except AdmissionDenied as e:
+        raise ReviewRefused(e.reason)
+    if principal.tenant_id != _tenant_id():
+        raise ReviewRefused("TENANT_MISMATCH")
+    if principal.proof_kind == PROOF_SESSION and principal.policy_class == OWNER:
+        return principal
+    snapshot = None
+    try:
+        snapshot = common.read_json(_attempt_path(mission_id, attempt), None)
+    except Exception:
+        snapshot = None
+    denied = _reviewer_allowed(principal, snapshot if isinstance(snapshot, dict) else {"task_id": loop.task_id_for(OAC011), "tenant_id": _tenant_id()})
+    if denied:
+        raise ReviewRefused(denied.get("reason") or "F2_READER_NOT_AUTHORIZED")
+    if principal.task_id and principal.task_id != loop.task_id_for(OAC011):
+        raise ReviewRefused("REVIEW_TASK_MISMATCH")
+    if principal.delegation_id:
+        rec = (_delegation_store().load() or {}).get(principal.delegation_id)
+        if not isinstance(rec, dict) or rec.get("attempt") != attempt or rec.get("task_id") != loop.task_id_for(OAC011):
+            raise ReviewRefused("F2_READER_NOT_AUTHORIZED")
+        if rec.get("tenant_id") != _tenant_id() or rec.get("revoked") is not False:
+            raise ReviewRefused("F2_READER_NOT_AUTHORIZED")
+    return principal
+
+
 def f2_readback(mission_id, attempt):
     """Historical diagnostic readback. Integrity is not effect authorization."""
     if common.stop_requested():
@@ -494,6 +666,21 @@ def consume_review(principal, mission_id, attempt):
         return _closed("STOP_PRESENT")
     try:
         _validate_target(mission_id, attempt)
+        task = loop.queue().get(loop.task_id_for(OAC011))
+        if task.get("state") == "COMPLETED":
+            snapshot = server_snapshot(mission_id, attempt, require_live_claim=False)
+            rec = readback_decision(mission_id, attempt, snapshot.get("task_id"), snapshot.get("claim_token_sha256"))
+            reviewer = (rec or {}).get("reviewer") or {}
+            if rec and rec.get("consumed") and reviewer.get("proof_id") == principal.proof_id:
+                _reviewer_still_valid(rec)
+                digest = snapshot.get("claim_token_sha256")
+                done = common.read_json(_complete_path(attempt), None)
+                return {"accepted": True, "reason": None, "gate": "CLOSED", "execution_authorized": False,
+                        "decision": rec, "f2": rec, "idempotent": True, "state": "REVIEW_CONSUMED_FOR_THIS_ATTEMPT",
+                        "completion": {"accepted": True, "idempotent": True, "outcome": "COMPLETED_READ_ONLY",
+                                       "attempt": attempt, "gate": "CLOSED", "execution_authorized": False,
+                                       "completion": done if _completion_authentic(done, attempt, digest) else None}}
+            return _closed("TASK_NOT_ACTIVE")
         snapshot = server_snapshot(mission_id, attempt, require_live_claim=True)
     except ReviewRefused as e:
         return _closed(e.reason)
@@ -518,18 +705,23 @@ def consume_review(principal, mission_id, attempt):
         if reviewer.get("proof_id") != principal.proof_id or reviewer.get("subject") != principal.subject:
             return _closed("REVIEW_CONSUMER_MISMATCH")
         if rec.get("consumed"):
-            return {"accepted": True, "reason": None, "gate": "CLOSED", "execution_authorized": False,
-                    "decision": rec, "f2": rec, "idempotent": True, "state": "REVIEW_CONSUMED_FOR_THIS_ATTEMPT"}
-        event = {"decision_id": rec["decision_id"], "mission_id": mission_id, "attempt": attempt,
-                 "task_id": snapshot["task_id"], "claim_token_sha256": snapshot["claim_token_sha256"],
-                 "consumer": principal.describe(), "at": common.now_iso()}
-        event["consume_mac"] = receipts.local_mac(event)
-        common.append_jsonl(_consume_path(), event)
-        readback = readback_decision(mission_id, attempt, snapshot.get("task_id"), snapshot.get("claim_token_sha256"))
-        if not readback or not readback.get("consumed"):
-            return _closed("F2_READBACK_FAILED")
-        return {"accepted": True, "reason": None, "gate": "CLOSED", "execution_authorized": False,
-                "decision": readback, "f2": readback, "idempotent": False, "state": "REVIEW_CONSUMED_FOR_THIS_ATTEMPT"}
+            consumed_now = {"accepted": True, "reason": None, "gate": "CLOSED", "execution_authorized": False,
+                            "decision": rec, "f2": rec, "idempotent": True, "state": "REVIEW_CONSUMED_FOR_THIS_ATTEMPT"}
+        else:
+            event = {"decision_id": rec["decision_id"], "mission_id": mission_id, "attempt": attempt,
+                     "task_id": snapshot["task_id"], "claim_token_sha256": snapshot["claim_token_sha256"],
+                     "consumer": principal.describe(), "at": common.now_iso()}
+            event["consume_mac"] = receipts.local_mac(event)
+            common.append_jsonl(_consume_path(), event)
+            readback = readback_decision(mission_id, attempt, snapshot.get("task_id"), snapshot.get("claim_token_sha256"))
+            if not readback or not readback.get("consumed"):
+                return _closed("F2_READBACK_FAILED")
+            consumed_now = {"accepted": True, "reason": None, "gate": "CLOSED", "execution_authorized": False,
+                            "decision": readback, "f2": readback, "idempotent": False,
+                            "state": "REVIEW_CONSUMED_FOR_THIS_ATTEMPT"}
+    token = ((loop.queue().get(loop.task_id_for(OAC011)).get("dispatch_claim") or {}).get("token"))
+    consumed_now["completion"] = continue_readonly(principal, token) if token else _closed("LIVE_CLAIM_REQUIRED")
+    return consumed_now
 
 
 def _completion_authentic(rec, attempt, digest):
@@ -545,19 +737,79 @@ def _completion_authentic(rec, attempt, digest):
     return rec.get("git_write") is False and rec.get("knowledge_promotion") is False
 
 
+def _reviewer_still_valid(decision):
+    reviewer = (decision or {}).get("reviewer") or {}
+    if reviewer.get("proof_kind") == "SERVICE_DELEGATION":
+        from jarvis_v1 import service_delegation as sd
+        store_path = common.state_dir() / "delegations.json"
+        env = __import__("os").environ.get(sd.STORE_ENV)
+        store = sd.DelegationStore(env or store_path)
+        rec = (store.load() or {}).get(reviewer.get("delegation_id"))
+        if not isinstance(rec, dict) or rec.get("revoked") is not False:
+            raise ReviewRefused("DELEGATION_REVOKED")
+        if time.time() >= float(rec.get("expires_at") or 0):
+            raise ReviewRefused("DELEGATION_EXPIRED")
+        if rec.get("task_id") != loop.task_id_for(OAC011) or rec.get("tenant_id") != _tenant_id():
+            raise ReviewRefused("OWNER_ADMISSION_SCOPE_MISMATCH")
+        return True
+    if reviewer.get("proof_kind") == "SESSION":
+        snapshot = {"task_id": loop.task_id_for(OAC011), "tenant_id": _tenant_id()}
+        subject = str(reviewer.get("subject") or "")
+        subject_id = subject.split(":", 1)[-1] if subject.startswith("jarvis:") else subject
+        for entry in _allowlist():
+            if isinstance(entry, dict) and entry.get("subject_id") == subject_id:
+                if entry.get("task_id") == snapshot["task_id"] and entry.get("tenant_id") == snapshot["tenant_id"]:
+                    return True
+        raise ReviewRefused("REVIEWER_ROLE_NOT_AUTHORIZED")
+    raise ReviewRefused("REVIEWER_NOT_ADMITTED")
+
+
+def _consumed_authority(attempt, principal=None):
+    if common.stop_requested():
+        raise ReviewRefused("STOP_PRESENT")
+    require_owner_admission()
+    snapshot = server_snapshot(OAC011, attempt, require_live_claim=True)
+    rec = readback_decision(OAC011, attempt, snapshot.get("task_id"), snapshot.get("claim_token_sha256"))
+    if not decision_authentic(rec, snapshot) or not rec.get("consumed"):
+        raise ReviewRefused("REVIEW_NOT_CONSUMED")
+    if principal is not None:
+        auth = current_authorization(principal, OAC011, attempt)
+        if not auth.get("execution_authorized"):
+            raise ReviewRefused(auth.get("reason") or "REVIEW_NOT_CONSUMED")
+    else:
+        _reviewer_still_valid(rec)
+    return snapshot, rec
+
+
+def _intent_authentic(rec, attempt, digest):
+    if not isinstance(rec, dict) or rec.get("state") != "COMPLETION_INTENT":
+        return False
+    if rec.get("attempt") != attempt or rec.get("claim_token_sha256") != digest or rec.get("mission_id") != OAC011:
+        return False
+    body = {k: rec.get(k) for k in rec if k != "mac"}
+    try:
+        receipts.verify_local_mac(body, rec.get("mac"))
+    except receipts.ReceiptRejected:
+        return False
+    return True
+
+
 def complete_readonly(principal, claim_token):
-    """Terminal read-only completion for the current attempt. No Git write and no Knowledge promotion."""
+    """Terminal read-only completion. Revalidates STOP, admission, claim, consume and reviewer before any queue effect."""
     if common.stop_requested():
         return _closed("STOP_PRESENT")
     try:
         task = loop.queue().get(loop.task_id_for(OAC011))
         attempt = int(task.get("dispatch_attempts") or 0)
-        existing = common.read_json(_complete_path(attempt), None)
         digest = receipts.digest(claim_token.encode("utf-8")) if isinstance(claim_token, str) and claim_token else None
-        if task.get("state") == "COMPLETED" and _completion_authentic(existing, attempt, digest):
-            return {"accepted": True, "idempotent": True, "outcome": "COMPLETED_READ_ONLY", "attempt": attempt,
-                    "execution_authorized": False, "gate": "CLOSED", "completion": existing}
-        record, token, digest = _require_live_claim(loop.task_id_for(OAC011), attempt, claimed_token=claim_token)
+        existing = common.read_json(_complete_path(attempt), None)
+        if task.get("state") == "COMPLETED":
+            if _completion_authentic(existing, attempt, digest):
+                return {"accepted": True, "idempotent": True, "outcome": "COMPLETED_READ_ONLY", "attempt": attempt,
+                        "execution_authorized": False, "gate": "CLOSED", "completion": existing}
+            return _closed("COMPLETION_INCOMPLETE")
+        _, token, digest = _require_live_claim(loop.task_id_for(OAC011), attempt, claimed_token=claim_token)
+        snapshot, decision = _consumed_authority(attempt, principal)
     except ReviewRefused as e:
         return _closed(e.reason)
     except Exception:
@@ -567,70 +819,116 @@ def complete_readonly(principal, claim_token):
             return _closed("STOP_PRESENT")
         try:
             _require_live_claim(loop.task_id_for(OAC011), attempt, claimed_token=token)
+            snapshot, decision = _consumed_authority(attempt, principal)
         except ReviewRefused as e:
             return _closed(e.reason)
         existing = common.read_json(_complete_path(attempt), None)
         if _completion_authentic(existing, attempt, digest):
-            try:
-                if loop.queue().get(loop.task_id_for(OAC011)).get("state") != "COMPLETED":
+            if loop.queue().get(loop.task_id_for(OAC011)).get("state") != "COMPLETED":
+                try:
                     loop.queue().transition(loop.task_id_for(OAC011), "COMPLETED", _claim_token=token,
                                             minimum_result={"outcome": "COMPLETED_READ_ONLY", "attempt": attempt})
-            except Exception:
-                return _closed("QUEUE_COMPLETION_REFUSED")
+                except Exception:
+                    return _closed("QUEUE_COMPLETION_REFUSED")
             return {"accepted": True, "idempotent": True, "outcome": "COMPLETED_READ_ONLY", "attempt": attempt,
                     "execution_authorized": False, "gate": "CLOSED", "completion": existing}
-        auth = current_authorization(principal, OAC011, attempt)
-        if not auth.get("execution_authorized"):
-            return auth
+        intent = {"mission_id": OAC011, "attempt": attempt, "task_id": loop.task_id_for(OAC011),
+                  "claim_token_sha256": digest, "decision_id": decision["decision_id"],
+                  "state": "COMPLETION_INTENT", "git_write": False, "knowledge_promotion": False,
+                  "at": common.now_iso()}
+        intent["mac"] = receipts.local_mac({k: intent[k] for k in intent if k != "mac"})
+        common.atomic_write_json(_intent_path(attempt), intent)
+        if os.environ.get("NEXUS_MIN_CRASH_AFTER") == "readonly_intent":
+            return _closed("COMPLETION_INTERRUPTED")
         if common.stop_requested():
             return _closed("STOP_PRESENT")
-        completion = {"mission_id": OAC011, "attempt": attempt, "task_id": loop.task_id_for(OAC011),
-                      "claim_token_sha256": digest, "decision_id": auth["decision"]["decision_id"],
-                      "state": "COMPLETED_READ_ONLY", "git_write": False, "knowledge_promotion": False,
-                      "at": common.now_iso()}
-        completion["mac"] = receipts.local_mac(completion)
-        common.atomic_write_json(_complete_path(attempt), completion)
         try:
+            _consumed_authority(attempt, principal)
             loop.queue().transition(loop.task_id_for(OAC011), "COMPLETED", _claim_token=token,
                                     minimum_result={"outcome": "COMPLETED_READ_ONLY", "attempt": attempt})
+        except ReviewRefused as e:
+            return _closed(e.reason)
         except Exception:
             return _closed("QUEUE_COMPLETION_REFUSED")
+        if os.environ.get("NEXUS_MIN_CRASH_AFTER") == "readonly_transition":
+            return _closed("COMPLETION_INTERRUPTED")
+        completion = dict(intent, state="COMPLETED_READ_ONLY")
+        completion["mac"] = receipts.local_mac({k: completion[k] for k in completion if k != "mac"})
+        common.atomic_write_json(_complete_path(attempt), completion)
         return {"accepted": True, "idempotent": False, "outcome": "COMPLETED_READ_ONLY", "attempt": attempt,
                 "completion": completion, "execution_authorized": False, "gate": "CLOSED"}
 
 
-def reconcile_readonly_completion(claim_token):
-    """Recovery: a durable completion is applied once; an incomplete terminal record stays CLOSED."""
+def reconcile_readonly_completion(claim_token, principal=None):
+    """Fail-closed recovery. Partial intent never becomes COMPLETED while STOP or authority is invalid."""
+    if common.stop_requested():
+        return _closed("STOP_PRESENT")
     try:
         task = loop.queue().get(loop.task_id_for(OAC011))
         attempt = int(task.get("dispatch_attempts") or 0)
-        rec = common.read_json(_complete_path(attempt), None)
         digest = receipts.digest(claim_token.encode("utf-8")) if isinstance(claim_token, str) and claim_token else None
+        rec = common.read_json(_complete_path(attempt), None)
+        intent = common.read_json(_intent_path(attempt), None)
         if task.get("state") == "COMPLETED":
             if _completion_authentic(rec, attempt, digest):
                 return {"accepted": True, "idempotent": True, "outcome": "COMPLETED_READ_ONLY", "attempt": attempt,
                         "completion": rec, "gate": "CLOSED", "execution_authorized": False}
+            if _intent_authentic(intent, attempt, digest):
+                completion = dict(intent, state="COMPLETED_READ_ONLY")
+                completion["mac"] = receipts.local_mac({k: completion[k] for k in completion if k != "mac"})
+                common.atomic_write_json(_complete_path(attempt), completion)
+                return {"accepted": True, "idempotent": True, "outcome": "COMPLETED_READ_ONLY", "attempt": attempt,
+                        "completion": completion, "gate": "CLOSED", "execution_authorized": False}
             return _closed("COMPLETION_INCOMPLETE")
         _, token, digest = _require_live_claim(loop.task_id_for(OAC011), attempt, claimed_token=claim_token)
     except ReviewRefused as e:
         return _closed(e.reason)
     except Exception:
         return _closed("CLAIM_UNVERIFIABLE")
-    rec = common.read_json(_complete_path(attempt), None)
-    if not rec:
-        if task.get("state") == "COMPLETED":
-            return _closed("COMPLETION_INCOMPLETE")
-        return _closed("COMPLETION_ABSENT")
-    if not _completion_authentic(rec, attempt, digest):
-        return _closed("COMPLETION_NOT_AUTHENTIC")
-    if task.get("state") != "COMPLETED":
+    with IdentityLock(_lock_path(), timeout=10.0, label="independent-review"):
+        if common.stop_requested():
+            return _closed("STOP_PRESENT")
+        try:
+            _require_live_claim(loop.task_id_for(OAC011), attempt, claimed_token=token)
+            _, decision = _consumed_authority(attempt, principal)
+        except ReviewRefused as e:
+            return _closed(e.reason)
+        rec = common.read_json(_complete_path(attempt), None)
+        intent = common.read_json(_intent_path(attempt), None)
+        if _completion_authentic(rec, attempt, digest):
+            try:
+                loop.queue().transition(loop.task_id_for(OAC011), "COMPLETED", _claim_token=token,
+                                        minimum_result={"outcome": "COMPLETED_READ_ONLY", "attempt": attempt})
+            except Exception:
+                return _closed("QUEUE_COMPLETION_REFUSED")
+            return {"accepted": True, "idempotent": True, "outcome": "COMPLETED_READ_ONLY", "attempt": attempt,
+                    "completion": rec, "gate": "CLOSED", "execution_authorized": False}
+        if not _intent_authentic(intent, attempt, digest) or intent.get("decision_id") != decision.get("decision_id"):
+            return _closed("COMPLETION_ABSENT" if not intent else "COMPLETION_NOT_AUTHENTIC")
         try:
             loop.queue().transition(loop.task_id_for(OAC011), "COMPLETED", _claim_token=token,
                                     minimum_result={"outcome": "COMPLETED_READ_ONLY", "attempt": attempt})
         except Exception:
             return _closed("QUEUE_COMPLETION_REFUSED")
-    return {"accepted": True, "idempotent": True, "outcome": "COMPLETED_READ_ONLY", "attempt": attempt,
-            "completion": rec, "gate": "CLOSED", "execution_authorized": False}
+        completion = dict(intent, state="COMPLETED_READ_ONLY")
+        completion["mac"] = receipts.local_mac({k: completion[k] for k in completion if k != "mac"})
+        common.atomic_write_json(_complete_path(attempt), completion)
+        return {"accepted": True, "idempotent": True, "outcome": "COMPLETED_READ_ONLY", "attempt": attempt,
+                "completion": completion, "gate": "CLOSED", "execution_authorized": False}
+
+
+def continue_readonly(principal, claim_token):
+    """Coordinator continuation after consume. Completes or reconciles the same attempt."""
+    try:
+        task = loop.queue().get(loop.task_id_for(OAC011))
+        attempt = int(task.get("dispatch_attempts") or 0)
+    except Exception:
+        return _closed("CLAIM_UNVERIFIABLE")
+    intent = common.read_json(_intent_path(attempt), None)
+    existing = common.read_json(_complete_path(attempt), None)
+    if intent or existing or task.get("state") == "COMPLETED":
+        return reconcile_readonly_completion(claim_token, principal=principal)
+    return complete_readonly(principal, claim_token)
 
 
 def run_readonly_coordinator(claim_token):
@@ -638,8 +936,16 @@ def run_readonly_coordinator(claim_token):
     if common.stop_requested():
         return {"task_id": loop.task_id_for(OAC011), "outcome": "STOPPED", "reason": "STOP_PRESENT"}
     try:
+        require_owner_admission()
         task = loop.queue().get(loop.task_id_for(OAC011))
         attempt = int(task.get("dispatch_attempts") or 0)
+        if task.get("state") == "COMPLETED":
+            digest = receipts.digest(claim_token.encode("utf-8")) if isinstance(claim_token, str) and claim_token else None
+            rec = common.read_json(_complete_path(attempt), None)
+            if _completion_authentic(rec, attempt, digest):
+                return {"task_id": loop.task_id_for(OAC011), "outcome": "COMPLETED_READ_ONLY", "attempt": attempt,
+                        "completion": rec, "execution_authorized": False}
+            return {"task_id": loop.task_id_for(OAC011), "outcome": "BLOCKED", "reason": "COMPLETION_INCOMPLETE"}
         _require_live_claim(loop.task_id_for(OAC011), attempt, claimed_token=claim_token)
         prepared = prepare_readonly_attempt(attempt, claim_token=claim_token)
     except ReviewRefused as e:
@@ -648,5 +954,9 @@ def run_readonly_coordinator(claim_token):
     if not f2.get("review_consumed"):
         return {"task_id": loop.task_id_for(OAC011), "outcome": "AWAITING_AUTHENTICATED_REVIEW",
                 "attempt": attempt, "snapshot": prepared["snapshot"], "f2": f2, "execution_authorized": False}
-    return {"task_id": loop.task_id_for(OAC011), "outcome": "REVIEW_CONSUMED_AWAITING_COMPLETION",
+    done = continue_readonly(None, claim_token)
+    if done.get("outcome") == "COMPLETED_READ_ONLY":
+        return {"task_id": loop.task_id_for(OAC011), "outcome": "COMPLETED_READ_ONLY", "attempt": attempt,
+                "completion": done.get("completion"), "f2": f2, "execution_authorized": False}
+    return {"task_id": loop.task_id_for(OAC011), "outcome": "BLOCKED", "reason": done.get("reason"),
             "attempt": attempt, "f2": f2, "execution_authorized": False}

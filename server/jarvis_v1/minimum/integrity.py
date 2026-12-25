@@ -69,6 +69,12 @@ def admit(record, *, token, mission, stop_requested):
         prepared = review_bridge.prepared_oac011()
         if prepared.get("admission_status") != "PREPARED_NOT_ADMITTED" or prepared.get("execution_authorized"):
             raise AdmissionRefused("OAC011_ADMISSION_STATE_INVALID")
+        try:
+            admission = review_bridge.require_owner_admission()
+        except review_bridge.ReviewRefused as e:
+            raise AdmissionRefused(e.reason)
+        if params.get("admission_mac") != admission.get("mac"):
+            raise AdmissionRefused("OWNER_ADMISSION_REQUIRED")
         if stop_requested:
             raise AdmissionRefused("STOP_PRESENT")
         return True

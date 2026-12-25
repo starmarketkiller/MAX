@@ -106,17 +106,15 @@ class _PR07(unittest.TestCase):
         self.assertFalse(f2["review_consumed"])
         self.assertFalse(f2["execution_authorized"])
         self.assertFalse(self.bridge.current_authorization(principal, "OAC-011", 1)["execution_authorized"])
-        consumed = self.bridge.consume_review(principal, "OAC-011", 1)
-        self.assertEqual(consumed["state"], "REVIEW_CONSUMED_FOR_THIS_ATTEMPT")
-        self.assertFalse(self.bridge.f2_readback("OAC-011", 1)["execution_authorized"])
-        auth = self.bridge.current_authorization(principal, "OAC-011", 1)
-        self.assertTrue(auth["execution_authorized"])
         (Path(self.tmp) / "STOP").write_text("stop", encoding="utf-8")
-        blocked = self.bridge.complete_readonly(principal, self.token)
+        blocked = self.bridge.consume_review(principal, "OAC-011", 1)
         self.assertEqual(blocked["reason"], "STOP_PRESENT")
         self.assertNotEqual(self.loop.queue().get(self.task_id)["state"], "COMPLETED")
         (Path(self.tmp) / "STOP").unlink()
-        done = self.bridge.complete_readonly(principal, self.token)
+        consumed = self.bridge.consume_review(principal, "OAC-011", 1)
+        self.assertEqual(consumed["state"], "REVIEW_CONSUMED_FOR_THIS_ATTEMPT")
+        self.assertFalse(self.bridge.f2_readback("OAC-011", 1)["execution_authorized"])
+        done = consumed.get("completion") or self.bridge.complete_readonly(principal, self.token)
         self.assertEqual(done["outcome"], "COMPLETED_READ_ONLY")
         again = self.bridge.complete_readonly(principal, self.token)
         self.assertTrue(again["idempotent"])
@@ -211,9 +209,10 @@ class _PR07(unittest.TestCase):
             with urllib.request.urlopen(creq, timeout=10) as resp:
                 consumed = json.loads(resp.read().decode("utf-8"))
             self.assertTrue(consumed["accepted"])
-            with urllib.request.urlopen(
-                    "http://127.0.0.1:%d/api/jarvis/minimum/independent-review/f2?mission_id=OAC-011&attempt=1" % port,
-                    timeout=10) as resp:
+            f2req = urllib.request.Request(
+                "http://127.0.0.1:%d/api/jarvis/minimum/independent-review/f2?mission_id=OAC-011&attempt=1" % port,
+                headers={"X-Nexus-Delegation": issued.secret})
+            with urllib.request.urlopen(f2req, timeout=10) as resp:
                 f2 = json.loads(resp.read().decode("utf-8"))
             self.assertTrue(f2["accepted"])
             self.assertTrue(f2["review_consumed"])

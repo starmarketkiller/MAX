@@ -196,8 +196,12 @@ def _find(delegations: dict, secret: str):
     return found
 
 
-def _verify(store: DelegationStore, queue, secret: str, owner_scope, now: float) -> tuple:
-    """Rilegge TUTTO dalla fonte e ritorna (record, scadenza effettiva). Qualunque dubbio = AdmissionDenied."""
+def _verify(store: DelegationStore, queue, secret: str, owner_scope, now: float, *, historical_completed=False) -> tuple:
+    """Rilegge TUTTO dalla fonte e ritorna (record, scadenza effettiva). Qualunque dubbio = AdmissionDenied.
+
+    `historical_completed` is F2/replay only: a COMPLETED task may be re-read by the same task-bound grant.
+    Review submit and consume effects still require an ACTIVE claim.
+    """
     rec = _find(store.load(), secret)
     if rec is None:
         raise AdmissionDenied("DELEGATION_INVALID")
@@ -225,13 +229,19 @@ def _verify(store: DelegationStore, queue, secret: str, owner_scope, now: float)
         raise AdmissionDenied("TASK_NOT_FOUND")
     except Exception:
         raise AdmissionDenied("TASK_UNVERIFIABLE")
-    if not isinstance(task, dict) or task.get("state") not in pa.ACTIVE_STATES:
+    completed_historical = (historical_completed and isinstance(task, dict) and task.get("state") == "COMPLETED")
+    if not isinstance(task, dict) or (task.get("state") not in pa.ACTIVE_STATES and not completed_historical):
         raise AdmissionDenied("TASK_NOT_ACTIVE")
     claim = task.get("dispatch_claim")
     if not isinstance(claim, dict) or not isinstance(claim.get("token"), str) or not hmac.compare_digest(pa._fingerprint(claim["token"]), str(rec.get("claim_fp"))):
         raise AdmissionDenied("CLAIM_NO_LONGER_HELD")
     if int(task.get("dispatch_attempts") or 0) != rec.get("attempt"):
         raise AdmissionDenied("ATTEMPT_CHANGED")
+    decision = authorize_task_access(queue, task, owner_scope)
+    if not decision.allowed:
+        raise AdmissionDenied(decision.code)
+    if completed_historical:
+        return rec, float(exp)
     try:
         from datetime import datetime, timezone
         lease = datetime.fromisoformat(str(claim.get("lease_expires_at")))
@@ -242,14 +252,14 @@ def _verify(store: DelegationStore, queue, secret: str, owner_scope, now: float)
         raise AdmissionDenied("CLAIM_EXPIRY_UNREADABLE")
     if now >= lease_ts:
         raise AdmissionDenied("CLAIM_EXPIRED")
-    decision = authorize_task_access(queue, task, owner_scope)
-    if not decision.allowed:
-        raise AdmissionDenied(decision.code)
     return rec, min(float(exp), lease_ts)
 
 
+
+
+
 def admit_from_delegation(store: DelegationStore, secret: str, *, queue=None, kinds: Iterable[str] = (), alternative_paths: Iterable = (),
-                          now: float | None = None) -> AdmittedPrincipal:
+                          now: float | None = None, historical_completed: bool = False) -> AdmittedPrincipal:
     """Prova di SERVIZIO. Il chiamante presenta SOLO il segreto opaco: il servizio, il tenant, chi ha delegato, la missione, il tentativo e le fonti
     ammesse vengono dal record del server. Le fonti richieste devono essere un SOTTOINSIEME di quelle delegate."""
     t = time.time() if now is None else now
@@ -257,12 +267,12 @@ def admit_from_delegation(store: DelegationStore, secret: str, *, queue=None, ki
     if not isinstance(secret, str) or not secret:
         raise AdmissionDenied("DELEGATION_SECRET_REQUIRED")
     owner_scope = pa._owner_scope()
-    rec, until = _verify(store, queue, secret, owner_scope, t)
+    rec, until = _verify(store, queue, secret, owner_scope, t, historical_completed=historical_completed)
     if not ks <= frozenset(rec.get("kinds") or ()) or not alts <= frozenset(rec.get("alternative_paths") or ()):
         raise AdmissionDenied("SOURCE_NOT_DELEGATED")
 
     def verify(at: float) -> None:
-        _verify(store, queue, secret, owner_scope, at)
+        _verify(store, queue, secret, owner_scope, at, historical_completed=historical_completed)
 
     return AdmittedPrincipal(_seal=pa._MINT, subject_id=rec["service_id"], subject="service:" + rec["service_id"], policy_class=SERVICE,
                              tenant_id=rec["tenant_id"], proof_kind=PROOF_SERVICE_DELEGATION, proof_id=pa._fingerprint(secret),

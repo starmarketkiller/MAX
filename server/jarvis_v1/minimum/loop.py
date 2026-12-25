@@ -23,7 +23,7 @@ from orchestrator_v1.core.task_queue import TaskQueue
 
 from . import capabilities, candidates, delegation, policy, agents, common, confine, integrity, knowledge, messages, oracle, receipts
 
-LOOP_VERSION = "minimum-loop 6.6.0 (oac-pr07)"
+LOOP_VERSION = "minimum-loop 6.7.0 (oac-pr08)"
 CATALOG_DIR = common.PACKAGE_DIR / "missions"
 REPO_ROOT = pathlib.Path(os.environ.get("NEXUS_MIN_REPO") or str(common.CANDIDATE_ROOT))
 GENERATED_DIR = REPO_ROOT / "server" / "jarvis_v1" / "minimum" / "generated"
@@ -124,23 +124,27 @@ def seed(approved_by="owner-directive:MINIMUM-AUTONOMY-01"):
 
 
 def submit_readonly_oac011(created_by=None):
-    """Queue the prepared OAC-011 read-only mission. This is not catalog admission and does not authorize execution."""
+    """Queue OAC-011 only after an authentic owner admission grant. This is not catalog promotion."""
     from jarvis_v1.principal_admission import _owner_scope
     from . import review_bridge
     prepared = review_bridge.prepared_oac011()
     if prepared.get("admission_status") != "PREPARED_NOT_ADMITTED" or prepared.get("execution_authorized"):
         raise ValueError("OAC011_ADMISSION_STATE_INVALID")
+    admission = review_bridge.require_owner_admission()
     scope = _owner_scope()
+    if created_by not in (None, scope.owner) or admission.get("owner_subject") != scope.owner:
+        raise ValueError("OWNER_ADMISSION_SCOPE_MISMATCH")
     q = queue()
     tid = task_id_for("OAC-011")
     if _exists(q, tid):
         return q.get(tid)
-    man = manifest_for(prepared, created_by=created_by or scope.owner)
+    man = manifest_for(prepared, created_by=scope.owner)
     man["tenant_id"] = scope.tenant_id
     man["premium_allowed"] = False
     q.submit(man, action="minimum_readonly_oac011",
              action_params={"mission_id": "OAC-011", "read_only": True,
-                            "approved_by": "owner-directive:OAC-PR07-READONLY-QUEUE"})
+                            "approved_by": "owner-admission:" + admission["mac"][:16],
+                            "admission_mac": admission["mac"]})
     q.transition(tid, "QUEUED")
     return q.get(tid)
 
@@ -1196,8 +1200,10 @@ def run_mission():
             outcome = out.get("outcome")
             if outcome == "STOPPED":
                 raise common.Stopped("readonly")
-            if outcome in ("AWAITING_AUTHENTICATED_REVIEW", "REVIEW_CONSUMED_AWAITING_COMPLETION"):
+            if outcome == "AWAITING_AUTHENTICATED_REVIEW":
                 q.transition(task_id, "RUNNING", _claim_token=token, minimum_result=out)
+                return out
+            if outcome == "COMPLETED_READ_ONLY":
                 return out
             if outcome == "BLOCKED":
                 q.transition(task_id, "BLOCKED", _claim_token=token, minimum_result=out)
