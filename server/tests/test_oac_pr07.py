@@ -74,7 +74,7 @@ class _PR07(unittest.TestCase):
         _, principal = self.vegeta()
         with self.assertRaises(self.bridge.ReviewRefused) as prep:
             self.bridge.prepare_readonly_attempt(self.attempt)
-        self.assertEqual(prep.exception.reason, "PREPARATION_CANNOT_REPLACE_LIVE_CLAIM")
+        self.assertEqual(prep.exception.reason, "LIVE_CLAIM_REQUIRED")
         stored = self.common.read_json(Path(self.tmp) / "review_attempts" / "OAC-011" / "1.json", {})
         live = dict(stored)
         stored["binding_kind"] = "PREPARATION_ONLY"
