@@ -49,7 +49,8 @@ def admit(record, *, token, mission, stop_requested):
     if not isinstance(token, str) or not token:
         raise AdmissionRefused("CLAIM_TOKEN_EMPTY")
     claim = record.get("dispatch_claim") or {}
-    if claim.get("token") != token:
+    fence = claim.get("executor_fence") or claim.get("token")
+    if token != fence:
         raise AdmissionRefused("CLAIM_TOKEN_MISMATCH")
     try:
         if datetime.fromisoformat(claim["lease_expires_at"]) <= datetime.now(timezone.utc):
@@ -202,26 +203,51 @@ def acquire(q, actions=ALLOWED_ACTIONS):
             continue
         if (rec.get("action") == "minimum_readonly_oac011" and claim.get("token") and not expired
                 and holder_pid and process_state(holder_pid) == DEAD):
-            token = claim["token"]
+            logical = claim["token"]
+            previous_owner = claim.get("owner_id")
+            try:
+                previous_generation = int(claim.get("generation") or 0)
+            except (TypeError, ValueError):
+                reason = "CLAIM_TAKEOVER_LOST"
+                continue
+            fence = uuid.uuid4().hex
             resumed = dict(claim)
             resumed["owner_id"] = owner_id()
+            resumed["executor_fence"] = fence
+            resumed["generation"] = previous_generation + 1
+            resumed["previous_owner_id"] = previous_owner
             resumed["resumed_at"] = now.isoformat()
             try:
-                taken = q.transition(rec["task_id"], "RUNNING", _expected_claim_token=token,
-                                     _expected_state="RUNNING", dispatch_claim=resumed)
+                taken = q.transition(
+                    rec["task_id"], "RUNNING", _expected_claim_token=logical, _expected_owner_id=previous_owner,
+                    _expected_generation=previous_generation, _expected_state="RUNNING",
+                    _require_takeover_eligible=True, dispatch_claim=resumed)
             except AssertionError:
+                reason = "CLAIM_TAKEOVER_LOST"
+                continue
+            held = taken.get("dispatch_claim") or {}
+            if held.get("executor_fence") != fence or held.get("owner_id") != owner_id() or held.get("token") != logical:
                 reason = "CLAIM_TAKEOVER_LOST"
                 continue
             common.append_jsonl(common.state_dir() / "recovery_lineage.jsonl", {
                 "event": "READONLY_CLAIM_RESUME", "task_id": rec["task_id"],
-                "mission_id": "OAC-011", "claim_sha256": hashlib.sha256(token.encode()).hexdigest(),
-                "holder_dead": True, "same_claim": True, "at": now.isoformat()})
-            return taken, token
+                "mission_id": "OAC-011", "claim_sha256": hashlib.sha256(logical.encode()).hexdigest(),
+                "previous_fence_sha256": hashlib.sha256(str(claim.get("executor_fence") or logical).encode()).hexdigest(),
+                "current_fence_sha256": hashlib.sha256(fence.encode()).hexdigest(),
+                "previous_owner_id": previous_owner, "generation": previous_generation + 1,
+                "holder_dead": True, "same_logical_claim": True, "at": now.isoformat()})
+            return taken, fence
         token = uuid.uuid4().hex
-        new_claim = {"owner_id": owner_id(), "token": token, "claimed_at": now.isoformat(),
+        try:
+            previous_generation = int(claim.get("generation") or 0)
+        except (TypeError, ValueError):
+            previous_generation = 0
+        new_claim = {"owner_id": owner_id(), "token": token, "executor_fence": token,
+                     "generation": previous_generation + 1, "claimed_at": now.isoformat(),
                      "lease_expires_at": (now + timedelta(seconds=LEASE_S)).isoformat(), "takeover_of": claim.get("token")}
         try:
             taken = q.transition(rec["task_id"], "RUNNING", _expected_claim_token=claim.get("token"),
+                                 _expected_owner_id=claim.get("owner_id"), _expected_generation=previous_generation,
                                  _expected_state="RUNNING", _require_takeover_eligible=True, dispatch_claim=new_claim)
         except AssertionError:
             reason = "CLAIM_TAKEOVER_LOST"
