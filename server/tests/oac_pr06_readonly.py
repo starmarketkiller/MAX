@@ -18,8 +18,15 @@ def main():
     os.environ["NEXUS_MIN_STATE"] = str(state)
     t0 = time.monotonic()
     from jarvis_v1.minimum import loop, review_bridge
-    prepared = review_bridge.prepare_readonly_attempt(1)
-    refused = loop.accept_native_review(None, dict(prepared["snapshot"], verdict="ACCEPT"))
+    try:
+        review_bridge.prepare_readonly_attempt(1)
+        raise SystemExit("PRECLAIM_DONOR_IO_NOT_REFUSED")
+    except review_bridge.ReviewRefused as exc:
+        if exc.reason not in ("OWNER_ADMISSION_REQUIRED", "LIVE_CLAIM_REQUIRED"):
+            raise
+    prepared = {"snapshot": {}, "admission_status": review_bridge.prepared_oac011()["admission_status"],
+                "receipt": {"attempt": None, "mac": None}}
+    refused = loop.accept_native_review(None, {"verdict": "ACCEPT"})
     f2 = review_bridge.f2_readback("OAC-011", 1)
     result = {
         "mission_id": "OAC-011", "attempt": 1,

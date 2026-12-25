@@ -73,7 +73,9 @@ def admit(record, *, token, mission, stop_requested):
             admission = review_bridge.require_owner_admission()
         except review_bridge.ReviewRefused as e:
             raise AdmissionRefused(e.reason)
-        if params.get("admission_mac") != admission.get("mac"):
+        if params.get("admission_grant_id") != admission.get("grant_id"):
+            raise AdmissionRefused("OWNER_ADMISSION_REQUIRED")
+        if params.get("admission_mac") != admission.get("grant_mac"):
             raise AdmissionRefused("OWNER_ADMISSION_REQUIRED")
         if stop_requested:
             raise AdmissionRefused("STOP_PRESENT")
@@ -198,6 +200,23 @@ def acquire(q, actions=ALLOWED_ACTIONS):
         if claim and not expired and not (holder_pid and process_state(holder_pid) == DEAD):
             reason = "CLAIM_HELD_BY_LIVE_OWNER"
             continue
+        if (rec.get("action") == "minimum_readonly_oac011" and claim.get("token") and not expired
+                and holder_pid and process_state(holder_pid) == DEAD):
+            token = claim["token"]
+            resumed = dict(claim)
+            resumed["owner_id"] = owner_id()
+            resumed["resumed_at"] = now.isoformat()
+            try:
+                taken = q.transition(rec["task_id"], "RUNNING", _expected_claim_token=token,
+                                     _expected_state="RUNNING", dispatch_claim=resumed)
+            except AssertionError:
+                reason = "CLAIM_TAKEOVER_LOST"
+                continue
+            common.append_jsonl(common.state_dir() / "recovery_lineage.jsonl", {
+                "event": "READONLY_CLAIM_RESUME", "task_id": rec["task_id"],
+                "mission_id": "OAC-011", "claim_sha256": hashlib.sha256(token.encode()).hexdigest(),
+                "holder_dead": True, "same_claim": True, "at": now.isoformat()})
+            return taken, token
         token = uuid.uuid4().hex
         new_claim = {"owner_id": owner_id(), "token": token, "claimed_at": now.isoformat(),
                      "lease_expires_at": (now + timedelta(seconds=LEASE_S)).isoformat(), "takeover_of": claim.get("token")}

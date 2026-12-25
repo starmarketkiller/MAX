@@ -2094,6 +2094,65 @@ def _review_principal(request: Request, authorization: Optional[str], nexus_sess
     return review_bridge.admit_reviewer(session_token=token, decode=_decode_session)
 
 
+def _owner_session_principal(request: Request, authorization: Optional[str], nexus_session: Optional[str]):
+    """Admit the configured owner session. This is not a reviewer admission and does not invent a grant."""
+    from jarvis_v1.minimum import review_bridge
+    from jarvis_v1.principal_admission import admit_from_session, AdmissionDenied, OWNER, PROOF_SESSION
+    token = None
+    from_cookie = False
+    if authorization and authorization.lower().startswith("bearer "):
+        if HARDENED:
+            raise HTTPException(status_code=401, detail={"code": "AUTHENTICATION_REQUIRED"})
+        token = authorization.split(" ", 1)[1].strip()
+    elif nexus_session:
+        token = nexus_session
+        from_cookie = True
+    if not token:
+        raise review_bridge.ReviewRefused("OWNER_SESSION_REQUIRED")
+    if from_cookie and request.method.upper() not in nexus_security.SAFE_METHODS:
+        origin = request.headers.get("origin") or ""
+        if not nexus_security.origin_allowed(origin, ALLOWED_ORIGINS):
+            raise HTTPException(status_code=403, detail={"code": "AUTHORIZATION_DENIED"})
+        data = _decode_session(token)
+        presented = request.headers.get(nexus_security.CSRF_HEADER)
+        if not nexus_security.csrf_token_valid(data.get("jti", ""), JWT_SECRET, presented):
+            raise HTTPException(status_code=403, detail={"code": "CSRF_TOKEN_INVALID"})
+    try:
+        principal = admit_from_session(token, _decode_session, kinds=("independent_review",))
+    except AdmissionDenied as exc:
+        raise review_bridge.ReviewRefused(exc.reason)
+    if principal.proof_kind != PROOF_SESSION or principal.policy_class != OWNER:
+        raise review_bridge.ReviewRefused("OWNER_SESSION_REQUIRED")
+    return principal
+
+
+@app.post("/api/jarvis/minimum/oac011/owner-admission")
+async def jarvis_oac011_owner_admission(request: Request, authorization: Optional[str] = Header(None),
+                                        nexus_session: Optional[str] = Cookie(None)):
+    """Explicit owner admission ingress. Does not change catalog status and does not self-admit."""
+    from jarvis_v1.minimum import review_bridge
+    try:
+        principal = _owner_session_principal(request, authorization, nexus_session)
+        rec = review_bridge.admit_owner_readonly(principal)
+    except review_bridge.ReviewRefused as exc:
+        raise HTTPException(status_code=403, detail={"code": exc.reason, "gate": "CLOSED"})
+    return {"accepted": True, "grant_id": rec["grant_id"], "expires_at": rec["expires_at"], "revoked": rec["revoked"],
+            "admission_status": review_bridge.prepared_oac011()["admission_status"], "execution_authorized": False,
+            "gate": "CLOSED"}
+
+
+@app.post("/api/jarvis/minimum/oac011/owner-admission/revoke")
+async def jarvis_oac011_owner_admission_revoke(request: Request, authorization: Optional[str] = Header(None),
+                                               nexus_session: Optional[str] = Cookie(None)):
+    from jarvis_v1.minimum import review_bridge
+    try:
+        principal = _owner_session_principal(request, authorization, nexus_session)
+        rec = review_bridge.revoke_owner_readonly(principal)
+    except review_bridge.ReviewRefused as exc:
+        raise HTTPException(status_code=403, detail={"code": exc.reason, "gate": "CLOSED"})
+    return {"accepted": True, "grant_id": rec["grant_id"], "revoked": True, "execution_authorized": False, "gate": "CLOSED"}
+
+
 @app.post("/api/jarvis/minimum/independent-review")
 async def jarvis_independent_review(request: Request, authorization: Optional[str] = Header(None),
                                     nexus_session: Optional[str] = Cookie(None),

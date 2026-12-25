@@ -23,7 +23,7 @@ from orchestrator_v1.core.task_queue import TaskQueue
 
 from . import capabilities, candidates, delegation, policy, agents, common, confine, integrity, knowledge, messages, oracle, receipts
 
-LOOP_VERSION = "minimum-loop 6.7.0 (oac-pr08)"
+LOOP_VERSION = "minimum-loop 6.8.0 (oac-pr09)"
 CATALOG_DIR = common.PACKAGE_DIR / "missions"
 REPO_ROOT = pathlib.Path(os.environ.get("NEXUS_MIN_REPO") or str(common.CANDIDATE_ROOT))
 GENERATED_DIR = REPO_ROOT / "server" / "jarvis_v1" / "minimum" / "generated"
@@ -143,8 +143,9 @@ def submit_readonly_oac011(created_by=None):
     man["premium_allowed"] = False
     q.submit(man, action="minimum_readonly_oac011",
              action_params={"mission_id": "OAC-011", "read_only": True,
-                            "approved_by": "owner-admission:" + admission["mac"][:16],
-                            "admission_mac": admission["mac"]})
+                            "approved_by": "owner-admission:" + admission["grant_id"][:16],
+                            "admission_grant_id": admission["grant_id"],
+                            "admission_mac": admission["grant_mac"]})
     q.transition(tid, "QUEUED")
     return q.get(tid)
 
