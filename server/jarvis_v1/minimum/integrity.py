@@ -16,7 +16,7 @@ from orchestrator_v1.core.identity_lock import IdentityLock, process_state, DEAD
 from . import common
 
 TASK_RE = re.compile(r"^TASK_(MA|LDC|GOAL|TR|DT|OAC)_[0-9A-Za-z_]{1,40}$")
-ALLOWED_ACTIONS = {"minimum_loop", "goal_intake"}
+ALLOWED_ACTIONS = {"minimum_loop", "goal_intake", "minimum_readonly_oac011"}
 LEASE_S = 900
 
 
@@ -62,6 +62,16 @@ def admit(record, *, token, mission, stop_requested):
     params = record.get("action_params") or {}
     if not params.get("approved_by") and record.get("proposal_state") != "APPROVED":
         raise AdmissionRefused("NOT_APPROVED")
+    if record.get("action") == "minimum_readonly_oac011":
+        if tid != "TASK_OAC_011" or params.get("mission_id") != "OAC-011" or params.get("read_only") is not True:
+            raise AdmissionRefused("READONLY_SCOPE_INVALID")
+        from . import review_bridge
+        prepared = review_bridge.prepared_oac011()
+        if prepared.get("admission_status") != "PREPARED_NOT_ADMITTED" or prepared.get("execution_authorized"):
+            raise AdmissionRefused("OAC011_ADMISSION_STATE_INVALID")
+        if stop_requested:
+            raise AdmissionRefused("STOP_PRESENT")
+        return True
     if record.get("action") == "minimum_loop":
         if mission is None:
             raise AdmissionRefused("MISSION_UNKNOWN")

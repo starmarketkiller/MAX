@@ -23,7 +23,7 @@ from orchestrator_v1.core.task_queue import TaskQueue
 
 from . import capabilities, candidates, delegation, policy, agents, common, confine, integrity, knowledge, messages, oracle, receipts
 
-LOOP_VERSION = "minimum-loop 6.5.0 (oac-pr06)"
+LOOP_VERSION = "minimum-loop 6.6.0 (oac-pr07)"
 CATALOG_DIR = common.PACKAGE_DIR / "missions"
 REPO_ROOT = pathlib.Path(os.environ.get("NEXUS_MIN_REPO") or str(common.CANDIDATE_ROOT))
 GENERATED_DIR = REPO_ROOT / "server" / "jarvis_v1" / "minimum" / "generated"
@@ -121,6 +121,28 @@ def seed(approved_by="owner-directive:MINIMUM-AUTONOMY-01"):
         q.transition(tid, "QUEUED")
         added.append(tid)
     return added
+
+
+def submit_readonly_oac011(created_by=None):
+    """Queue the prepared OAC-011 read-only mission. This is not catalog admission and does not authorize execution."""
+    from jarvis_v1.principal_admission import _owner_scope
+    from . import review_bridge
+    prepared = review_bridge.prepared_oac011()
+    if prepared.get("admission_status") != "PREPARED_NOT_ADMITTED" or prepared.get("execution_authorized"):
+        raise ValueError("OAC011_ADMISSION_STATE_INVALID")
+    scope = _owner_scope()
+    q = queue()
+    tid = task_id_for("OAC-011")
+    if _exists(q, tid):
+        return q.get(tid)
+    man = manifest_for(prepared, created_by=created_by or scope.owner)
+    man["tenant_id"] = scope.tenant_id
+    man["premium_allowed"] = False
+    q.submit(man, action="minimum_readonly_oac011",
+             action_params={"mission_id": "OAC-011", "read_only": True,
+                            "approved_by": "owner-directive:OAC-PR07-READONLY-QUEUE"})
+    q.transition(tid, "QUEUED")
+    return q.get(tid)
 
 
 def submit_goal(text, source="jarvis-mobile"):
@@ -630,8 +652,8 @@ def run_microtask(cp, mission, mt):
                 native = native_review_status()
                 from . import review_bridge
                 f2 = review_bridge.f2_readback(mid, st.get("attempt"))
-                if not f2.get("accepted"):
-                    final = {"outcome": "QUARANTINE", "reason": "NATIVE_REVIEW_PENDING", "native": native}
+                if not f2.get("execution_authorized"):
+                    final = {"outcome": "QUARANTINE", "reason": "NATIVE_REVIEW_PENDING", "native": native, "f2": f2}
                     break
             if review and review["verdict"] == "APPROVE" and causal and not st["history"][-1]["spec_check"].get("incompatible"):
                 final = {"outcome": "INTEGRATE", "impl_msg_id": impl_msg_id, "review_msg_id": rm["msg_id"], "author": impl["from"], "reviewer": reviewer}
@@ -1168,6 +1190,19 @@ def run_mission():
                 raise common.Stopped("admission")
             q.transition(task_id, "BLOCKED", _claim_token=token, minimum_result={"outcome": "ADMISSION_REFUSED", "reason": e.reason})
             return {"task_id": task_id, "outcome": "ADMISSION_REFUSED", "reason": e.reason}
+        if rec.get("action") == "minimum_readonly_oac011":
+            from . import review_bridge
+            out = review_bridge.run_readonly_coordinator(token)
+            outcome = out.get("outcome")
+            if outcome == "STOPPED":
+                raise common.Stopped("readonly")
+            if outcome in ("AWAITING_AUTHENTICATED_REVIEW", "REVIEW_CONSUMED_AWAITING_COMPLETION"):
+                q.transition(task_id, "RUNNING", _claim_token=token, minimum_result=out)
+                return out
+            if outcome == "BLOCKED":
+                q.transition(task_id, "BLOCKED", _claim_token=token, minimum_result=out)
+                return out
+            return out
         # DA01: a mission approved by the Jarvis operator identity must sit inside an active, untampered owner delegation
         did = params.get("delegation_id")
         if did or str(params.get("approved_by", "")).startswith("jarvis-operator:"):

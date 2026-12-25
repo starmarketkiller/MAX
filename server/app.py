@@ -2105,7 +2105,9 @@ async def jarvis_independent_review(request: Request, authorization: Optional[st
         principal = _review_principal(request, authorization, nexus_session, x_nexus_delegation)
     except review_bridge.ReviewRefused as exc:
         raise HTTPException(status_code=403, detail={"code": exc.reason, "gate": "CLOSED"})
-    result = review_bridge.submit_review(principal, body if isinstance(body, dict) else {})
+    if not isinstance(body, dict):
+        raise HTTPException(status_code=422, detail={"code": "REVIEW_BODY_INVALID", "gate": "CLOSED"})
+    result = review_bridge.submit_review(principal, body)
     if not result.get("accepted"):
         raise HTTPException(status_code=403, detail=result)
     return result
@@ -2121,7 +2123,9 @@ async def jarvis_independent_review_consume(request: Request, authorization: Opt
         principal = _review_principal(request, authorization, nexus_session, x_nexus_delegation)
     except review_bridge.ReviewRefused as exc:
         raise HTTPException(status_code=403, detail={"code": exc.reason, "gate": "CLOSED"})
-    result = review_bridge.consume_review(principal, (body or {}).get("mission_id"), (body or {}).get("attempt"))
+    if not isinstance(body, dict) or body.get("mission_id") != "OAC-011" or type(body.get("attempt")) is not int:
+        raise HTTPException(status_code=422, detail={"code": "REVIEW_TARGET_INVALID", "gate": "CLOSED"})
+    result = review_bridge.consume_review(principal, body.get("mission_id"), body.get("attempt"))
     if not result.get("accepted"):
         raise HTTPException(status_code=403, detail=result)
     return result
@@ -2129,9 +2133,14 @@ async def jarvis_independent_review_consume(request: Request, authorization: Opt
 
 @app.get("/api/jarvis/minimum/independent-review/f2")
 def jarvis_independent_review_f2(mission_id: str, attempt: int, user: str = Depends(require_user)):
-    """F2 readback of the persisted decision and receipt for the same attempt. Owner read is not a review."""
+    """Diagnostic F2 readback for OAC-011. Historical integrity is not effect authorization."""
     from jarvis_v1.minimum import review_bridge
-    return review_bridge.f2_readback(mission_id, attempt)
+    if mission_id != "OAC-011" or type(attempt) is not int or attempt < 1:
+        raise HTTPException(status_code=422, detail={"code": "REVIEW_TARGET_INVALID", "gate": "CLOSED"})
+    result = review_bridge.f2_readback(mission_id, attempt)
+    result["execution_authorized"] = False
+    result["gate"] = "CLOSED"
+    return result
 
 
 @app.get("/api/jarvis/floor-workflow")

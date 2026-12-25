@@ -1,4 +1,4 @@
-"""PR06 review-bridge negatives: forgery, improper delegation, expiry, STOP, replay, concurrency, recovery.
+"""PR06 review-bridge negatives retained on PR07 with live TaskQueue claims.
 Isolated fixtures are not real VEGETA authentication and do not admit OAC-011."""
 import json
 import os
@@ -12,6 +12,7 @@ from pathlib import Path
 
 SERVER = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(SERVER))
+sys.path.insert(0, str(SERVER / "tests"))
 
 
 class _Bridge(unittest.TestCase):
@@ -21,27 +22,27 @@ class _Bridge(unittest.TestCase):
         from jarvis_v1.minimum import review_bridge, common, loop
         from jarvis_v1 import principal_admission as pa
         from jarvis_v1 import service_delegation as sd
+        from oac_pr07_fixture import owner_session, queue_live_claim, task_bound_vegeta
         self.bridge, self.common, self.loop, self.pa, self.sd = review_bridge, common, loop, pa, sd
-        self.owner = pa.admit_from_session(
-            "synthetic", lambda _: {"sub": pa.configured_owner_user(), "jti": "pr06-owner", "exp": time.time() + 300},
-            kinds=["independent_review"])
+        self.owner = owner_session(pa, "pr06-owner")
         self.store = sd.DelegationStore(Path(self.tmp) / "delegations.json")
-        self.prepared = review_bridge.prepare_readonly_attempt(1)
+        self.task_id, self.token, self.attempt = queue_live_claim(loop, pa)
+        self.prepared = review_bridge.prepare_readonly_attempt(self.attempt, claim_token=self.token)
         self.packet = dict(self.prepared["snapshot"], verdict="APPROVE")
+        self._vegeta = task_bound_vegeta
 
     def tearDown(self):
         os.environ.pop("NEXUS_MIN_STATE", None)
         shutil.rmtree(self.tmp, ignore_errors=True)
 
     def vegeta(self, ttl=120):
-        issued = self.sd.issue(self.store, self.owner, service_id="vegeta", kinds=["independent_review"], ttl_s=ttl)
-        principal = self.sd.admit_from_delegation(self.store, issued.secret, kinds=["independent_review"])
-        return issued, principal
+        return self._vegeta(self.sd, self.store, self.owner, self.loop, self.task_id, self.token, ttl=ttl)
 
     def test_nominal_submit_consume_and_f2_same_attempt(self):
         issued, principal = self.vegeta()
         submitted = self.bridge.submit_review(principal, self.packet)
         self.assertTrue(submitted["accepted"])
+        self.assertFalse(submitted["execution_authorized"])
         consumed = self.bridge.consume_review(principal, "OAC-011", 1)
         self.assertTrue(consumed["accepted"])
         again = self.bridge.consume_review(principal, "OAC-011", 1)
@@ -49,6 +50,9 @@ class _Bridge(unittest.TestCase):
         self.assertTrue(again["idempotent"])
         f2 = self.bridge.f2_readback("OAC-011", 1)
         self.assertTrue(f2["accepted"])
+        self.assertTrue(f2["review_consumed"])
+        self.assertFalse(f2["execution_authorized"])
+        self.assertEqual(f2["gate"], "CLOSED")
         self.assertEqual(f2["attempt"], 1)
         self.assertEqual(f2["receipt"]["attempt"], 1)
         self.assertEqual(self.loop.native_review_status()["gate"], "CLOSED")
@@ -94,7 +98,7 @@ class _Bridge(unittest.TestCase):
         replay = self.bridge.submit_review(principal, dict(self.packet, verdict="APPROVE"))
         self.assertTrue(replay["accepted"])
         self.assertTrue(replay["idempotent"])
-        artifact = Path(self.tmp) / "verified" / "OAC-011" / "artifact.json"
+        artifact = Path(self.tmp) / "verified" / "OAC-011" / "1" / "artifact.json"
         artifact.write_text(json.dumps({"tampered": True}), encoding="utf-8")
         self.assertEqual(self.bridge.f2_readback("OAC-011", 1)["reason"], "PERSISTED_EVIDENCE_MISMATCH")
 
@@ -122,5 +126,9 @@ class _Bridge(unittest.TestCase):
         reload(review_bridge)
         f2 = review_bridge.f2_readback("OAC-011", 1)
         self.assertTrue(f2["accepted"])
+        self.assertTrue(f2["historical_only"])
+        self.assertFalse(f2["review_consumed"])
+        self.assertFalse(f2["execution_authorized"])
+        self.assertEqual(f2["gate"], "CLOSED")
         self.assertEqual(f2["decision"]["attempt"], 1)
         self.assertEqual(f2["receipt"]["mission_id"], "OAC-011")
