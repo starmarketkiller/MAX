@@ -100,17 +100,20 @@ class TestAuthenticatedReviewGate(_State):
             "synthetic", lambda _: {"sub": pa.configured_owner_user(), "jti": "pr05-issue", "exp": time.time() + 300},
             kinds=["independent_review"])
         store = sd.DelegationStore(Path(self.tmp) / "delegations.json")
-        issued = sd.issue(store, owner, service_id="vegeta", kinds=["independent_review"], ttl_s=120)
-        principal = sd.admit_from_delegation(store, issued.secret, kinds=["independent_review"])
+        sys.path.insert(0, str(SERVER / "tests"))
+        from oac_pr07_fixture import queue_live_claim, task_bound_vegeta
+        task_id, token, attempt = queue_live_claim(self.loop, pa)
+        issued, principal = task_bound_vegeta(sd, store, owner, self.loop, task_id, token)
         fake = {"oid": "a" * 64, "mission_id": "OAC-011", "task_id": "TASK_OAC_011", "artifact_sha256": "b" * 64,
                 "contract_sha256": "c" * 64, "attempt": 1, "claim_token_sha256": "d" * 64, "report_sha256": "e" * 64,
                 "scope": "independent_review", "verdict": "APPROVE"}
         refused = self.loop.accept_native_review(principal, fake, current=fake)
         self.assertFalse(refused["accepted"])
-        prepared = review_bridge.prepare_readonly_attempt(1)
+        prepared = review_bridge.prepare_readonly_attempt(attempt, claim_token=token)
         packet = dict(prepared["snapshot"], verdict="APPROVE")
         accepted = self.loop.accept_native_review(principal, packet, current={"artifact_sha256": "0" * 64})
         self.assertTrue(accepted["accepted"])
+        self.assertFalse(accepted["execution_authorized"])
         self.assertEqual(self.loop.native_review_status()["gate"], "CLOSED")
 
     def test_oac011_pins_code_and_source_bytes(self):
