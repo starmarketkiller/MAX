@@ -596,12 +596,11 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(200, start_loop(n, did))
             except delegation.DelegationError as e:
                 return self._json(409, {"error": e.reason})
-        if u.path == "/api/stop":
-            (common.state_dir() / "STOP").write_text(common.now_iso(), encoding="utf-8")
-            return self._json(200, {"ok": True, "note": "STOP registrato: il ciclo si ferma alla fine del passo in corso."})
-        if u.path == "/api/resume":
-            (common.state_dir() / "STOP").unlink(missing_ok=True)
-            return self._json(200, {"ok": True})
+        if u.path in ("/api/stop", "/api/resume"):
+            from . import review_bridge
+            code, result = review_bridge.mobile_stop_control(
+                u.path == "/api/stop", lambda: self._session() is not None)
+            return self._json(code, result)
         if u.path == "/api/loop/start":
             n = body.get("max", 1)
             n = n if isinstance(n, int) and 1 <= n <= 10 else 1

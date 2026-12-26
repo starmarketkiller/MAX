@@ -87,7 +87,7 @@ async function loadStato() {
   box.appendChild(card("PC " + p.host, kv([["CPU", p.cpu_pct + " %"], ["RAM libera", p.ram_free_h + " di " + p.ram_total_h], ["Disco libero", p.disk_free_h], ["Acceso da", p.uptime_h], ["Letto", p.at]])));
   box.appendChild(card("Servizi", kv([["Ollama", s.ollama.up ? "attivo" : "NON attivo"], ["Modelli residenti", (s.ollama.resident || []).join(", ") || "nessuno"],
     ["Modelli installati", (s.ollama.installed || []).join(", ")], ["Gateway desktop", s.gateway_desktop.up ? "attivo" : "NON attivo"],
-    ["Ciclo", s.loop.running ? "in esecuzione " + (s.loop.current || "") : "fermo"], ["STOP", s.loop.stop_flag ? "attivo" : "no"],
+    ["Ciclo", s.loop.running ? "in esecuzione " + (s.loop.current || "") : "fermo"], ["Segnale STOP", s.loop.stop_flag ? "presente" : "assente"],
     ["Confinamento", s.confinement.qualified ? "qualificato " + s.confinement.measured_at : "NON qualificato"]])));
   const cf = r.data.server.candidate_functions || [];
   box.appendChild(card("Codice scritto dagli agenti (candidato, non caricato dal server)", kv(cf.map((c) => [c.module, c.status + " · " + c.sha256]))));
@@ -141,8 +141,20 @@ async function missionDetail(id, c, btn) {
   });
 }
 $("btnLoop").addEventListener("click", async () => { const r = await api("/api/loop/start", { max: 1 }); alertLine(r.data.ok ? "Ciclo avviato (pid " + r.data.pid + ")." : "Non avviato: " + r.data.error); setTimeout(loadMissioni, 1500); });
-$("btnStop").addEventListener("click", async () => { const r = await api("/api/stop", {}); alertLine(r.data.note || "STOP"); });
-$("btnResume").addEventListener("click", async () => { const r = await api("/api/resume", {}); alertLine(r.status === 200 ? "STOP rimosso." : (r.data.note || "Non eseguito")); });
+function stopControlMessage(action, r) {
+  const d = (r && r.data) || {};
+  if (r && r.status === 200 && d.ok === true && d.acknowledged === true) {
+    return d.note || (action === "stop" ? "STOP confermato." : "Ripresa confermata.");
+  }
+  if (action === "stop" && d.stop_requested === true) return "STOP richiesto, conferma non ricevuta. Verifica lo stato.";
+  return (action === "stop" ? "STOP non confermato" : "Ripresa non confermata") + (d.error ? ": " + d.error : ". Verifica lo stato.");
+}
+async function requestStopControl(action) {
+  try { alertLine(stopControlMessage(action, await api("/api/" + action, {}))); }
+  catch (_) { alertLine(stopControlMessage(action, null)); }
+}
+$("btnStop").addEventListener("click", () => requestStopControl("stop"));
+$("btnResume").addEventListener("click", () => requestStopControl("resume"));
 $("goalForm").addEventListener("submit", async (ev) => {
   ev.preventDefault();
   const text = $("goalText").value.trim(); if (!text) return;

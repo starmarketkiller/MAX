@@ -2228,6 +2228,38 @@ def jarvis_independent_review_f2(mission_id: str, attempt: int, request: Request
     return result
 
 
+@app.get("/api/jarvis/minimum/oac011/result")
+def jarvis_oac011_result(attempt: int, request: Request,
+                         authorization: Optional[str] = Header(None),
+                         nexus_session: Optional[str] = Cookie(None),
+                         x_nexus_delegation: Optional[str] = Header(None)):
+    """Authenticated Jarvis readback of the OAC-011 historical receipt. Not a new permission."""
+    from jarvis_v1.minimum import review_bridge
+    if type(attempt) is not int or attempt < 1:
+        raise HTTPException(status_code=422, detail={"code": "REVIEW_TARGET_INVALID", "gate": "CLOSED"})
+    try:
+        if x_nexus_delegation:
+            principal = review_bridge.admit_f2_reader(delegation_secret=x_nexus_delegation)
+        else:
+            token = None
+            if authorization and authorization.lower().startswith("bearer "):
+                if HARDENED:
+                    raise HTTPException(status_code=401, detail={"code": "AUTHENTICATION_REQUIRED"})
+                token = authorization.split(" ", 1)[1].strip()
+            elif nexus_session:
+                token = nexus_session
+            if not token:
+                raise review_bridge.ReviewRefused("F2_READER_NOT_ADMITTED")
+            principal = review_bridge.admit_f2_reader(session_token=token, decode=_decode_session)
+        review_bridge.authorize_f2_reader(principal, "OAC-011", attempt)
+    except review_bridge.ReviewRefused as exc:
+        raise HTTPException(status_code=403, detail={"code": exc.reason, "gate": "CLOSED", "execution_authorized": False})
+    result = review_bridge.present_readonly_result(attempt)
+    result["execution_authorized"] = False
+    result["gate"] = "CLOSED"
+    return result
+
+
 @app.get("/api/jarvis/floor-workflow")
 def jarvis_floor_workflow(task_id: str | None = None, user: str = Depends(require_user)):
     """Latest internal handoff trace. Steps only; no manifest or ledger dump."""

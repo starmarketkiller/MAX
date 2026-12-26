@@ -23,7 +23,7 @@ from orchestrator_v1.core.task_queue import TaskQueue
 
 from . import capabilities, candidates, delegation, policy, agents, common, confine, integrity, knowledge, messages, oracle, receipts
 
-LOOP_VERSION = "minimum-loop 6.9.0 (oac-pr10)"
+LOOP_VERSION = "minimum-loop 6.10.0 (oac-pr11)"
 CATALOG_DIR = common.PACKAGE_DIR / "missions"
 REPO_ROOT = pathlib.Path(os.environ.get("NEXUS_MIN_REPO") or str(common.CANDIDATE_ROOT))
 GENERATED_DIR = REPO_ROOT / "server" / "jarvis_v1" / "minimum" / "generated"
@@ -1178,6 +1178,11 @@ def run_mission():
     running_before = {r["task_id"] for r in q.list_by_state("RUNNING")}
     rec, token = integrity.acquire(q)
     if rec is None:
+        if token == "NOTHING_ELIGIBLE":
+            from . import review_bridge
+            pending = review_bridge.resume_terminal_readonly_if_pending()
+            if pending is not None:
+                return pending
         return {"task_id": None, "outcome": "NOT_CLAIMED", "reason": token}
     task_id = rec["task_id"]
     _CTX["last_task_id"] = task_id
