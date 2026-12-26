@@ -7,6 +7,8 @@ Producer delivery only. Not a qualification, activation or promotion.
 - Frozen PR10: `d95de923c52683484ed1960bffe93417f2385d61`
 - Frozen tree: `dc14797c97febdf3ba9e33ba29707189e525f03c`
 - Successor: `C:\Users\User\ClaudeWork\NEXUS_OAC11` / `cursor/oac-pr11-a146`
+- Implementation commit: `7d0708fef975bbac34383a82336d68000be4ea61`
+- Implementation tree: `fc1352898af43516afa2f5374d8b01397c177ae7`
 - Integrated candidate patch: `OAC_PR10_STOP_ACK_CANDIDATE_01_FULL.patch`
 - Patch SHA-256: `239070BAE076122D865845570B322C08008023C6CE35208E8D9224CB13F9675E`
 
